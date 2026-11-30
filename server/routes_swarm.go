@@ -632,18 +632,10 @@ func (s *Server) handleSwarmServiceLogsHistory(c echo.Context) error {
 		ShowStderr: true,
 		Timestamps: true,
 		Follow:     false,
+		Tail:       strconv.Itoa(limit),
+		Until:      untilStr,
+		Since:      sinceStr,
 		Details:    true,
-	}
-
-	if untilStr != "" {
-		opts.Tail = ""
-		opts.Until = untilStr
-	} else {
-		opts.Tail = strconv.Itoa(limit)
-	}
-
-	if sinceStr != "" {
-		opts.Since = sinceStr
 	}
 
 	out, err := cli.ServiceLogs(context.Background(), id, opts)

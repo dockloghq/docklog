@@ -396,79 +396,40 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 			}
 		}
 
-		var allLines []string
-		if untilStr == "" {
-			// No time boundary, fetch directly from Docker with requested limit (fast)
-			options := client.ContainerLogsOptions{
-				ShowStdout: true,
-				ShowStderr: true,
-				Timestamps: true,
-				Follow:     false,
-				Tail:       strconv.Itoa(limit),
-			}
-			out, err := cli.ContainerLogs(context.Background(), id, options)
-			if err != nil {
-				return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
-			}
-			defer out.Close()
-
-			isTty := container.Container.Config != nil && container.Container.Config.Tty
-			var output bytes.Buffer
-			if isTty {
-				io.Copy(&output, out)
-			} else {
-				stdcopy.StdCopy(&output, &output, out)
-			}
-			allLines = strings.Split(output.String(), "\n")
-		} else {
-			// Time boundary present, use unified logs fetch to merge rotated and active logs (correct)
-			// Pass empty tailLimit so Docker returns all historical lines up to untilStr without discarding older lines
-			var err error
-			isTty := container.Container.Config != nil && container.Container.Config.Tty
-			allLines, err = s.fetchUnifiedContainerLogs(context.Background(), cli, id, isTty, "", untilStr, "")
-			if err != nil {
-				return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
-			}
+		// Directly fetch from Docker daemon using native Tail and Until options.
+		// Docker daemon efficiently seeks and returns only the requested tail lines up to untilStr,
+		// avoiding reading entire container history into memory and spiking CPU.
+		options := client.ContainerLogsOptions{
+			ShowStdout: true,
+			ShowStderr: true,
+			Timestamps: true,
+			Follow:     false,
+			Tail:       strconv.Itoa(limit),
+			Until:      untilStr,
 		}
+		out, err := cli.ContainerLogs(context.Background(), id, options)
+		if err != nil {
+			return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		}
+		defer out.Close()
+
+		isTty := container.Container.Config != nil && container.Container.Config.Tty
+		var output bytes.Buffer
+		if isTty {
+			io.Copy(&output, out)
+		} else {
+			stdcopy.StdCopy(&output, &output, out)
+		}
+		allLines := strings.Split(output.String(), "\n")
 
 		var logs []string
-		if untilStr == "" {
-			for _, line := range allLines {
-				if line != "" {
-					logs = append(logs, line)
-				}
+		for _, line := range allLines {
+			if line != "" {
+				logs = append(logs, line)
 			}
-			if len(logs) > limit {
-				logs = logs[len(logs)-limit:]
-			}
-		} else {
-			untilTime, err := parseLogTimeQuery(untilStr)
-			if err != nil {
-				return c.JSON(http.StatusBadRequest, map[string]string{"error": "Invalid until timestamp"})
-			}
-
-			var filtered []string
-			for _, line := range allLines {
-				if line == "" {
-					continue
-				}
-				parts := strings.SplitN(line, " ", 2)
-				if len(parts) > 0 {
-					ts, err := parseLogTimeQuery(parts[0])
-
-					if err == nil {
-						if !ts.After(untilTime) {
-							filtered = append(filtered, line)
-						}
-					}
-				}
-			}
-
-			if len(filtered) > limit {
-				logs = filtered[len(filtered)-limit:]
-			} else {
-				logs = filtered
-			}
+		}
+		if len(logs) > limit {
+			logs = logs[len(logs)-limit:]
 		}
 
 		config.Debugf("[API] Found %d lines for %s (until: %s)", len(logs), id, untilStr)
@@ -617,30 +578,15 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 			}
 		}
 
-		s1, err := cli.ContainerStats(context.Background(), id, client.ContainerStatsOptions{Stream: false})
+		// Docker emits both cpu_stats and precpu_stats in a single stats snapshot!
+		// We no longer need to call Docker twice with time.Sleep(500ms) in Go.
+		s, err := cli.ContainerStats(context.Background(), id, client.ContainerStatsOptions{Stream: false})
 		if err != nil {
 			return err
 		}
-		var v1 struct {
-			CPUStats struct {
-				CPUUsage struct {
-					TotalUsage uint64 `json:"total_usage"`
-				} `json:"cpu_usage"`
-				SystemUsage uint64 `json:"system_cpu_usage"`
-			} `json:"cpu_stats"`
-		}
-		json.NewDecoder(s1.Body).Decode(&v1)
-		s1.Body.Close()
+		defer s.Body.Close()
 
-		time.Sleep(500 * time.Millisecond)
-
-		s2, err := cli.ContainerStats(context.Background(), id, client.ContainerStatsOptions{Stream: false})
-		if err != nil {
-			return err
-		}
-		defer s2.Body.Close()
-
-		var v2 struct {
+		var v struct {
 			CPUStats struct {
 				CPUUsage struct {
 					TotalUsage uint64 `json:"total_usage"`
@@ -648,19 +594,25 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 				SystemUsage uint64 `json:"system_cpu_usage"`
 				OnlineCPUs  uint32 `json:"online_cpus"`
 			} `json:"cpu_stats"`
+			PreCPUStats struct {
+				CPUUsage struct {
+					TotalUsage uint64 `json:"total_usage"`
+				} `json:"cpu_usage"`
+				SystemUsage uint64 `json:"system_cpu_usage"`
+			} `json:"precpu_stats"`
 			MemoryStats struct {
 				Usage uint64            `json:"usage"`
 				Stats map[string]uint64 `json:"stats"`
 			} `json:"memory_stats"`
 		}
-		if err := json.NewDecoder(s2.Body).Decode(&v2); err != nil {
+		if err := json.NewDecoder(s.Body).Decode(&v); err != nil {
 			return err
 		}
 
-		cpuDelta := float64(v2.CPUStats.CPUUsage.TotalUsage) - float64(v1.CPUStats.CPUUsage.TotalUsage)
-		systemDelta := float64(v2.CPUStats.SystemUsage) - float64(v1.CPUStats.SystemUsage)
+		cpuDelta := float64(v.CPUStats.CPUUsage.TotalUsage) - float64(v.PreCPUStats.CPUUsage.TotalUsage)
+		systemDelta := float64(v.CPUStats.SystemUsage) - float64(v.PreCPUStats.SystemUsage)
 
-		onlineCPUs := float64(v2.CPUStats.OnlineCPUs)
+		onlineCPUs := float64(v.CPUStats.OnlineCPUs)
 		if onlineCPUs == 0 {
 			onlineCPUs = float64(runtime.NumCPU())
 		}
@@ -669,7 +621,7 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 		if systemDelta > 0 && cpuDelta > 0 {
 			cpuPercent = (cpuDelta / systemDelta) * onlineCPUs * 100.0
 		}
-		memUsed := v2.MemoryStats.Usage - (v2.MemoryStats.Stats["cache"])
+		memUsed := v.MemoryStats.Usage - (v.MemoryStats.Stats["cache"])
 
 		return c.JSON(http.StatusOK, map[string]interface{}{
 			"cpu":    cpuPercent,
