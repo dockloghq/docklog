@@ -512,6 +512,7 @@ const hasMoreHistory = ref(true);
 const isReconnecting = ref(false);
 let lastFetchedUntil = null;
 let historyUntilOverride = null;
+let duplicateStepCount = 0;
 let socket = null;
 let statsController = null;
 let observer = null;
@@ -827,6 +828,13 @@ const fetchHistoricalLogs = async () => {
       );
 
       if (filtered.length === 0) {
+        duplicateStepCount++;
+        if (duplicateStepCount >= 3) {
+          console.log("[LogViewer] Reached duplicate step threshold, assuming start reached");
+          hasMoreHistory.value = false;
+          duplicateStepCount = 0;
+          return;
+        }
         // If all returned lines were already present (e.g. multiple lines share the exact same timestamp),
         // we step backwards by 1ms to jump past the duplicate timestamp window rather than prematurely
         // stopping with "Beginning of history reached".
@@ -844,6 +852,7 @@ const fetchHistoricalLogs = async () => {
           hasMoreHistory.value = false;
         }
       } else {
+        duplicateStepCount = 0;
         const container = logContainer.value;
         const oldScrollHeight = container ? container.scrollHeight : 0;
 
@@ -915,6 +924,7 @@ const clearLogs = () => {
   logs.value = [];
   lastFetchedUntil = null;
   historyUntilOverride = null;
+  duplicateStepCount = 0;
   hasMoreHistory.value = true;
 };
 
@@ -1180,6 +1190,7 @@ watch(
     historyFetchId++;
     lastFetchedUntil = null;
     historyUntilOverride = null;
+    duplicateStepCount = 0;
     hasMoreHistory.value = true;
     logs.value = [];
     connect();

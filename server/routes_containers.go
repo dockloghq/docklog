@@ -426,21 +426,31 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 		var lineBuf []byte
 
 		_ = dockerutil.StreamLogs(out, isTty, func(payload []byte) error {
-			for _, b := range payload {
-				if b == '\n' {
-					if len(lineBuf) > 0 && lineBuf[len(lineBuf)-1] == '\r' {
-						lineBuf = lineBuf[:len(lineBuf)-1]
-					}
-					if len(lineBuf) > 0 {
-						ring[ringIdx] = string(lineBuf)
-						ringIdx = (ringIdx + 1) % limit
-						if ringCount < limit {
-							ringCount++
-						}
-						lineBuf = lineBuf[:0]
-					}
+			for len(payload) > 0 {
+				idx := bytes.IndexByte(payload, '\n')
+				if idx == -1 {
+					lineBuf = append(lineBuf, payload...)
+					break
+				}
+				var line []byte
+				if len(lineBuf) > 0 {
+					lineBuf = append(lineBuf, payload[:idx]...)
+					line = lineBuf
+					lineBuf = nil
 				} else {
-					lineBuf = append(lineBuf, b)
+					line = payload[:idx]
+				}
+				payload = payload[idx+1:]
+
+				if len(line) > 0 && line[len(line)-1] == '\r' {
+					line = line[:len(line)-1]
+				}
+				if len(line) > 0 {
+					ring[ringIdx] = string(line)
+					ringIdx = (ringIdx + 1) % limit
+					if ringCount < limit {
+						ringCount++
+					}
 				}
 			}
 			return nil
