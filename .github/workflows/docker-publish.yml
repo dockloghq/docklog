@@ -5,8 +5,10 @@ on:
     branches:
       - main
       - beta
-      - beta*
-      - beta/*
+      - "beta*"
+      - "beta/*"
+      - "stable"
+      - "stable*"
       - "stable/*"
     tags:
       - "v*.*.*"
@@ -49,41 +51,29 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Extract metadata (tags, labels) for Docker
-        id: meta
-        uses: docker/metadata-action@v5
-        with:
-          images: ${{ env.DOCKER_IMAGE }}
-          tags: |
-            # Tag 'latest' and 'stable' when pushing to the main branch
-            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
-            type=raw,value=stable,enable=${{ github.ref == 'refs/heads/main' }}
-            # Git release tag (e.g., v1.0.1 -> 1.0.1)
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            # Tag 'beta' when pushing to the beta or beta/* branches
-            type=raw,value=beta,enable=${{ startsWith(github.ref, 'refs/heads/beta') }}
-            # Extract the version from 'stable/*' branches (e.g., stable/1.0.0 -> 1.0.0)
-            type=match,pattern=stable/(.*),group=1
-            # Extract the version from 'beta/*' branches (e.g., beta/1.0.0 -> beta-1.0.0)
-            type=match,pattern=beta/(.*),group=1,prefix=beta-
-            # Extract the version from 'beta1.0.0' branches (e.g., beta1.0.0 -> beta-1.0.0)
-            type=match,pattern=beta(.*),group=1,prefix=beta-,enable=${{ startsWith(github.ref, 'refs/heads/beta') && github.ref != 'refs/heads/beta' }}
-
       - name: Determine dynamic build version
         id: version
         shell: bash
         run: |
           REF="${{ github.ref }}"
           VERSION=""
+          TAG_NAME=""
+
           if [[ "$REF" == refs/tags/v* ]]; then
             VERSION="${REF#refs/tags/v}"
+            TAG_NAME="$VERSION"
           elif [[ "$REF" == refs/heads/stable/* ]]; then
             VERSION="${REF#refs/heads/stable/}"
+            TAG_NAME="$VERSION"
+          elif [[ "$REF" =~ ^refs/heads/stable([0-9].*) ]]; then
+            VERSION="${BASH_REMATCH[1]}"
+            TAG_NAME="$VERSION"
           elif [[ "$REF" == refs/heads/beta/* ]]; then
-            VERSION="beta-${REF#refs/heads/beta/}"
+            VERSION="beta${REF#refs/heads/beta/}"
+            TAG_NAME="$VERSION"
           elif [[ "$REF" =~ ^refs/heads/beta([0-9].*) ]]; then
-            VERSION="beta-${BASH_REMATCH[1]}"
+            VERSION="beta${BASH_REMATCH[1]}"
+            TAG_NAME="$VERSION"
           fi
 
           # Fallback to package.json version if branch is main or unversioned
@@ -99,7 +89,25 @@ jobs:
           fi
 
           echo "Resolved version: $VERSION"
+          echo "Resolved tag name: $TAG_NAME"
           echo "version=$VERSION" >> $GITHUB_OUTPUT
+          echo "tag_name=$TAG_NAME" >> $GITHUB_OUTPUT
+
+      - name: Extract metadata (tags, labels) for Docker
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.DOCKER_IMAGE }}
+          tags: |
+            # Tag 'latest' when pushing to the main branch
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
+            # Git release tag (e.g., v1.0.1 -> 1.0.1)
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            # Tag 'beta' when pushing to any beta branch
+            type=raw,value=beta,enable=${{ startsWith(github.ref, 'refs/heads/beta') }}
+            # Tag exact version (e.g. 1.1.0 on stable/1.1.0, beta1.1.0 on beta/1.1.0)
+            type=raw,value=${{ steps.version.outputs.tag_name }},enable=${{ steps.version.outputs.tag_name != '' }}
 
       - name: Build and push Docker image
         uses: docker/build-push-action@v5
