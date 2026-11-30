@@ -67,7 +67,9 @@ func ReadPodLogs(ctx context.Context, client kubernetes.Interface, namespace, po
 	opts := &corev1.PodLogOptions{
 		Container:  container,
 		Timestamps: req.Timestamps,
-		TailLines:  &tail,
+	}
+	if strings.TrimSpace(req.Until) == "" {
+		opts.TailLines = &tail
 	}
 	if since := strings.TrimSpace(req.Since); since != "" {
 		if ts, err := parseLogTimestamp(since); err == nil && !ts.IsZero() {

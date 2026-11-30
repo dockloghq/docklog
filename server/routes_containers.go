@@ -422,9 +422,10 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 			allLines = strings.Split(output.String(), "\n")
 		} else {
 			// Time boundary present, use unified logs fetch to merge rotated and active logs (correct)
+			// Pass empty tailLimit so Docker returns all historical lines up to untilStr without discarding older lines
 			var err error
 			isTty := container.Container.Config != nil && container.Container.Config.Tty
-			allLines, err = s.fetchUnifiedContainerLogs(context.Background(), cli, id, isTty, "", untilStr, strconv.Itoa(limit*2))
+			allLines, err = s.fetchUnifiedContainerLogs(context.Background(), cli, id, isTty, "", untilStr, "")
 			if err != nil {
 				return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			}

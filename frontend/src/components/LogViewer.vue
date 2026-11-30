@@ -759,16 +759,15 @@ const fetchHistoricalLogs = async () => {
   const earliestLog = logs.value[0];
   if (!earliestLog) return;
 
-  const { timestamp: parsedTs } = parseLogLine(earliestLog);
+  // Extract exact timestamp string (prefer preserving nanoseconds)
   let until = "";
-  if (parsedTs && !Number.isNaN(parsedTs.getTime())) {
-    until = parsedTs.toISOString();
+  const match = earliestLog.match(/(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z)/);
+  if (match) {
+    until = match[1];
   } else {
-    const tsMatch = earliestLog.match(
-      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z/,
-    );
-    if (tsMatch) {
-      until = tsMatch[0];
+    const { timestamp: parsedTs } = parseLogLine(earliestLog);
+    if (parsedTs && !Number.isNaN(parsedTs.getTime())) {
+      until = parsedTs.toISOString();
     }
   }
 
