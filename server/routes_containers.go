@@ -396,17 +396,20 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 			}
 		}
 
-		// Directly fetch from Docker daemon using native Tail and Until options.
-		// Docker daemon efficiently seeks and returns only the requested tail lines up to untilStr,
-		// avoiding reading entire container history into memory and spiking CPU.
+		var logs []string
 		options := client.ContainerLogsOptions{
 			ShowStdout: true,
 			ShowStderr: true,
 			Timestamps: true,
 			Follow:     false,
-			Tail:       strconv.Itoa(limit),
-			Until:      untilStr,
 		}
+
+		if untilStr == "" {
+			options.Tail = strconv.Itoa(limit)
+		} else {
+			options.Until = untilStr
+		}
+
 		out, err := cli.ContainerLogs(context.Background(), id, options)
 		if err != nil {
 			return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -414,22 +417,53 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 		defer out.Close()
 
 		isTty := container.Container.Config != nil && container.Container.Config.Tty
-		var output bytes.Buffer
-		if isTty {
-			io.Copy(&output, out)
-		} else {
-			stdcopy.StdCopy(&output, &output, out)
-		}
-		allLines := strings.Split(output.String(), "\n")
 
-		var logs []string
-		for _, line := range allLines {
-			if line != "" {
-				logs = append(logs, line)
+		// Use a bounded ring buffer of capacity `limit` to retain only the last `limit` lines,
+		// preventing unbounded memory allocation while preserving historical order up to untilStr.
+		ring := make([]string, limit)
+		ringIdx := 0
+		ringCount := 0
+		var lineBuf []byte
+
+		_ = dockerutil.StreamLogs(out, isTty, func(payload []byte) error {
+			for _, b := range payload {
+				if b == '\n' {
+					if len(lineBuf) > 0 && lineBuf[len(lineBuf)-1] == '\r' {
+						lineBuf = lineBuf[:len(lineBuf)-1]
+					}
+					if len(lineBuf) > 0 {
+						ring[ringIdx] = string(lineBuf)
+						ringIdx = (ringIdx + 1) % limit
+						if ringCount < limit {
+							ringCount++
+						}
+						lineBuf = lineBuf[:0]
+					}
+				} else {
+					lineBuf = append(lineBuf, b)
+				}
+			}
+			return nil
+		})
+
+		if len(lineBuf) > 0 && lineBuf[len(lineBuf)-1] == '\r' {
+			lineBuf = lineBuf[:len(lineBuf)-1]
+		}
+		if len(lineBuf) > 0 {
+			ring[ringIdx] = string(lineBuf)
+			ringIdx = (ringIdx + 1) % limit
+			if ringCount < limit {
+				ringCount++
 			}
 		}
-		if len(logs) > limit {
-			logs = logs[len(logs)-limit:]
+
+		logs = make([]string, ringCount)
+		startIdx := 0
+		if ringCount == limit {
+			startIdx = ringIdx
+		}
+		for i := 0; i < ringCount; i++ {
+			logs[i] = ring[(startIdx+i)%limit]
 		}
 
 		config.Debugf("[API] Found %d lines for %s (until: %s)", len(logs), id, untilStr)
@@ -578,15 +612,30 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 			}
 		}
 
-		// Docker emits both cpu_stats and precpu_stats in a single stats snapshot!
-		// We no longer need to call Docker twice with time.Sleep(500ms) in Go.
-		s, err := cli.ContainerStats(context.Background(), id, client.ContainerStatsOptions{Stream: false})
+		s1, err := cli.ContainerStats(context.Background(), id, client.ContainerStatsOptions{Stream: false})
 		if err != nil {
 			return err
 		}
-		defer s.Body.Close()
+		var v1 struct {
+			CPUStats struct {
+				CPUUsage struct {
+					TotalUsage uint64 `json:"total_usage"`
+				} `json:"cpu_usage"`
+				SystemUsage uint64 `json:"system_cpu_usage"`
+			} `json:"cpu_stats"`
+		}
+		json.NewDecoder(s1.Body).Decode(&v1)
+		s1.Body.Close()
 
-		var v struct {
+		time.Sleep(500 * time.Millisecond)
+
+		s2, err := cli.ContainerStats(context.Background(), id, client.ContainerStatsOptions{Stream: false})
+		if err != nil {
+			return err
+		}
+		defer s2.Body.Close()
+
+		var v2 struct {
 			CPUStats struct {
 				CPUUsage struct {
 					TotalUsage uint64 `json:"total_usage"`
@@ -594,25 +643,19 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 				SystemUsage uint64 `json:"system_cpu_usage"`
 				OnlineCPUs  uint32 `json:"online_cpus"`
 			} `json:"cpu_stats"`
-			PreCPUStats struct {
-				CPUUsage struct {
-					TotalUsage uint64 `json:"total_usage"`
-				} `json:"cpu_usage"`
-				SystemUsage uint64 `json:"system_cpu_usage"`
-			} `json:"precpu_stats"`
 			MemoryStats struct {
 				Usage uint64            `json:"usage"`
 				Stats map[string]uint64 `json:"stats"`
 			} `json:"memory_stats"`
 		}
-		if err := json.NewDecoder(s.Body).Decode(&v); err != nil {
+		if err := json.NewDecoder(s2.Body).Decode(&v2); err != nil {
 			return err
 		}
 
-		cpuDelta := float64(v.CPUStats.CPUUsage.TotalUsage) - float64(v.PreCPUStats.CPUUsage.TotalUsage)
-		systemDelta := float64(v.CPUStats.SystemUsage) - float64(v.PreCPUStats.SystemUsage)
+		cpuDelta := float64(v2.CPUStats.CPUUsage.TotalUsage) - float64(v1.CPUStats.CPUUsage.TotalUsage)
+		systemDelta := float64(v2.CPUStats.SystemUsage) - float64(v1.CPUStats.SystemUsage)
 
-		onlineCPUs := float64(v.CPUStats.OnlineCPUs)
+		onlineCPUs := float64(v2.CPUStats.OnlineCPUs)
 		if onlineCPUs == 0 {
 			onlineCPUs = float64(runtime.NumCPU())
 		}
@@ -621,7 +664,7 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 		if systemDelta > 0 && cpuDelta > 0 {
 			cpuPercent = (cpuDelta / systemDelta) * onlineCPUs * 100.0
 		}
-		memUsed := v.MemoryStats.Usage - (v.MemoryStats.Stats["cache"])
+		memUsed := v2.MemoryStats.Usage - (v2.MemoryStats.Stats["cache"])
 
 		return c.JSON(http.StatusOK, map[string]interface{}{
 			"cpu":    cpuPercent,

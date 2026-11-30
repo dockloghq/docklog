@@ -511,6 +511,7 @@ const isLoadingHistory = ref(false);
 const hasMoreHistory = ref(true);
 const isReconnecting = ref(false);
 let lastFetchedUntil = null;
+let historyUntilOverride = null;
 let socket = null;
 let statsController = null;
 let observer = null;
@@ -756,25 +757,30 @@ const scrollToBottom = () => {
 const fetchHistoricalLogs = async () => {
   if (isLoadingHistory.value || !hasMoreHistory.value) return;
 
-  const earliestLog = logs.value[0];
-  if (!earliestLog) return;
-
-  // Extract exact timestamp string (prefer preserving nanoseconds)
   let until = "";
-  const match = earliestLog.match(/(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z)/);
-  if (match) {
-    until = match[1];
+  if (historyUntilOverride) {
+    until = historyUntilOverride;
+    historyUntilOverride = null;
   } else {
-    const { timestamp: parsedTs } = parseLogLine(earliestLog);
-    if (parsedTs && !Number.isNaN(parsedTs.getTime())) {
-      until = parsedTs.toISOString();
+    const earliestLog = logs.value[0];
+    if (!earliestLog) return;
+
+    // Extract raw timestamp from earliest log line (preserving nanoseconds if present)
+    const match = earliestLog.match(/(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z)/);
+    if (match) {
+      until = match[1];
+    } else {
+      const { timestamp: parsedTs } = parseLogLine(earliestLog);
+      if (parsedTs && !Number.isNaN(parsedTs.getTime())) {
+        until = parsedTs.toISOString();
+      }
     }
   }
 
   if (!until) {
     console.warn(
       "No timestamp found in earliest log:",
-      earliestLog.substring(0, 50),
+      logs.value[0] ? logs.value[0].substring(0, 50) : "empty",
     );
     return;
   }
@@ -788,8 +794,9 @@ const fetchHistoricalLogs = async () => {
 
   try {
     const token = secureStorage.getItem("token");
+    const pageSize = parseInt(sharedState.logSettings?.defaultTail, 10) || 100;
     const res = await apiFetch(
-      `${logsBasePath.value}?tail=100&until=${encodeURIComponent(until)}`,
+      `${logsBasePath.value}?tail=${pageSize}&until=${encodeURIComponent(until)}`,
       {
         headers: { Authorization: `Bearer ${token}` },
       },
@@ -803,13 +810,13 @@ const fetchHistoricalLogs = async () => {
 
       if (!Array.isArray(newLogs) || logsCount === 0) {
         console.log(
-          "[LogViewer] No valid historical logs found, assuming start reached",
+          "[LogViewer] No historical logs returned from backend, reached beginning of history",
         );
         hasMoreHistory.value = false;
         return;
       }
 
-      // Filter out duplicates (Until is inclusive)
+      // Filter out duplicates (Docker's Until is inclusive of the boundary timestamp)
       const existingLogs = new Set(logs.value.map((l) => l.trim()));
       const filtered = newLogs.filter(
         (nl) => nl && !existingLogs.has(nl.trim()),
@@ -820,22 +827,27 @@ const fetchHistoricalLogs = async () => {
       );
 
       if (filtered.length === 0) {
-        console.log(
-          "[LogViewer] No unique historical logs found, assuming start reached",
-        );
-        hasMoreHistory.value = false;
-      } else {
-        const container = logContainer.value;
-        const oldScrollHeight = container.scrollHeight;
-
-        logs.value = [...filtered, ...logs.value];
-
-        if (newLogs.length < 100) {
-          console.log(
-            "[LogViewer] Received < 100 lines, end of history reached",
-          );
+        // If all returned lines were already present (e.g. multiple lines share the exact same timestamp),
+        // we step backwards by 1ms to jump past the duplicate timestamp window rather than prematurely
+        // stopping with "Beginning of history reached".
+        const earliestDate = new Date(until);
+        if (!Number.isNaN(earliestDate.getTime())) {
+          earliestDate.setMilliseconds(earliestDate.getMilliseconds() - 1);
+          historyUntilOverride = earliestDate.toISOString();
+          console.log("[LogViewer] Stepping back 1ms to continue search:", historyUntilOverride);
+          nextTick(() => {
+            if (hasMoreHistory.value && !isLoadingHistory.value) {
+              fetchHistoricalLogs();
+            }
+          });
+        } else {
           hasMoreHistory.value = false;
         }
+      } else {
+        const container = logContainer.value;
+        const oldScrollHeight = container ? container.scrollHeight : 0;
+
+        logs.value = [...filtered, ...logs.value];
 
         nextTick(() => {
           if (container) {
@@ -899,7 +911,12 @@ const setupObserver = () => {
   }
 };
 
-const clearLogs = () => (logs.value = []);
+const clearLogs = () => {
+  logs.value = [];
+  lastFetchedUntil = null;
+  historyUntilOverride = null;
+  hasMoreHistory.value = true;
+};
 
 const getStatColor = (val) => {
   const n = parseFloat(val);
@@ -1162,6 +1179,8 @@ watch(
   () => {
     historyFetchId++;
     lastFetchedUntil = null;
+    historyUntilOverride = null;
+    hasMoreHistory.value = true;
     logs.value = [];
     connect();
     fetchStats();

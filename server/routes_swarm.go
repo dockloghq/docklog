@@ -624,18 +624,19 @@ func (s *Server) handleSwarmServiceLogsHistory(c echo.Context) error {
 		}
 	}
 
-	sinceStr := c.QueryParam("since")
-	untilStr := c.QueryParam("until")
-
 	opts := client.ServiceLogsOptions{
 		ShowStdout: true,
 		ShowStderr: true,
 		Timestamps: true,
 		Follow:     false,
 		Tail:       strconv.Itoa(limit),
-		Until:      untilStr,
-		Since:      sinceStr,
 		Details:    true,
+	}
+
+	sinceStr := c.QueryParam("since")
+	untilStr := c.QueryParam("until")
+	if sinceStr != "" {
+		opts.Since = sinceStr
 	}
 
 	out, err := cli.ServiceLogs(context.Background(), id, opts)
