@@ -1,10 +1,12 @@
 package server
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -17,8 +19,11 @@ import (
 	"docklog/stats"
 
 	"github.com/labstack/echo/v4"
+	"github.com/moby/moby/client"
 	"gopkg.in/yaml.v3"
 )
+
+var serverStartTime = time.Now()
 
 type LogcConfig struct {
 	FontSize         string `json:"font_size" yaml:"font_size"`
@@ -89,7 +94,7 @@ func defaultLogcConfig() LogcConfig {
 		HighlightErrors:  true,
 		TimeFormat:       "auto",
 		DateFormat:       "YYYY-MM-DD",
-		ShowStreamLabels: true,
+		ShowStreamLabels: false,
 		ShowLineNumbers:  false,
 		AutoScrollMode:   "smart",
 	}
@@ -358,12 +363,31 @@ func (s *Server) registerSystemRoutes(r *echo.Group) {
 		_ = db.DB.QueryRow("SELECT COUNT(*) FROM stats").Scan(&statsCount)
 		_ = db.DB.QueryRow("SELECT COUNT(*) FROM system_stats").Scan(&systemStatsCount)
 
+		dockerVersion := ""
+		apiVersion := ""
+		architecture := runtime.GOOS + "/" + runtime.GOARCH
+		if s.deps.Docker != nil {
+			ctx, cancel := context.WithTimeout(c.Request().Context(), 2*time.Second)
+			defer cancel()
+			if ver, err := s.deps.Docker.ServerVersion(ctx, client.ServerVersionOptions{}); err == nil {
+				dockerVersion = ver.Version
+				apiVersion = ver.APIVersion
+				if ver.Os != "" && ver.Arch != "" {
+					architecture = ver.Os + "/" + ver.Arch
+				}
+			}
+		}
+
 		return c.JSON(http.StatusOK, map[string]interface{}{
 			"db_size_bytes":      dbSizeBytes,
 			"db_size_human":      fmt.Sprintf("%.2f MB", float64(dbSizeBytes)/(1024*1024)),
 			"stats_count":        statsCount,
 			"system_stats_count": systemStatsCount,
 			"db_path":            filepath.Base(dbPath),
+			"docker_version":     dockerVersion,
+			"api_version":        apiVersion,
+			"architecture":       architecture,
+			"uptime_seconds":     int64(time.Since(serverStartTime).Seconds()),
 		})
 	})
 

@@ -10,22 +10,38 @@ import (
 // This prevents corrupted streams or malformed headers from allocating gigabytes of RAM.
 const maxLogFrameSize = 10 * 1024 * 1024
 
+// maxPooledPayloadSize limits the reusable frame scratch buffer size so a single
+// unusually large log frame does not retain megabytes of RAM for the rest of the stream.
+const maxPooledPayloadSize = 64 * 1024
+
 // StreamLogs safely reads Docker logs from reader, handling both TTY (raw text)
 // and non-TTY (multiplexed 8-byte headers).
-// If a non-TTY stream contains unmultiplexed raw text or malformed headers, it gracefully
-// falls back to line-based parsing rather than misinterpreting ASCII text as giant uint32
-// byte sizes (which previously caused 1.28GB memory spikes and 100% CPU starvation).
+// Callers must not retain the payload slice past the return of onPayload, as the
+// underlying buffer is reused across frames to minimize heap allocations and CPU/GC overhead.
 func StreamLogs(reader io.Reader, isTty bool, onPayload func(payload []byte) error) error {
 	bufReader := bufio.NewReader(reader)
 
 	if isTty {
+		var accum []byte
 		for {
-			line, err := bufReader.ReadBytes('\n')
+			frag, err := bufReader.ReadSlice('\n')
+			if err == bufio.ErrBufferFull {
+				accum = append(accum, frag...)
+				continue
+			}
+			var line []byte
+			if len(accum) > 0 {
+				accum = append(accum, frag...)
+				line = accum
+			} else {
+				line = frag
+			}
 			if len(line) > 0 {
 				if cbErr := onPayload(line); cbErr != nil {
 					return cbErr
 				}
 			}
+			accum = accum[:0]
 			if err != nil {
 				if err == io.EOF {
 					return nil
@@ -36,6 +52,7 @@ func StreamLogs(reader io.Reader, isTty bool, onPayload func(payload []byte) err
 	}
 
 	header := make([]byte, 8)
+	payloadBuf := make([]byte, 0, 4096)
 	for {
 		_, err := io.ReadFull(bufReader, header)
 		if err != nil {
@@ -54,15 +71,22 @@ func StreamLogs(reader io.Reader, isTty bool, onPayload func(payload []byte) err
 				// Corrupted frame size or huge single frame, abort to prevent OOM
 				return nil
 			}
-			payload := make([]byte, size)
-			if _, err := io.ReadFull(bufReader, payload); err != nil {
+			if cap(payloadBuf) < int(size) {
+				payloadBuf = make([]byte, size)
+			} else {
+				payloadBuf = payloadBuf[:size]
+			}
+			if _, err := io.ReadFull(bufReader, payloadBuf); err != nil {
 				if err == io.EOF {
 					return nil
 				}
 				return err
 			}
-			if cbErr := onPayload(payload); cbErr != nil {
+			if cbErr := onPayload(payloadBuf); cbErr != nil {
 				return cbErr
+			}
+			if cap(payloadBuf) > maxPooledPayloadSize {
+				payloadBuf = nil
 			}
 		} else {
 			// Not a multiplex header! The container output is raw/unmultiplexed text.

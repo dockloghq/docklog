@@ -46,6 +46,12 @@ const routes = [
     meta: { requiresAuth: true, layout: 'main', title: 'Container Details', requiresDocker: true }
   },
   {
+    path: '/containers/:id/metrics',
+    name: 'ContainerMetrics',
+    component: () => import('../views/Health.vue'),
+    meta: { requiresAuth: true, layout: 'main', title: 'Container Metrics', requiresDocker: true }
+  },
+  {
     path: '/kubernetes/pods/:namespace/:pod',
     name: 'PodDetail',
     component: () => import('../views/PodDetail.vue'),

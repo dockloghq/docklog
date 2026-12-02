@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -100,7 +101,10 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 
 				var lastCPU float64
 				var lastMem int64
-				if pt, ok := stats.Registry.GetContainerLast(id); ok {
+				if cpu, mem, ok := stats.GetLiveOrFleetContainerStat(id); ok {
+					lastCPU = cpu
+					lastMem = mem
+				} else if pt, ok := stats.Registry.GetContainerLast(id); ok {
 					lastCPU = pt.CPU
 					lastMem = pt.Memory
 				} else {
@@ -396,84 +400,10 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 			}
 		}
 
-		var logs []string
-		options := client.ContainerLogsOptions{
-			ShowStdout: true,
-			ShowStderr: true,
-			Timestamps: true,
-			Follow:     false,
-		}
-
-		if untilStr == "" {
-			options.Tail = strconv.Itoa(limit)
-		} else {
-			options.Until = untilStr
-		}
-
-		out, err := cli.ContainerLogs(context.Background(), id, options)
+		isTty := container.Container.Config != nil && container.Container.Config.Tty
+		logs, err := fetchContainerLogsBefore(c.Request().Context(), cli, id, isTty, container.Container.Created, untilStr, limit)
 		if err != nil {
 			return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
-		}
-		defer out.Close()
-
-		isTty := container.Container.Config != nil && container.Container.Config.Tty
-
-		// Use a bounded ring buffer of capacity `limit` to retain only the last `limit` lines,
-		// preventing unbounded memory allocation while preserving historical order up to untilStr.
-		ring := make([]string, limit)
-		ringIdx := 0
-		ringCount := 0
-		var lineBuf []byte
-
-		_ = dockerutil.StreamLogs(out, isTty, func(payload []byte) error {
-			for len(payload) > 0 {
-				idx := bytes.IndexByte(payload, '\n')
-				if idx == -1 {
-					lineBuf = append(lineBuf, payload...)
-					break
-				}
-				var line []byte
-				if len(lineBuf) > 0 {
-					lineBuf = append(lineBuf, payload[:idx]...)
-					line = lineBuf
-					lineBuf = nil
-				} else {
-					line = payload[:idx]
-				}
-				payload = payload[idx+1:]
-
-				if len(line) > 0 && line[len(line)-1] == '\r' {
-					line = line[:len(line)-1]
-				}
-				if len(line) > 0 {
-					ring[ringIdx] = string(line)
-					ringIdx = (ringIdx + 1) % limit
-					if ringCount < limit {
-						ringCount++
-					}
-				}
-			}
-			return nil
-		})
-
-		if len(lineBuf) > 0 && lineBuf[len(lineBuf)-1] == '\r' {
-			lineBuf = lineBuf[:len(lineBuf)-1]
-		}
-		if len(lineBuf) > 0 {
-			ring[ringIdx] = string(lineBuf)
-			ringIdx = (ringIdx + 1) % limit
-			if ringCount < limit {
-				ringCount++
-			}
-		}
-
-		logs = make([]string, ringCount)
-		startIdx := 0
-		if ringCount == limit {
-			startIdx = ringIdx
-		}
-		for i := 0; i < ringCount; i++ {
-			logs[i] = ring[(startIdx+i)%limit]
 		}
 
 		config.Debugf("[API] Found %d lines for %s (until: %s)", len(logs), id, untilStr)
@@ -575,17 +505,18 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 		c.Response().Header().Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
 		c.Response().WriteHeader(http.StatusOK)
 
-		enc := json.NewEncoder(c.Response())
-		dec := json.NewDecoder(containerStats.Body)
+		reader := bufio.NewReader(containerStats.Body)
 		for {
-			var data interface{}
-			if err := dec.Decode(&data); err != nil {
+			line, err := reader.ReadBytes('\n')
+			if len(line) > 0 {
+				if _, writeErr := c.Response().Write(line); writeErr != nil {
+					break
+				}
+				c.Response().Flush()
+			}
+			if err != nil {
 				break
 			}
-			if err := enc.Encode(data); err != nil {
-				break
-			}
-			c.Response().Flush()
 		}
 		return nil
 	})
@@ -727,70 +658,110 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 		duration := c.QueryParam("duration")
 		from := c.QueryParam("from")
 		to := c.QueryParam("to")
+		daysStr := c.QueryParam("days")
+		days := 7
+		if d, err := strconv.Atoi(daysStr); err == nil && d > 0 {
+			days = d
+		}
 
-		var results []map[string]interface{}
+		results := make([]map[string]interface{}, 0)
 
-		// 1. Try to serve from in-memory ring buffer if duration is within 24h
-		if from == "" && to == "" && (duration == "1h" || duration == "24h" || duration == "") {
+		// 1. Fetch high-resolution points from in-memory ring buffer when not querying a custom date range
+		var memPoints []stats.MetricPoint
+		if from == "" && to == "" {
 			window := 24 * time.Hour
 			if duration == "1h" {
 				window = 1 * time.Hour
 			}
-			points := stats.Registry.GetContainerSince(longID, time.Now().Add(-window))
-			if len(points) == 0 && shortID != longID {
-				points = stats.Registry.GetContainerSince(shortID, time.Now().Add(-window))
+			memPoints = stats.Registry.GetContainerSince(longID, time.Now().Add(-window))
+			if len(memPoints) == 0 && shortID != longID {
+				memPoints = stats.Registry.GetContainerSince(shortID, time.Now().Add(-window))
 			}
-			if len(points) > 0 {
-				for i := len(points) - 1; i >= 0 && len(results) < 200; i-- {
-					p := points[i]
-					results = append(results, map[string]interface{}{
-						"cpu":       p.CPU,
-						"memory":    p.Memory,
-						"timestamp": p.Timestamp.UTC().Format(time.RFC3339),
-					})
+			for i := len(memPoints) - 1; i >= 0 && len(results) < 200; i-- {
+				p := memPoints[i]
+				results = append(results, map[string]interface{}{
+					"cpu":       p.CPU,
+					"memory":    p.Memory,
+					"timestamp": p.Timestamp.UTC().Format(time.RFC3339),
+				})
+			}
+		}
+
+		// 2. Stitch older persisted hourly aggregates from SQLite (or serve custom ranges)
+		if duration != "1h" {
+			query := "SELECT cpu, memory, timestamp FROM stats WHERE (container_id = ? OR container_id = ?) "
+			args := []interface{}{longID, shortID}
+
+			if from != "" && to != "" {
+				query += "AND timestamp BETWEEN ? AND ? "
+				args = append(args, from, to)
+			} else {
+				cutoffTime := time.Now().Add(-24 * time.Hour)
+				if len(memPoints) > 0 {
+					cutoffTime = memPoints[0].Timestamp
 				}
-				return c.JSON(http.StatusOK, results)
+				query += "AND timestamp > datetime('now', '-' || ? || ' days') AND timestamp < ? "
+				args = append(args, days, cutoffTime.UTC().Format("2006-01-02 15:04:05"))
 			}
-		}
 
-		// 2. Query SQLite for persisted data or custom time ranges
-		query := "SELECT cpu, memory, timestamp FROM stats WHERE (container_id = ? OR container_id = ?) "
-		var args []interface{}
-		args = append(args, longID, shortID)
+			query += "ORDER BY timestamp DESC LIMIT 200"
 
-		if from != "" && to != "" {
-			query += "AND timestamp BETWEEN ? AND ? "
-			args = append(args, from, to)
-		} else if duration == "1h" {
-			query += "AND timestamp >= datetime('now', '-1 hour') "
-		} else if duration == "24h" {
-			query += "AND timestamp >= datetime('now', '-24 hours') "
-		}
-
-		query += "ORDER BY timestamp DESC LIMIT 200"
-
-		rows, err := db.DB.Query(query, args...)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-
-		for rows.Next() {
-			var cpu float64
-			var memory int64
-			var timestamp string
-			rows.Scan(&cpu, &memory, &timestamp)
-			isoTS := timestamp
-			if parsed, err := time.Parse("2006-01-02 15:04:05", timestamp); err == nil {
-				isoTS = parsed.UTC().Format(time.RFC3339)
+			rows, err := db.DB.Query(query, args...)
+			if err != nil {
+				return err
 			}
-			results = append(results, map[string]interface{}{
-				"cpu":       cpu,
-				"memory":    memory,
-				"timestamp": isoTS,
-			})
+			defer rows.Close()
+
+			for rows.Next() {
+				var cpu float64
+				var memory int64
+				var timestamp string
+				rows.Scan(&cpu, &memory, &timestamp)
+				isoTS := timestamp
+				if parsed, err := time.Parse("2006-01-02 15:04:05", timestamp); err == nil {
+					isoTS = parsed.UTC().Format(time.RFC3339)
+				}
+				results = append(results, map[string]interface{}{
+					"cpu":       cpu,
+					"memory":    memory,
+					"timestamp": isoTS,
+				})
+			}
 		}
 		return c.JSON(http.StatusOK, results)
+	})
+
+	updateCache := newContainerUpdateCache()
+
+	r.GET("/containers/:id/update-status", func(c echo.Context) error {
+		id := c.Param("id")
+		_, containerImage, localImageID, statusCode, errMsg := inspectAuthorizedContainer(c, cli, id)
+		if errMsg != "" {
+			return c.JSON(statusCode, map[string]string{"error": errMsg})
+		}
+
+		if cached, ok := updateCache.get(id, containerImage, localImageID); ok {
+			return c.JSON(http.StatusOK, cached)
+		}
+
+		return c.JSON(http.StatusOK, ContainerUpdateStatus{
+			ContainerID:  id,
+			Image:        containerImage,
+			LocalImageID: localImageID,
+			Status:       "unchecked",
+		})
+	})
+
+	r.POST("/containers/:id/check-update", func(c echo.Context) error {
+		id := c.Param("id")
+		_, containerImage, localImageID, statusCode, errMsg := inspectAuthorizedContainer(c, cli, id)
+		if errMsg != "" {
+			return c.JSON(statusCode, map[string]string{"error": errMsg})
+		}
+
+		force := c.QueryParam("force") == "true" || c.QueryParam("force") == "1"
+		res := updateCache.check(c.Request().Context(), cli, id, containerImage, localImageID, force)
+		return c.JSON(http.StatusOK, res)
 	})
 
 }
@@ -968,4 +939,181 @@ func (s *Server) fetchUnifiedContainerLogs(ctx context.Context, cli *client.Clie
 
 	return merged, nil
 }
+
+// fetchContainerLogsBefore retrieves up to `limit` lines ending at `untilStr` in chronological order.
+// Instead of scanning from the start of container history on every page, it walks backwards from
+// `untilStr` in disjoint time slices using Docker's Since/Until bounds, stopping as soon as `limit` lines
+// are collected or container creation is reached.
+func fetchContainerLogsBefore(ctx context.Context, cli *client.Client, id string, isTty bool, createdRaw, untilStr string, limit int) ([]string, error) {
+	if limit <= 0 {
+		limit = 100
+	}
+	if untilStr == "" {
+		return readLastContainerLines(ctx, cli, id, isTty, client.ContainerLogsOptions{
+			ShowStdout: true,
+			ShowStderr: true,
+			Timestamps: true,
+			Follow:     false,
+			Tail:       strconv.Itoa(limit),
+		}, limit)
+	}
+
+	untilTime, err := parseLogTimeQuery(untilStr)
+	if err != nil || untilTime.IsZero() {
+		return readLastContainerLines(ctx, cli, id, isTty, client.ContainerLogsOptions{
+			ShowStdout: true,
+			ShowStderr: true,
+			Timestamps: true,
+			Follow:     false,
+			Until:      untilStr,
+		}, limit)
+	}
+
+	var createdTime time.Time
+	if createdRaw != "" {
+		if parsed, err := time.Parse(time.RFC3339Nano, createdRaw); err == nil {
+			createdTime = parsed
+		}
+	}
+	if !createdTime.IsZero() && untilTime.Before(createdTime) {
+		return []string{}, nil
+	}
+
+	windows := []time.Duration{
+		5 * time.Minute,
+		1 * time.Hour,
+		24 * time.Hour,
+	}
+
+	var chunks [][]string
+	totalCollected := 0
+	curUntil := untilTime
+
+	for step := 0; step <= len(windows) && totalCollected < limit; step++ {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+
+		var curSince time.Time
+		if step < len(windows) {
+			curSince = curUntil.Add(-windows[step])
+			if !createdTime.IsZero() && !curSince.After(createdTime) {
+				curSince = time.Time{}
+			}
+		}
+
+		opts := client.ContainerLogsOptions{
+			ShowStdout: true,
+			ShowStderr: true,
+			Timestamps: true,
+			Follow:     false,
+			Until:      curUntil.UTC().Format(time.RFC3339Nano),
+		}
+		if !curSince.IsZero() {
+			opts.Since = curSince.UTC().Format(time.RFC3339Nano)
+		}
+
+		needed := limit - totalCollected
+		chunk, err := readLastContainerLines(ctx, cli, id, isTty, opts, needed)
+		if err != nil {
+			return nil, err
+		}
+		if len(chunk) > 0 {
+			chunks = append(chunks, chunk)
+			totalCollected += len(chunk)
+		}
+
+		if curSince.IsZero() || totalCollected >= limit {
+			break
+		}
+
+		// Step 1ns before curSince (Docker's Since is inclusive, Until is inclusive) to partition cleanly.
+		curUntil = curSince.Add(-time.Nanosecond)
+		if !createdTime.IsZero() && curUntil.Before(createdTime) {
+			break
+		}
+	}
+
+	if totalCollected == 0 {
+		return []string{}, nil
+	}
+
+	logs := make([]string, 0, totalCollected)
+	for i := len(chunks) - 1; i >= 0; i-- {
+		logs = append(logs, chunks[i]...)
+	}
+	if len(logs) > limit {
+		logs = logs[len(logs)-limit:]
+	}
+	return logs, nil
+}
+
+// readLastContainerLines streams Docker container logs using a fixed-capacity [][]byte ring buffer
+// so only the last `limit` lines are materialized as strings, minimizing GC and CPU pressure.
+func readLastContainerLines(ctx context.Context, cli *client.Client, id string, isTty bool, options client.ContainerLogsOptions, limit int) ([]string, error) {
+	out, err := cli.ContainerLogs(ctx, id, options)
+	if err != nil {
+		return nil, err
+	}
+	defer out.Close()
+
+	ring := make([][]byte, limit)
+	ringIdx := 0
+	ringCount := 0
+	var lineBuf []byte
+
+	pushLine := func(line []byte) {
+		if len(line) > 0 && line[len(line)-1] == '\r' {
+			line = line[:len(line)-1]
+		}
+		if len(line) == 0 {
+			return
+		}
+		if cap(ring[ringIdx]) > 64*1024 && len(line) <= 8*1024 {
+			ring[ringIdx] = nil
+		}
+		ring[ringIdx] = append(ring[ringIdx][:0], line...)
+		ringIdx = (ringIdx + 1) % limit
+		if ringCount < limit {
+			ringCount++
+		}
+	}
+
+	streamErr := dockerutil.StreamLogs(out, isTty, func(payload []byte) error {
+		for len(payload) > 0 {
+			idx := bytes.IndexByte(payload, '\n')
+			if idx == -1 {
+				lineBuf = append(lineBuf, payload...)
+				break
+			}
+			if len(lineBuf) > 0 {
+				lineBuf = append(lineBuf, payload[:idx]...)
+				pushLine(lineBuf)
+				lineBuf = lineBuf[:0]
+			} else {
+				pushLine(payload[:idx])
+			}
+			payload = payload[idx+1:]
+		}
+		return nil
+	})
+	if streamErr != nil && ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+
+	if len(lineBuf) > 0 {
+		pushLine(lineBuf)
+	}
+
+	logs := make([]string, ringCount)
+	startIdx := 0
+	if ringCount == limit {
+		startIdx = ringIdx
+	}
+	for i := 0; i < ringCount; i++ {
+		logs[i] = string(ring[(startIdx+i)%limit])
+	}
+	return logs, nil
+}
+
 

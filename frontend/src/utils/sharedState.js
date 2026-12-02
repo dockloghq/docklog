@@ -86,7 +86,7 @@ export const sharedState = reactive({
     highlightErrors: parseStorageBool(secureStorage.getItem('docklog_log_highlight_errors'), true),
     timeFormat: secureStorage.getItem('docklog_log_time_format') || 'auto', // 'auto' | '12-hour' | '24-hour'
     dateFormat: secureStorage.getItem('docklog_log_date_format') || 'YYYY-MM-DD', // 'YYYY-MM-DD' | 'YYYY/MM/DD' | 'YYYY/DD/MM' | 'DD/MM/YYYY' | 'MM/DD/YYYY'
-    showStreamLabels: parseStorageBool(secureStorage.getItem('docklog_stream_labels'), true),
+    showStreamLabels: parseStorageBool(secureStorage.getItem('docklog_stream_labels'), false),
     showLineNumbers: parseStorageBool(secureStorage.getItem('docklog_line_numbers'), false),
     autoScrollMode: secureStorage.getItem('docklog_autoscroll_mode') || 'always', // 'always' | 'smart' | 'manual'
     defaultTail: secureStorage.getItem('docklog_default_tail') || '100', // '50' | '100' | '250' | '500'
@@ -418,4 +418,100 @@ export function formatBytes(bytes) {
   const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
   const i = Math.floor(Math.log(bytes) / Math.log(k));
   return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + sizes[i];
+}
+
+export function normalizeContainerStats(data = {}) {
+  return {
+    cpu: Number(data.cpu) || 0,
+    memory: Number(data.memory) || 0,
+    memoryLimit: Number(data.memoryLimit ?? data.memory_limit ?? data.mem_limit ?? 0),
+    netRx: Number(data.netRx ?? data.net_rx ?? 0),
+    netTx: Number(data.netTx ?? data.net_tx ?? 0),
+    netRxRate: Number(data.netRxRate ?? data.net_rx_rate ?? 0),
+    netTxRate: Number(data.netTxRate ?? data.net_tx_rate ?? 0),
+    blkRead: Number(data.blkRead ?? data.blk_read ?? 0),
+    blkWrite: Number(data.blkWrite ?? data.blk_write ?? 0),
+    blkReadRate: Number(data.blkReadRate ?? data.blk_read_rate ?? 0),
+    blkWriteRate: Number(data.blkWriteRate ?? data.blk_write_rate ?? 0),
+  };
+}
+
+export function formatCompactBytesSpace(bytes) {
+  const b = Number(bytes) || 0;
+  if (b <= 0) return '0 B';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  const idx = Math.min(units.length - 1, Math.floor(Math.log(b) / Math.log(1024)));
+  const val = b / Math.pow(1024, idx);
+  return `${val >= 100 || idx === 0 ? val.toFixed(0) : val.toFixed(val >= 10 ? 1 : 2)} ${units[idx]}`;
+}
+
+export function formatShortUptime(statusStr, state = '') {
+  const st = String(state || '').toLowerCase();
+  if (st && st !== 'running') {
+    return '';
+  }
+  const raw = String(statusStr || '').trim();
+  if (!raw) return '';
+  const m = raw.match(/Up\s+(?:About\s+)?(?:an?|(\d+))\s+(second|minute|hour|day|week|month|year)s?/i);
+  if (m) {
+    const num = m[1] ? Number(m[1]) : 1;
+    const unit = m[2].toLowerCase();
+    if (unit === 'hour' && num >= 24) {
+      const d = Math.floor(num / 24);
+      const h = num % 24;
+      return h > 0 ? `${d}d ${h}h` : `${d}d`;
+    }
+    if (unit === 'minute' && num >= 60) {
+      const h = Math.floor(num / 60);
+      const min = num % 60;
+      return min > 0 ? `${h}h ${min}m` : `${h}h`;
+    }
+    if (unit === 'second' && num >= 60) {
+      const min = Math.floor(num / 60);
+      const s = num % 60;
+      return s > 0 ? `${min}m ${s}s` : `${min}m`;
+    }
+    const unitMap = {
+      second: 's',
+      minute: 'm',
+      hour: 'h',
+      day: 'd',
+      week: 'w',
+      month: 'mo',
+      year: 'y',
+    };
+    return `${num}${unitMap[unit] || ''}`;
+  }
+  if (/less than a second/i.test(raw)) return '<1s';
+  return '';
+}
+
+export function splitImageRef(fullImage) {
+  const clean = String(fullImage || '').split('@')[0].trim();
+  if (!clean) return { repo: 'unknown', tag: '' };
+  const lastSlash = clean.lastIndexOf('/');
+  const lastColon = clean.lastIndexOf(':');
+  if (lastColon > lastSlash) {
+    return { repo: clean.slice(0, lastColon), tag: clean.slice(lastColon + 1) || 'latest' };
+  }
+  return { repo: clean, tag: 'latest' };
+}
+
+export function formatCpuMetric(val) {
+  const n = Number(val) || 0;
+  return `${n.toFixed(2)}%`;
+}
+
+export function buildPaginationPages(currentPage, totalPages) {
+  if (totalPages <= 7) {
+    return Array.from({ length: totalPages }, (_, i) => i + 1);
+  }
+  const pages = [1];
+  const left = Math.max(2, currentPage - 1);
+  const right = Math.min(totalPages - 1, currentPage + 1);
+  if (left > 2) pages.push('...');
+  for (let i = left; i <= right; i++) pages.push(i);
+  if (right < totalPages - 1) pages.push('...');
+  pages.push(totalPages);
+  return pages;
 }

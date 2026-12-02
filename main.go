@@ -31,7 +31,6 @@ func main() {
 
 	appcli.LogRunMode(appRuntime)
 
-	debug.SetGCPercent(50)
 	config.LoadDebugMode()
 	config.LoadRuntimeConfig()
 	config.LoadAuthDisabled()

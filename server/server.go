@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"time"
 
 	"docklog/audit"
 	"docklog/cli"
@@ -30,8 +31,13 @@ func (s *Server) Echo() *echo.Echo {
 }
 
 func New(deps Deps) *Server {
+	e := echo.New()
+	e.HideBanner = true
+	stats.SetLiveContainerStatProvider(func(id string) (float64, int64, bool) {
+		return containerLiveStatsHub.latestFresh(id, 5*time.Second)
+	})
 	return &Server{
-		echo: echo.New(),
+		echo: e,
 		deps: deps,
 	}
 }

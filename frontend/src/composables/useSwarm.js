@@ -12,6 +12,7 @@ export const fetchError = ref('');
 
 let pollInterval = null;
 let pollSubscribers = 0;
+let inFlightSwarmFetch = null;
 
 export function formatSwarmDate(unix) {
   if (!unix) return 'N/A';
@@ -43,27 +44,45 @@ async function apiGet(path) {
 }
 
 export async function fetchSwarmData() {
-  fetchError.value = '';
-  try {
-    const [overviewData, servicesData, nodesData, tasksData] = await Promise.all([
-      apiGet('/api/swarm/overview').catch(() => null),
-      apiGet('/api/swarm/services').catch(() => []),
-      apiGet('/api/swarm/nodes').catch(() => []),
-      apiGet('/api/swarm/tasks').catch(() => []),
-    ]);
-
-    if (overviewData) {
-      swarmOverview.value = overviewData;
-      sharedState.swarmActive = overviewData.active === true;
-    }
-    swarmServices.value = Array.isArray(servicesData) ? servicesData : [];
-    swarmNodes.value = Array.isArray(nodesData) ? nodesData : [];
-    swarmTasks.value = Array.isArray(tasksData) ? tasksData : [];
-  } catch (err) {
-    fetchError.value = err.message || 'Failed to load Docker Swarm data';
-  } finally {
-    loading.value = false;
+  if (inFlightSwarmFetch) {
+    return inFlightSwarmFetch;
   }
+
+  inFlightSwarmFetch = (async () => {
+    fetchError.value = '';
+    try {
+      const overviewData = await apiGet('/api/swarm/overview').catch(() => null);
+
+      if (overviewData) {
+        swarmOverview.value = overviewData;
+        sharedState.swarmActive = overviewData.active === true;
+      }
+
+      if (!overviewData?.active) {
+        swarmServices.value = [];
+        swarmNodes.value = [];
+        swarmTasks.value = [];
+        return;
+      }
+
+      const [servicesData, nodesData, tasksData] = await Promise.all([
+        apiGet('/api/swarm/services').catch(() => []),
+        apiGet('/api/swarm/nodes').catch(() => []),
+        apiGet('/api/swarm/tasks').catch(() => []),
+      ]);
+
+      swarmServices.value = Array.isArray(servicesData) ? servicesData : [];
+      swarmNodes.value = Array.isArray(nodesData) ? nodesData : [];
+      swarmTasks.value = Array.isArray(tasksData) ? tasksData : [];
+    } catch (err) {
+      fetchError.value = err.message || 'Failed to load Docker Swarm data';
+    } finally {
+      loading.value = false;
+      inFlightSwarmFetch = null;
+    }
+  })();
+
+  return inFlightSwarmFetch;
 }
 
 export async function scaleService(serviceId, replicas) {

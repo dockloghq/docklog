@@ -520,7 +520,7 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { sharedState, dockerEnabled, kubernetesEnabled, swarmEnabled, showToast } from "../utils/sharedState";
+import { sharedState, dockerEnabled, kubernetesEnabled, swarmEnabled, showToast, normalizeContainerStats } from "../utils/sharedState";
 import { parsePodKey } from "../utils/logRoutes";
 import { usePods } from "../composables/usePods";
 import { useSwarm } from "../composables/useSwarm";
@@ -553,12 +553,12 @@ const hoveredContainer = ref(null);
 const hoverPosition = ref({ top: 0, left: 0 });
 const isHoverCardActive = ref(false);
 let hoverLeaveTimeout = null;
-const liveStats = ref({ cpu: 0, memory: 0 });
+const liveStats = ref(normalizeContainerStats());
 let liveInterval = null;
 
 const handleViewerStats = (data) => {
   if (data.id === activeLiveId.value) {
-    liveStats.value = { cpu: data.cpu, memory: data.memory };
+    liveStats.value = normalizeContainerStats(data);
   }
 };
 
@@ -569,10 +569,7 @@ const handleContainerMouseEnter = (c, event) => {
   }
   hoveredContainer.value = c;
   // Initialize with container's cached values so it doesn't flash 0
-  liveStats.value = {
-    cpu: c.cpu || 0,
-    memory: c.memory || 0,
-  };
+  liveStats.value = normalizeContainerStats(c);
   if (event && event.currentTarget) {
     const rect = event.currentTarget.getBoundingClientRect();
     const top = Math.max(10, Math.min(window.innerHeight - 350, rect.top));
@@ -615,7 +612,7 @@ const startLiveStats = (id) => {
     liveStatsWs.onmessage = (event) => {
       try {
         const data = JSON.parse(event.data);
-        liveStats.value = { cpu: data.cpu, memory: data.memory };
+        liveStats.value = normalizeContainerStats(data);
       } catch (e) {}
     };
     liveStatsWs.onerror = () => {
@@ -2213,6 +2210,7 @@ watch(() => route.query, syncStateFromUrl, { immediate: true });
   gap: 0.65rem;
   padding: 0.45rem 0.65rem;
   border-radius: 8px;
+  border: 1px solid transparent;
   cursor: pointer;
   transition: all 0.15s ease;
   color: var(--text-dim);
@@ -2224,9 +2222,15 @@ watch(() => route.query, syncStateFromUrl, { immediate: true });
 }
 
 .tree-item.active {
-  background: rgba(16, 185, 129, 0.12);
+  background: rgba(16, 185, 129, 0.1);
+  border-color: rgba(16, 185, 129, 0.38);
   color: var(--success);
   font-weight: 700;
+}
+
+.tree-item.active .tree-item-name,
+.tree-item.active .item-icon {
+  color: var(--success);
 }
 
 .tree-item-icon-wrapper {

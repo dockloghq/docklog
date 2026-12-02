@@ -26,22 +26,58 @@
 
         <!-- Live Stats in Header -->
         <div v-if="!isPod && !isService && container && container.state === 'running'" class="header-stats-live">
-          <div class="h-stat">
-            <span class="h-label">CPU</span>
-            <span
-              class="h-value"
-              :style="{ color: getStatColor(stats.cpu || 0) }"
-              >{{ stats.cpu }}%
-              <small v-if="stats.assignedCores"
-                >/ {{ stats.assignedCores }} Core{{
-                  parseFloat(stats.assignedCores) > 1 ? "s" : ""
-                }}</small
-              ></span
-            >
+          <!-- Capsule 1: CPU & MEM -->
+          <div class="stat-capsule" :class="{ 'is-spike': parseFloat(stats.cpu || 0) > 80 || (stats.memPercent || 0) > 90 }">
+            <div class="stat-line stat-line-top">
+              <span class="stat-label-group">
+                <span
+                  class="h-dot"
+                  :class="{ 'is-spike': parseFloat(stats.cpu || 0) > 80 }"
+                  :style="{ background: getStatColor(stats.cpu || 0) }"
+                ></span>
+                <span class="h-label">CPU</span>
+              </span>
+              <span class="h-value">
+                <span :style="{ color: getStatColor(stats.cpu || 0) }">{{ stats.cpu }}%</span>
+                <span v-if="stats.assignedCores" class="h-sub">/{{ stats.assignedCores }}c</span>
+              </span>
+            </div>
+            <div class="stat-line">
+              <span class="stat-label-group">
+                <span
+                  class="h-dot h-dot-mem"
+                  :class="{ 'is-spike': (stats.memPercent || 0) > 90 }"
+                  :style="{ background: getMemDotColor(stats.memPercent || 0) }"
+                ></span>
+                <span class="h-label">MEM</span>
+              </span>
+              <span class="h-value">
+                <span :style="{ color: (stats.memPercent || 0) > 90 ? 'var(--error)' : 'var(--text-main)' }">{{ stats.memUsedShort || "0B" }}</span>
+                <span v-if="stats.memLimitShort" class="h-sub">/{{ stats.memLimitShort }}</span>
+              </span>
+            </div>
           </div>
-          <div class="h-stat">
-            <span class="h-label">MEM</span>
-            <span class="h-value">{{ stats.memory || "0B / 0B" }}</span>
+
+          <!-- Capsule 2: NET & DISK -->
+          <div class="stat-capsule">
+            <div class="stat-line stat-line-top" :title="stats.networkTooltip">
+              <span class="stat-label-group stat-label-io">
+                <span class="h-label">NET</span>
+              </span>
+              <span class="h-value h-split">
+                <span class="io-pair"><em class="sym sym-rx">↓</em>{{ stats.netRxRateShort || "0B/s" }}</span>
+                <span class="io-pair"><em class="sym sym-tx">↑</em>{{ stats.netTxRateShort || "0B/s" }}</span>
+              </span>
+            </div>
+            <div class="stat-line" :title="stats.diskTooltip">
+              <span class="stat-label-group stat-label-io">
+                <span class="h-label">DISK</span>
+              </span>
+              <span class="h-value h-split">
+                <span class="io-pair"><em class="sym sym-read">R</em>{{ stats.blkReadShort || "0B" }}</span>
+                <span class="io-pair"><em class="sym sym-write">W</em>{{ stats.blkWriteShort || "0B" }}</span>
+              </span>
+            </div>
           </div>
         </div>
 
@@ -61,7 +97,7 @@
             ref="logSearchInputRef"
             type="text"
             v-model="logSearchQuery"
-            placeholder="Search logs (⌘F)..."
+            :placeholder="sharedState.generalSettings?.searchIntercept !== false ? 'Search logs (⌘F)...' : 'Search logs...'"
             class="search-input"
           />
         </div>
@@ -506,7 +542,19 @@ const openUntilPicker = () => {
   }
 };
 const isFullScreen = ref(false);
-const stats = ref({ cpu: "0.00", memory: "0B / 0B", memPercent: 0 });
+const stats = ref({
+  cpu: "0.00",
+  memory: "0B / 0B",
+  memUsedShort: "0B",
+  memLimitShort: "",
+  memPercent: 0,
+  netRxRateShort: "0B/s",
+  netTxRateShort: "0B/s",
+  networkTooltip: "Total RX 0B / TX 0B",
+  blkReadShort: "0B",
+  blkWriteShort: "0B",
+  diskTooltip: "Rate R 0B/s · W 0B/s",
+});
 const isLoadingHistory = ref(false);
 const hasMoreHistory = ref(true);
 const isReconnecting = ref(false);
@@ -514,7 +562,8 @@ let lastFetchedUntil = null;
 let historyUntilOverride = null;
 let duplicateStepCount = 0;
 let socket = null;
-let statsController = null;
+let statsSocket = null;
+let statsRetryTimer = null;
 let observer = null;
 let reconnectTimer = null;
 let reconnectAttempts = 0;
@@ -731,7 +780,11 @@ const displayLogs = computed(() => {
     source = logs.value.filter((l) => l.toLowerCase().includes(q));
   }
   if (source.length > MAX_RENDERED_LOGS) {
-    return source.slice(-MAX_RENDERED_LOGS);
+    // When scrolled up inspecting history, preserve the oldest loaded lines at the top;
+    // when tailing live logs, keep the newest lines at the bottom.
+    return autoScroll.value
+      ? source.slice(-MAX_RENDERED_LOGS)
+      : source.slice(0, MAX_RENDERED_LOGS);
   }
   return source;
 });
@@ -818,7 +871,8 @@ const fetchHistoricalLogs = async () => {
       }
 
       // Filter out duplicates (Docker's Until is inclusive of the boundary timestamp)
-      const existingLogs = new Set(logs.value.map((l) => l.trim()));
+      const headSlice = logs.value.slice(0, Math.max(pageSize * 2, 200));
+      const existingLogs = new Set(headSlice.map((l) => l.trim()));
       const filtered = newLogs.filter(
         (nl) => nl && !existingLogs.has(nl.trim()),
       );
@@ -828,6 +882,12 @@ const fetchHistoricalLogs = async () => {
       );
 
       if (filtered.length === 0) {
+        if (logsCount < pageSize) {
+          console.log("[LogViewer] Fewer than pageSize lines returned with no new entries, reached start of history");
+          hasMoreHistory.value = false;
+          duplicateStepCount = 0;
+          return;
+        }
         duplicateStepCount++;
         if (duplicateStepCount >= 3) {
           console.log("[LogViewer] Reached duplicate step threshold, assuming start reached");
@@ -930,9 +990,15 @@ const clearLogs = () => {
 
 const getStatColor = (val) => {
   const n = parseFloat(val);
-  if (n > 80) return "var(--error)";
+  if (n > 80) return "#f43f5e";
   if (n > 50) return "var(--warning)";
   return "var(--success)";
+};
+
+const getMemDotColor = (pct) => {
+  const n = parseFloat(pct);
+  if (n > 90) return "#f43f5e";
+  return "#38bdf8";
 };
 
 const formatBytes = (bytes) => {
@@ -941,6 +1007,16 @@ const formatBytes = (bytes) => {
   const sizes = ["B", "KB", "MB", "GB"];
   const i = Math.floor(Math.log(bytes) / Math.log(k));
   return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + sizes[i];
+};
+
+const formatShortBytes = (bytes) => {
+  const b = Number(bytes) || 0;
+  if (b <= 0) return "0B";
+  const k = 1024;
+  const units = ["B", "K", "M", "G", "T"];
+  const i = Math.min(units.length - 1, Math.floor(Math.log(b) / Math.log(k)));
+  const val = b / Math.pow(k, i);
+  return `${i === 0 ? Math.round(val) : val.toFixed(1)}${units[i]}`;
 };
 
 const startLogDownload = async () => {
@@ -1007,70 +1083,126 @@ const startLogDownload = async () => {
   }
 };
 
-const fetchStats = async () => {
+const stopStatsStream = () => {
+  if (statsRetryTimer) {
+    clearTimeout(statsRetryTimer);
+    statsRetryTimer = null;
+  }
+  if (statsSocket) {
+    statsSocket.onclose = null;
+    statsSocket.onerror = null;
+    statsSocket.close();
+    statsSocket = null;
+  }
+};
+
+const fetchStats = () => {
   if (isPod.value || isService.value || !props.container?.id) return;
-  if (statsController) statsController.abort();
-  statsController = new AbortController();
+  if (props.container?.state && props.container.state !== "running") {
+    stopStatsStream();
+    return;
+  }
+  if (typeof document !== "undefined" && document.hidden) return;
+  stopStatsStream();
+
   try {
-    const token = secureStorage.getItem("token");
-    const response = await apiFetch(
-      `/api/containers/${props.container.id}/stats`,
-      {
-        headers: { Authorization: `Bearer ${token}` },
-        signal: statsController.signal,
-      },
+    statsSocket = createAuthenticatedWebSocket(
+      `/ws/containers/${props.container.id}/stats`,
     );
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split("\n");
-      buffer = lines.pop() || "";
-      for (const line of lines) {
-        if (!line.trim()) continue;
-        try {
-          const data = JSON.parse(line);
-          const cpuDelta =
-            data.cpu_stats.cpu_usage.total_usage -
-            (data.precpu_stats?.cpu_usage?.total_usage || 0);
-          const systemDelta =
-            data.cpu_stats.system_cpu_usage -
-            (data.precpu_stats?.system_cpu_usage || 0);
-          
-          const onlineCPUs = data.cpu_stats.online_cpus || 1;
-          let cpuPercent = 0;
-          if (systemDelta > 0 && cpuDelta > 0) {
-            cpuPercent = (cpuDelta / systemDelta) * onlineCPUs * 100.0;
-          }
 
-          const used =
-            data.memory_stats.usage - (data.memory_stats.stats?.cache || 0);
-          const quota = data.cpu_stats.cpu_quota || 0;
-          const period = data.cpu_stats.cpu_period || 100000;
-          
-          // Priority: 1. HostConfig limit (from props), 2. CFS Quota (from stats), 3. Total Cores
-          let assignedCores = props.container.cpu_limit || (quota > 0 ? (quota / period) : onlineCPUs);
-          if (typeof assignedCores === 'number') assignedCores = assignedCores.toFixed(1);
+    statsSocket.onmessage = (event) => {
+      try {
+        const data = JSON.parse(event.data);
+        const cpuVal = Number(data.cpu || 0);
+        const memUsed = Number(data.memory || 0);
+        const memLimit = Number(
+          data.memory_limit ||
+            props.container?.memory_limit ||
+            sharedState.systemStats?.total_memory ||
+            0,
+        );
+        const coresVal =
+          props.container?.cpu_limit ||
+          data.cores ||
+          sharedState.systemStats?.cores ||
+          1;
+        const assignedCores =
+          typeof coresVal === "number" ? coresVal.toFixed(1) : String(coresVal);
 
-          stats.value = {
-            cpu: cpuPercent.toFixed(2),
-            cores: onlineCPUs,
-            assignedCores: assignedCores,
-            memory: `${formatBytes(used)} / ${formatBytes(data.memory_stats.limit)}`,
-          };
-          emit("stats", { 
-            id: props.container.id, 
-            cpu: parseFloat(cpuPercent.toFixed(2)), 
-            memory: used 
-          });
-        } catch (e) {}
+        const netRx = Number(data.net_rx || 0);
+        const netTx = Number(data.net_tx || 0);
+        const netRxRate = Number(data.net_rx_rate || 0);
+        const netTxRate = Number(data.net_tx_rate || 0);
+        const blkRead = Number(data.blk_read || 0);
+        const blkWrite = Number(data.blk_write || 0);
+        const blkReadRate = Number(data.blk_read_rate || 0);
+        const blkWriteRate = Number(data.blk_write_rate || 0);
+
+        const memPercent = memLimit > 0 ? (memUsed / memLimit) * 100 : 0;
+
+        stats.value = {
+          cpu: cpuVal.toFixed(2),
+          cores: coresVal,
+          assignedCores,
+          memory:
+            memLimit > 0
+              ? `${formatBytes(memUsed)} / ${formatBytes(memLimit)}`
+              : formatBytes(memUsed),
+          memUsedShort: formatShortBytes(memUsed),
+          memLimitShort: memLimit > 0 ? formatShortBytes(memLimit) : "",
+          memPercent,
+          netRxRateShort: `${formatShortBytes(netRxRate)}/s`,
+          netTxRateShort: `${formatShortBytes(netTxRate)}/s`,
+          networkTooltip: `Total RX ${formatBytes(netRx)} / TX ${formatBytes(netTx)}`,
+          blkReadShort: formatShortBytes(blkRead),
+          blkWriteShort: formatShortBytes(blkWrite),
+          diskTooltip: `Rate R ${formatBytes(blkReadRate)}/s · W ${formatBytes(blkWriteRate)}/s`,
+        };
+        emit("stats", {
+          id: props.container.id,
+          cpu: parseFloat(cpuVal.toFixed(2)),
+          memory: memUsed,
+          netRx,
+          netTx,
+          netRxRate,
+          netTxRate,
+          blkRead,
+          blkWrite,
+          blkReadRate,
+          blkWriteRate,
+        });
+      } catch (e) {}
+    };
+
+    statsSocket.onclose = () => {
+      statsSocket = null;
+      if (
+        !viewerMounted ||
+        (typeof document !== "undefined" && document.hidden)
+      ) {
+        return;
       }
-    }
+      statsRetryTimer = setTimeout(fetchStats, 5000);
+    };
+
+    statsSocket.onerror = () => {
+      if (statsSocket) {
+        statsSocket.close();
+      }
+    };
   } catch (e) {
-    if (e.name !== "AbortError") setTimeout(fetchStats, 5000);
+    if (viewerMounted && (typeof document === "undefined" || !document.hidden)) {
+      statsRetryTimer = setTimeout(fetchStats, 5000);
+    }
+  }
+};
+
+const handleViewerVisibilityChange = () => {
+  if (!viewerMounted) return;
+  if (document.hidden) {
+    stopStatsStream();
+  } else {
+    fetchStats();
   }
 };
 
@@ -1162,6 +1294,7 @@ const handleSearchShortcut = (e) => {
 onMounted(() => {
   viewerMounted = true;
   window.addEventListener("keydown", handleSearchShortcut);
+  document.addEventListener("visibilitychange", handleViewerVisibilityChange);
   connect();
   fetchStats();
   nextTick(setupObserver);
@@ -1169,6 +1302,7 @@ onMounted(() => {
 onUnmounted(() => {
   viewerMounted = false;
   window.removeEventListener("keydown", handleSearchShortcut);
+  document.removeEventListener("visibilitychange", handleViewerVisibilityChange);
   if (reconnectTimer) {
     clearTimeout(reconnectTimer);
     reconnectTimer = null;
@@ -1177,7 +1311,7 @@ onUnmounted(() => {
     socket.onclose = null;
     socket.close();
   }
-  if (statsController) statsController.abort();
+  stopStatsStream();
   if (observer) observer.disconnect();
   if (searchDebounceTimer) {
     clearTimeout(searchDebounceTimer);
@@ -1208,12 +1342,15 @@ watch(
   overflow: hidden;
   height: 100%;
   min-height: 0;
+  container-type: inline-size;
 }
 
 .viewer-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 0.75rem 1rem;
+  flex-wrap: wrap;
   padding: 0.75rem 1.25rem;
   background: var(--glass-bg);
   border-bottom: 1px solid var(--border);
@@ -1224,6 +1361,13 @@ watch(
   display: flex;
   align-items: center;
   gap: 0.75rem;
+  min-width: 0;
+}
+
+.name-group {
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
 }
 
 .status-pulse {
@@ -1255,31 +1399,139 @@ watch(
 .header-right {
   display: flex;
   align-items: center;
-  gap: 1rem;
+  flex-wrap: wrap;
+  gap: 0.75rem 1rem;
+  min-width: 0;
 }
 
 .header-stats-live {
   display: flex;
-  gap: 1rem;
-  padding-right: 1rem;
-  border-right: 1px solid var(--border);
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  flex-shrink: 1;
+  min-width: 0;
 }
 
-.h-stat {
+.stat-capsule {
   display: flex;
   flex-direction: column;
+  border-radius: 10px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  overflow: hidden;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.stat-capsule:hover {
+  border-color: var(--border-active);
+}
+
+.stat-capsule.is-spike {
+  border-color: rgba(244, 63, 94, 0.42);
+  box-shadow: 0 0 12px rgba(244, 63, 94, 0.12);
+}
+
+.stat-line {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.22rem 0.62rem;
+}
+
+.stat-line-top {
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.stat-label-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.36rem;
+  min-width: 36px;
+}
+
+.stat-label-io {
+  min-width: 28px;
+}
+
+.h-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.h-dot.is-spike {
+  box-shadow: 0 0 0 2px rgba(244, 63, 94, 0.28);
+  animation: spikePulse 1.4s ease-in-out infinite;
+}
+
+@keyframes spikePulse {
+  0%, 100% {
+    box-shadow: 0 0 0 2px rgba(244, 63, 94, 0.35);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(244, 63, 94, 0.1);
+  }
 }
 
 .h-label {
-  font-size: 0.6rem;
-  font-weight: 900;
+  font-size: 0.56rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
   color: var(--text-mute);
+  white-space: nowrap;
+  line-height: 1;
 }
 
 .h-value {
-  font-size: 0.75rem;
-  font-weight: 800;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.2rem;
+  font-size: 0.7rem;
+  font-weight: 700;
   font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-main);
+  white-space: nowrap;
+  line-height: 1.15;
+}
+
+.h-sub {
+  font-size: 0.64rem;
+  font-weight: 600;
+  color: var(--text-mute);
+}
+
+.h-split {
+  gap: 0.45rem;
+}
+
+.io-pair {
+  display: inline-flex;
+  align-items: baseline;
+}
+
+.sym {
+  font-style: normal;
+  font-weight: 800;
+  margin-right: 0.1rem;
+}
+
+.sym-rx {
+  color: #38bdf8;
+}
+
+.sym-tx {
+  color: #a855f7;
+}
+
+.sym-read {
+  color: #f59e0b;
+}
+
+.sym-write {
+  color: #10b981;
 }
 
 .log-search {
@@ -1289,6 +1541,7 @@ watch(
   padding: 0.4rem 0.75rem;
   border-radius: 8px;
   background: var(--bg-input);
+  min-width: 0;
 }
 
 .search-input {
@@ -1297,13 +1550,14 @@ watch(
   color: var(--text-main);
   font-size: 0.75rem;
   font-weight: 600;
-  width: 80px;
+  width: 130px;
   outline: none;
 }
 
 .action-buttons {
   display: flex;
   gap: 0.6rem;
+  flex-shrink: 0;
 }
 
 .icon-btn {
@@ -1635,6 +1889,31 @@ watch(
 
 .log-viewer.fullscreen .viewer-body {
   height: calc(100vh - 70px);
+}
+
+@container (max-width: 820px) {
+  .viewer-header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.65rem;
+    padding: 0.85rem 1rem;
+  }
+  .header-right {
+    width: 100%;
+    gap: 0.65rem;
+    justify-content: space-between;
+  }
+  .header-stats-live {
+    border-right: none;
+    padding-right: 0;
+  }
+  .log-search {
+    flex: 1 1 160px;
+    min-width: 0;
+  }
+  .search-input {
+    width: 100%;
+  }
 }
 
 @media (max-width: 600px) {

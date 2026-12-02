@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -39,19 +38,148 @@ func (s *Server) registerWebSocketRoutes() {
 		}
 		defer ws.Close()
 
+		stats.RegisterSystemStatsSubscriber()
+		defer stats.UnregisterSystemStatsSubscriber()
+
+		wsCtx, cancelWS := context.WithCancel(c.Request().Context())
+		defer cancelWS()
+		go func() {
+			for {
+				if _, _, err := ws.ReadMessage(); err != nil {
+					cancelWS()
+					return
+				}
+			}
+		}()
+
+		var lastSentSeq uint64
+		if data, seq, ok := stats.LatestSystemStatsWithSeq(); ok {
+			if err := ws.WriteJSON(data); err != nil {
+				return nil
+			}
+			lastSentSeq = seq
+		} else if data, ok := stats.LatestSystemStats(); ok {
+			if err := ws.WriteJSON(data); err != nil {
+				return nil
+			}
+			_, lastSentSeq, _ = stats.LatestSystemStatsWithSeq()
+		}
+
 		ticker := time.NewTicker(time.Second)
 		defer ticker.Stop()
 
 		for {
 			select {
 			case <-ticker.C:
-				data, ok := stats.LatestSystemStats()
-				if ok {
+				data, seq, ok := stats.LatestSystemStatsWithSeq()
+				if ok && seq != lastSentSeq {
 					if err := ws.WriteJSON(data); err != nil {
 						return nil
 					}
+					lastSentSeq = seq
 				}
-			case <-c.Request().Context().Done():
+			case <-wsCtx.Done():
+				return nil
+			}
+		}
+	})
+
+	s.echo.GET("/ws/containers-stats", func(c echo.Context) error {
+		userClaims, err := middleware.AuthenticateWS(c)
+		if err != nil {
+			return middleware.WSAuthError(c, err)
+		}
+
+		ws, err := middleware.UpgradeAuthenticatedWS(c)
+		if err != nil {
+			return err
+		}
+		defer ws.Close()
+
+		stats.RegisterFleetStatsSubscriber()
+		defer stats.UnregisterFleetStatsSubscriber()
+
+		wsCtx, cancelWS := context.WithCancel(c.Request().Context())
+		defer cancelWS()
+		go func() {
+			for {
+				if _, _, err := ws.ReadMessage(); err != nil {
+					cancelWS()
+					return
+				}
+			}
+		}()
+
+		isAdmin := config.AuthDisabled || (userClaims != nil && userClaims.IsAdmin)
+		var patterns []string
+		if !isAdmin && userClaims != nil {
+			patterns = access.GetAuthorizedPatterns(userClaims.ID)
+		}
+
+		filterForUser := func(raw map[string]stats.FleetContainerStat) map[string]stats.FleetContainerStat {
+			if isAdmin {
+				return raw
+			}
+			allowed := make(map[string]bool)
+			if res, err := cli.ContainerList(wsCtx, client.ContainerListOptions{}); err == nil {
+				for _, ctr := range dockerutil.ExtractContainers(res) {
+					name := ""
+					if names, _ := ctr["Names"].([]interface{}); len(names) > 0 {
+						name = strings.TrimPrefix(names[0].(string), "/")
+					}
+					image, _ := ctr["Image"].(string)
+					if containers.IsExcludedContainer(name, image) {
+						continue
+					}
+					id, _ := ctr["ID"].(string)
+					if id == "" {
+						id, _ = ctr["Id"].(string)
+					}
+					if id == "" {
+						continue
+					}
+					for _, p := range patterns {
+						if matched, _ := regexp.MatchString(p, name); matched {
+							allowed[id] = true
+							if len(id) > 12 {
+								allowed[id[:12]] = true
+							}
+							break
+						}
+					}
+				}
+			}
+			out := make(map[string]stats.FleetContainerStat)
+			for k, v := range raw {
+				if allowed[k] {
+					out[k] = v
+				}
+			}
+			return out
+		}
+
+		var lastSentSeq uint64
+		if raw, seq, ok := stats.LatestFleetStatsWithSeq(); ok {
+			if err := ws.WriteJSON(filterForUser(raw)); err != nil {
+				return nil
+			}
+			lastSentSeq = seq
+		}
+
+		ticker := time.NewTicker(time.Second)
+		defer ticker.Stop()
+
+		for {
+			select {
+			case <-ticker.C:
+				raw, seq, ok := stats.LatestFleetStatsWithSeq()
+				if ok && seq != lastSentSeq {
+					if err := ws.WriteJSON(filterForUser(raw)); err != nil {
+						return nil
+					}
+					lastSentSeq = seq
+				}
+			case <-wsCtx.Done():
 				return nil
 			}
 		}
@@ -231,73 +359,89 @@ func (s *Server) registerWebSocketRoutes() {
 		}
 		defer ws.Close()
 
-		hasCheckedDirectStats := false
-		sendStats := func() error {
-			var cpu float64
-			var mem int64
-			found := false
-
-			if pt, ok := stats.Registry.GetContainerLast(longID); ok && pt.Memory > 0 {
-				cpu = pt.CPU
-				mem = pt.Memory
-				found = true
-			} else if pt, ok := stats.Registry.GetContainerLast(shortID); ok && pt.Memory > 0 {
-				cpu = pt.CPU
-				mem = pt.Memory
-				found = true
-			} else if pt, ok := stats.Registry.GetContainerLast(id); ok && pt.Memory > 0 {
-				cpu = pt.CPU
-				mem = pt.Memory
-				found = true
-			}
-
-			if !found {
-				_ = db.DB.QueryRow("SELECT cpu, memory FROM stats WHERE (container_id = ? OR container_id = ? OR container_id = ?) ORDER BY timestamp DESC LIMIT 1", longID, shortID, id).Scan(&cpu, &mem)
-			}
-
-			// If memory is still 0 (e.g. newly started container or ringbuffer empty), fetch once directly from Docker stats
-			if mem == 0 && !hasCheckedDirectStats {
-				hasCheckedDirectStats = true
-				if sRaw, err := cli.ContainerStats(context.Background(), longID, client.ContainerStatsOptions{Stream: false}); err == nil {
-					var v2 struct {
-						MemoryStats struct {
-							Usage uint64            `json:"usage"`
-							Stats map[string]uint64 `json:"stats"`
-						} `json:"memory_stats"`
-					}
-					if err := json.NewDecoder(sRaw.Body).Decode(&v2); err == nil {
-						cache := v2.MemoryStats.Stats["cache"]
-						if v2.MemoryStats.Usage > cache {
-							mem = int64(v2.MemoryStats.Usage - cache)
-						} else {
-							mem = int64(v2.MemoryStats.Usage)
-						}
-					}
-					sRaw.Body.Close()
+		wsCtx, cancelWS := context.WithCancel(c.Request().Context())
+		defer cancelWS()
+		go func() {
+			for {
+				if _, _, err := ws.ReadMessage(); err != nil {
+					cancelWS()
+					return
 				}
 			}
+		}()
 
-			return ws.WriteJSON(map[string]interface{}{
-				"cpu":    cpu,
-				"memory": mem,
-			})
+		var memoryLimit int64
+		var assignedCores float64
+		if container.Container.HostConfig != nil {
+			memoryLimit = container.Container.HostConfig.Memory
+			if container.Container.HostConfig.NanoCPUs > 0 {
+				assignedCores = float64(container.Container.HostConfig.NanoCPUs) / 1e9
+			} else if container.Container.HostConfig.CPUQuota > 0 {
+				period := container.Container.HostConfig.CPUPeriod
+				if period <= 0 {
+					period = 100000
+				}
+				assignedCores = float64(container.Container.HostConfig.CPUQuota) / float64(period)
+			}
+		}
+		if sysData, ok := stats.LatestSystemStats(); ok {
+			if memoryLimit <= 0 {
+				switch v := sysData["total_memory"].(type) {
+				case uint64:
+					memoryLimit = int64(v)
+				case int64:
+					memoryLimit = v
+				}
+			}
+			if assignedCores <= 0 {
+				if cores, ok := sysData["cores"].(int); ok && cores > 0 {
+					assignedCores = float64(cores)
+				}
+			}
 		}
 
-		// Send initial point immediately
-		if err := sendStats(); err != nil {
-			return nil
+		var initialCPU float64
+		var initialMem int64
+		if pt, ok := stats.Registry.GetContainerLast(longID); ok && pt.Memory > 0 {
+			initialCPU = pt.CPU
+			initialMem = pt.Memory
+		} else if pt, ok := stats.Registry.GetContainerLast(shortID); ok && pt.Memory > 0 {
+			initialCPU = pt.CPU
+			initialMem = pt.Memory
+		} else if pt, ok := stats.Registry.GetContainerLast(id); ok && pt.Memory > 0 {
+			initialCPU = pt.CPU
+			initialMem = pt.Memory
+		} else {
+			_ = db.DB.QueryRow("SELECT cpu, memory FROM stats WHERE (container_id = ? OR container_id = ? OR container_id = ?) ORDER BY timestamp DESC LIMIT 1", longID, shortID, id).Scan(&initialCPU, &initialMem)
 		}
 
-		ticker := time.NewTicker(time.Second)
-		defer ticker.Stop()
+		subCh, streamDone, cachedLive, unsubscribe := containerLiveStatsHub.subscribe(cli, longID, memoryLimit, assignedCores)
+		defer unsubscribe()
+
+		if cachedLive != nil {
+			if err := ws.WriteJSON(cachedLive); err != nil {
+				return nil
+			}
+		} else if initialMem > 0 || initialCPU > 0 {
+			if err := ws.WriteJSON(liveContainerStat{
+				CPU:         initialCPU,
+				Memory:      initialMem,
+				MemoryLimit: memoryLimit,
+				Cores:       assignedCores,
+			}); err != nil {
+				return nil
+			}
+		}
 
 		for {
 			select {
-			case <-ticker.C:
-				if err := sendStats(); err != nil {
+			case stat := <-subCh:
+				if err := ws.WriteJSON(stat); err != nil {
 					return nil
 				}
-			case <-c.Request().Context().Done():
+			case <-streamDone:
+				return nil
+			case <-wsCtx.Done():
 				return nil
 			}
 		}

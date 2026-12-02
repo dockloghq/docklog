@@ -101,3 +101,61 @@ func TestStreamLogs_OversizedFrameSafety(t *testing.T) {
 	}
 }
 
+func TestStreamLogs_TtyLongLineAndSubsequent(t *testing.T) {
+	longMsg := bytes.Repeat([]byte("a"), 10000)
+	var raw bytes.Buffer
+	raw.Write(longMsg)
+	raw.WriteByte('\n')
+	raw.WriteString("short second line\n")
+
+	var lines []string
+	err := StreamLogs(&raw, true, func(payload []byte) error {
+		lines = append(lines, string(payload))
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(lines) != 2 {
+		t.Fatalf("expected 2 lines, got %d", len(lines))
+	}
+	if lines[0] != string(longMsg)+"\n" {
+		t.Errorf("long line mismatch: got len %d, want %d", len(lines[0]), len(longMsg)+1)
+	}
+	if lines[1] != "short second line\n" {
+		t.Errorf("second line mismatch: %q", lines[1])
+	}
+}
+
+func TestStreamLogs_MultiplexedVaryingSizes(t *testing.T) {
+	var buf bytes.Buffer
+	writeFrame := func(stream byte, data []byte) {
+		hdr := make([]byte, 8)
+		hdr[0] = stream
+		binary.BigEndian.PutUint32(hdr[4:], uint32(len(data)))
+		buf.Write(hdr)
+		buf.Write(data)
+	}
+
+	large := bytes.Repeat([]byte("x"), 70000)
+	writeFrame(1, []byte("first\n"))
+	writeFrame(2, large)
+	writeFrame(1, []byte("last\n"))
+
+	var payloads []string
+	err := StreamLogs(&buf, false, func(payload []byte) error {
+		payloads = append(payloads, string(payload))
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(payloads) != 3 {
+		t.Fatalf("expected 3 payloads, got %d", len(payloads))
+	}
+	if payloads[0] != "first\n" || payloads[1] != string(large) || payloads[2] != "last\n" {
+		t.Errorf("unexpected payload content across varying frame sizes")
+	}
+}
+
+

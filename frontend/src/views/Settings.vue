@@ -1,15 +1,12 @@
 <template>
   <div class="settings-page animate-fade-in">
-    <!-- Breadcrumb & Top Bar -->
+    <!-- Compact Top Bar -->
     <header class="settings-top-bar">
-      <div class="settings-title-group">
-        <div class="breadcrumb">
-          <span>Platform</span>
-          <span class="breadcrumb-separator">/</span>
-          <span class="active-crumb">Preferences &amp; System</span>
-        </div>
-        <h1 class="settings-title">Settings</h1>
-        <p class="settings-subtitle">{{ headerSubtitle }}</p>
+      <div class="top-bar-left">
+        <span class="platform-badge">PLATFORM</span>
+        <span class="breadcrumb-separator">/</span>
+        <h1 class="top-bar-title">Workspace &amp; System Settings</h1>
+        <span class="top-bar-sub">— {{ headerSubtitle }}</span>
       </div>
 
       <div class="top-bar-actions">
@@ -19,11 +16,11 @@
           @click="resetToDefaults"
           title="Reset personal preferences to default"
         >
-          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5">
             <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
             <path d="M3 3v5h5"></path>
           </svg>
-          <span>Reset to defaults</span>
+          <span>Reset</span>
         </button>
       </div>
     </header>
@@ -47,7 +44,7 @@
           </span>
           <div class="tab-label-group">
             <span class="tab-title">General</span>
-            <span class="tab-desc">Theme, language &amp; shortcuts</span>
+            <span class="tab-desc">Theme &amp; shortcuts</span>
           </div>
         </button>
 
@@ -107,6 +104,19 @@
             <span class="tab-desc">Version, Swarm &amp; K8s status</span>
           </div>
         </button>
+
+        <!-- Quick Shortcuts Card -->
+        <div class="shortcuts-card">
+          <div class="shortcuts-card-title">QUICK SHORTCUTS</div>
+          <div class="shortcut-row">
+            <span>Global Search</span>
+            <kbd class="shortcut-kbd">⌘ K</kbd>
+          </div>
+          <div v-if="generalPrefs.searchIntercept" class="shortcut-row">
+            <span>Log Stream Filter</span>
+            <kbd class="shortcut-kbd">⌘ F</kbd>
+          </div>
+        </div>
       </aside>
 
       <!-- Main Content Area -->
@@ -116,7 +126,7 @@
           <div class="panel-header">
             <div>
               <h2 class="panel-title">General Preferences</h2>
-              <p class="panel-subtitle">Personalize your visual theme, language, and workspace interaction habits.</p>
+              <p class="panel-subtitle">Personalize your visual theme and workspace interaction habits.</p>
             </div>
           </div>
 
@@ -124,6 +134,7 @@
           <div class="config-block">
             <div class="config-block-header">
               <span class="config-kicker">APPEARANCE</span>
+              <span class="config-kicker-tag mono">theme.mode</span>
             </div>
 
             <!-- Visual Theme Cards -->
@@ -146,7 +157,10 @@
                       <div class="tp-line" style="width: 45%; background: #94a3b8;"></div>
                     </div>
                   </div>
-                  <span class="theme-card-label">Light</span>
+                  <span class="theme-card-label">
+                    <span v-if="sharedState.themePreference === 'light'" class="theme-active-dot"></span>
+                    Light
+                  </span>
                 </button>
 
                 <button
@@ -162,7 +176,10 @@
                       <div class="tp-line" style="width: 45%; background: #64748b;"></div>
                     </div>
                   </div>
-                  <span class="theme-card-label">Dark</span>
+                  <span class="theme-card-label">
+                    <span v-if="sharedState.themePreference === 'dark'" class="theme-active-dot"></span>
+                    Dark
+                  </span>
                 </button>
 
                 <button
@@ -179,29 +196,11 @@
                       <div class="tp-line" style="width: 80%; background: #38bdf8;"></div>
                     </div>
                   </div>
-                  <span class="theme-card-label">Auto (System)</span>
+                  <span class="theme-card-label">
+                    <span v-if="sharedState.themePreference === 'auto'" class="theme-active-dot"></span>
+                    Auto (System)
+                  </span>
                 </button>
-              </div>
-            </div>
-
-            <div class="config-row">
-              <div class="setting-text-col">
-                <span class="setting-name">Language</span>
-                <span class="setting-caption">Interface language. More locales available in upcoming releases.</span>
-              </div>
-              <div class="custom-select-wrap">
-                <select v-model="generalPrefs.language" @change="saveGeneralPrefs">
-                  <option value="auto">Auto (Browser default)</option>
-                  <option value="en">English (US)</option>
-                  <option value="es">Español</option>
-                  <option value="de">Deutsch</option>
-                  <option value="fr">Français</option>
-                </select>
-                <div class="select-chevron">
-                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5">
-                    <polyline points="6 9 12 15 18 9"></polyline>
-                  </svg>
-                </div>
               </div>
             </div>
           </div>
@@ -210,6 +209,7 @@
           <div class="config-block">
             <div class="config-block-header">
               <span class="config-kicker">BEHAVIOR &amp; WORKFLOW</span>
+              <span class="config-kicker-tag mono">workspace.ux</span>
             </div>
 
             <div class="config-row">
@@ -253,20 +253,41 @@
 
         <!-- ================= TAB: LOGS ================= -->
         <section v-else-if="currentTab === 'logs'" class="settings-panel animate-fade-in">
-          <div class="panel-header">
+          <div class="panel-header panel-header-flex">
             <div>
               <h2 class="panel-title">Log Stream Customization</h2>
               <p class="panel-subtitle">Configure real-time terminal font, row spacing, line wraps, and error highlighting.</p>
             </div>
+            <button type="button" class="copy-sample-btn" @click="copySampleLogs">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+                <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+              </svg>
+              <span>Copy sample</span>
+            </button>
           </div>
 
           <!-- Interactive Live Preview Box -->
           <div class="log-preview-envelope">
             <div class="preview-toolbar">
-              <span class="preview-pill">Interactive Live Preview</span>
-              <span class="preview-hint">Settings are applied reactively</span>
+              <div class="preview-pill-wrap">
+                <span class="live-preview-dot"></span>
+                <span class="preview-pill">Interactive Live Preview</span>
+              </div>
+              <div class="preview-toolbar-actions">
+                <input
+                  type="text"
+                  v-model="previewFilter"
+                  class="preview-filter-input"
+                  :placeholder="generalPrefs.searchIntercept ? 'Filter preview (⌘F)...' : 'Filter preview...'"
+                />
+                <button type="button" class="emit-sample-btn" @click="emitSampleLog">
+                  + Emit sample
+                </button>
+              </div>
             </div>
             <div
+              ref="previewConsoleRef"
               class="live-log-console"
               :class="[
                 `font-${logPrefs.fontSize}`,
@@ -276,48 +297,35 @@
                 }
               ]"
             >
-              <div class="preview-line">
-                <span v-if="logPrefs.showLineNumbers" class="line-number-preview">1</span>
-                <span v-if="logPrefs.showStreamLabels" class="stream-tag stdout">STDOUT</span>
-                <span v-if="logPrefs.showTimestamps" class="preview-time">{{ formatSampleTime(sampleDate1) }}</span>
-                <span class="preview-dot normal"></span>
-                <span class="preview-text">DockLog daemon connection established (client: interactive-web)</span>
-              </div>
-              <div class="preview-line">
-                <span v-if="logPrefs.showLineNumbers" class="line-number-preview">2</span>
-                <span v-if="logPrefs.showStreamLabels" class="stream-tag stdout">STDOUT</span>
-                <span v-if="logPrefs.showTimestamps" class="preview-time">{{ formatSampleTime(sampleDate2) }}</span>
-                <span class="preview-dot warn"></span>
-                <span class="preview-text"><span class="text-warning">[WARN] Container buffer memory utilization elevated (74%)</span></span>
+              <div v-if="filteredPreviewLines.length === 0" class="preview-empty-row">
+                No preview lines match "{{ previewFilter }}"
               </div>
               <div
-                class="preview-line multiline-error"
-                :class="{ 'is-highlighted-error': logPrefs.highlightErrors }"
+                v-for="(line, idx) in filteredPreviewLines"
+                :key="line.id"
+                class="preview-line"
+                :class="{
+                  'multiline-error': line.level === 'error',
+                  'is-highlighted-error': line.level === 'error' && logPrefs.highlightErrors,
+                }"
               >
-                <span v-if="logPrefs.showLineNumbers" class="line-number-preview">3</span>
-                <span v-if="logPrefs.showStreamLabels" class="stream-tag stderr">STDERR</span>
-                <span v-if="logPrefs.showTimestamps" class="preview-time">{{ formatSampleTime(sampleDate3) }}</span>
-                <span class="preview-dot error"></span>
+                <span v-if="logPrefs.showLineNumbers" class="line-number-preview">{{ idx + 1 }}</span>
+                <span v-if="logPrefs.showStreamLabels" class="stream-tag" :class="line.stream">{{ line.stream.toUpperCase() }}</span>
+                <span v-if="logPrefs.showTimestamps" class="preview-time">{{ formatSampleTime(line.date) }}</span>
+                <span class="preview-dot" :class="line.dot"></span>
                 <span class="preview-text">
-                  <span class="text-error">[ERROR] Handshake timeout: remote peer aborted connection</span><br />
-                  &nbsp;&nbsp;at socket.stream.connect (network/socket.go:142)<br />
-                  &nbsp;&nbsp;with retries exhausted (3 attempts).
-                </span>
-              </div>
-              <div class="preview-line">
-                <span v-if="logPrefs.showLineNumbers" class="line-number-preview">4</span>
-                <span v-if="logPrefs.showStreamLabels" class="stream-tag stdout">STDOUT</span>
-                <span v-if="logPrefs.showTimestamps" class="preview-time">{{ formatSampleTime(sampleDate4) }}</span>
-                <span class="preview-dot normal"></span>
-                <span class="preview-text">{"level":"info","event":"heartbeat","latency_ms":1.42,"replica":"web.1"}</span>
-              </div>
-              <div class="preview-line">
-                <span v-if="logPrefs.showLineNumbers" class="line-number-preview">5</span>
-                <span v-if="logPrefs.showStreamLabels" class="stream-tag stdout">STDOUT</span>
-                <span v-if="logPrefs.showTimestamps" class="preview-time">{{ formatSampleTime(sampleDate5) }}</span>
-                <span class="preview-dot purple"></span>
-                <span class="preview-text">
-                  [SYSTEM] Soft wrap preview message with long payload string. When soft wrap is active, long outputs wrap naturally without requiring tedious horizontal navigation.
+                  <template v-if="line.level === 'warn'">
+                    <span class="text-warning">{{ line.text }}</span>
+                  </template>
+                  <template v-else-if="line.level === 'error'">
+                    <span class="text-error">{{ line.text }}</span>
+                    <template v-if="line.extraLines && line.extraLines.length">
+                      <template v-for="(extra, eIdx) in line.extraLines" :key="eIdx">
+                        <br />&nbsp;&nbsp;{{ extra }}
+                      </template>
+                    </template>
+                  </template>
+                  <template v-else>{{ line.text }}</template>
                 </span>
               </div>
             </div>
@@ -624,7 +632,7 @@
               </div>
               <div class="auth-action-group">
                 <span class="status-pill" :class="sharedState.isAuthDisabled ? 'pill-warn' : 'pill-success'">
-                  {{ sharedState.isAuthDisabled ? "No login" : "Enforced" }}
+                  {{ sharedState.isAuthDisabled ? "NO LOGIN" : "ENFORCED" }}
                 </span>
                 <button
                   v-if="!sharedState.isAuthDisabled"
@@ -646,25 +654,32 @@
           <div class="config-block">
             <div class="config-block-header">
               <span class="config-kicker">CONTAINER EXECUTION CAPABILITIES</span>
+              <span class="config-kicker-tag mono">RBAC.POLICY</span>
             </div>
 
             <div class="config-row">
               <div class="setting-text-col">
-                <span class="setting-name">Start, stop and restart</span>
+                <div class="inline-title-kbd">
+                  <span class="setting-name">Start, stop and restart</span>
+                  <span class="cap-role-badge operators">OPERATORS</span>
+                </div>
                 <span class="setting-caption">Allow privileged users to fix crashes and cycle containers from the UI.</span>
               </div>
               <span class="status-pill" :class="(sharedState.envStartPermission || sharedState.envRestartPermission) ? 'pill-success' : 'pill-neutral'">
-                {{ (sharedState.envStartPermission || sharedState.envRestartPermission) ? "Enabled" : "Disabled" }}
+                {{ (sharedState.envStartPermission || sharedState.envRestartPermission) ? "ENABLED" : "DISABLED" }}
               </span>
             </div>
 
             <div class="config-row">
               <div class="setting-text-col">
-                <span class="setting-name">Interactive Shell Access</span>
+                <div class="inline-title-kbd">
+                  <span class="setting-name">Interactive Shell Access</span>
+                  <span class="cap-role-badge admin-only">ADMIN ONLY</span>
+                </div>
                 <span class="setting-caption">Allow terminal exec into running containers via secure WebSocket.</span>
               </div>
               <span class="status-pill" :class="sharedState.envShellPermission ? 'pill-success' : 'pill-neutral'">
-                {{ sharedState.envShellPermission ? "Enabled" : "Disabled" }}
+                {{ sharedState.envShellPermission ? "ENABLED" : "DISABLED" }}
               </span>
             </div>
 
@@ -766,7 +781,26 @@
 
           <div class="config-block mt-6">
             <div class="config-block-header">
-              <span class="config-kicker">INFRASTRUCTURE ENVIRONMENT</span>
+              <span class="config-kicker">INFRASTRUCTURE &amp; DAEMON TELEMETRY</span>
+            </div>
+
+            <div class="telemetry-strip">
+              <div class="telemetry-cell">
+                <span class="telemetry-lbl">DOCKER ENGINE</span>
+                <span class="telemetry-val mono">{{ dbStats.docker_version ? `v${dbStats.docker_version}` : '—' }}</span>
+              </div>
+              <div class="telemetry-cell">
+                <span class="telemetry-lbl">API VERSION</span>
+                <span class="telemetry-val mono accent">{{ dbStats.api_version ? `v${dbStats.api_version}` : '—' }}</span>
+              </div>
+              <div class="telemetry-cell">
+                <span class="telemetry-lbl">ARCHITECTURE</span>
+                <span class="telemetry-val mono">{{ dbStats.architecture || '—' }}</span>
+              </div>
+              <div class="telemetry-cell">
+                <span class="telemetry-lbl">SERVER UPTIME</span>
+                <span class="telemetry-val mono success">{{ formatServerUptime(dbStats.uptime_seconds) }}</span>
+              </div>
             </div>
 
             <div class="config-row">
@@ -805,9 +839,12 @@
             </div>
 
             <div class="config-row">
-              <div class="setting-text-col">
+              <div class="setting-text-col" style="flex: 1; max-width: 72%;">
                 <span class="setting-name">Database File (SQLite)</span>
                 <span class="setting-caption">Storage footprint for accounts, configs, and metric rollups</span>
+                <div class="db-usage-track">
+                  <div class="db-usage-fill" :style="{ width: `${dbBarWidth}%` }"></div>
+                </div>
               </div>
               <span class="status-pill pill-neutral font-mono">{{ dbStats.db_size_human || '...' }}</span>
             </div>
@@ -817,7 +854,7 @@
                 <span class="setting-name">Historical Stats Records</span>
                 <span class="setting-caption">Aggregated hourly metric checkpoints across containers</span>
               </div>
-              <span class="status-pill pill-neutral font-mono">{{ dbStats.stats_count !== undefined ? `${dbStats.stats_count} rows` : '...' }}</span>
+              <span class="status-pill pill-neutral font-mono">{{ dbStats.stats_count !== undefined ? `${dbStats.stats_count} ROWS` : '...' }}</span>
             </div>
 
             <div class="config-row">
@@ -848,7 +885,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted, watch } from "vue";
+import { ref, reactive, computed, onMounted, watch, nextTick } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
   sharedState,
@@ -887,8 +924,35 @@ const displayVersion = computed(() => {
 
 const checkingUpdate = ref(false);
 const versionStatusText = ref("Check for Updates");
-const dbStats = ref({ db_size_human: "", stats_count: 0, system_stats_count: 0 });
+const dbStats = ref({
+  db_size_human: "",
+  db_size_bytes: 0,
+  stats_count: 0,
+  system_stats_count: 0,
+  docker_version: "",
+  api_version: "",
+  architecture: "",
+  uptime_seconds: 0,
+});
 const vacuuming = ref(false);
+
+const dbBarWidth = computed(() => {
+  const bytes = Number(dbStats.value?.db_size_bytes || 0);
+  if (bytes <= 0) return 4;
+  // Scale cleanly against a 10 MB reference bar
+  return Math.max(4, Math.min(100, Math.round((bytes / (10 * 1024 * 1024)) * 100)));
+});
+
+function formatServerUptime(secs) {
+  const s = Number(secs);
+  if (!Number.isFinite(s) || s <= 0) return "—";
+  const d = Math.floor(s / 86400);
+  const h = Math.floor((s % 86400) / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  if (d > 0) return `${d}d ${String(h).padStart(2, "0")}h`;
+  if (h > 0) return `${h}h ${String(m).padStart(2, "0")}m`;
+  return `${Math.max(1, m)}m`;
+}
 
 async function checkVersionUpdate() {
   checkingUpdate.value = true;
@@ -1004,9 +1068,9 @@ const logPrefs = reactive({
   highlightErrors: sharedState.logSettings?.highlightErrors ?? true,
   timeFormat: sharedState.logSettings?.timeFormat || "auto",
   dateFormat: sharedState.logSettings?.dateFormat || "YYYY-MM-DD",
-  showStreamLabels: sharedState.logSettings?.showStreamLabels ?? true,
+  showStreamLabels: sharedState.logSettings?.showStreamLabels ?? false,
   showLineNumbers: sharedState.logSettings?.showLineNumbers ?? false,
-  autoScrollMode: sharedState.logSettings?.autoScrollMode || "always",
+  autoScrollMode: sharedState.logSettings?.autoScrollMode || "smart",
   defaultTail: sharedState.logSettings?.defaultTail || "100",
 });
 
@@ -1078,9 +1142,9 @@ function resetToDefaults() {
   updateLogPref("highlightErrors", true);
   updateLogPref("timeFormat", "auto");
   updateLogPref("dateFormat", "YYYY-MM-DD");
-  updateLogPref("showStreamLabels", true);
+  updateLogPref("showStreamLabels", false);
   updateLogPref("showLineNumbers", false);
-  updateLogPref("autoScrollMode", "always");
+  updateLogPref("autoScrollMode", "smart");
   generalPrefs.language = "auto";
   generalPrefs.followRecreated = "delayed";
   generalPrefs.searchIntercept = true;
@@ -1088,13 +1152,130 @@ function resetToDefaults() {
   showToast("Reset", "Preferences reset to defaults", "info");
 }
 
-// Sample dates for preview
+// Sample lines & dynamic emit/filter for Interactive Live Preview
 const now = new Date();
-const sampleDate1 = new Date(now.getTime() - 4 * 60 * 60 * 1000);
-const sampleDate2 = new Date(now.getTime() - 3 * 60 * 60 * 1000);
-const sampleDate3 = new Date(now.getTime() - 2 * 60 * 60 * 1000);
-const sampleDate4 = new Date(now.getTime() - 1 * 60 * 60 * 1000);
-const sampleDate5 = new Date(now.getTime());
+const previewFilter = ref("");
+const previewConsoleRef = ref(null);
+let nextEmitFrame = 6;
+
+const previewLines = ref([
+  {
+    id: "base-1",
+    stream: "stdout",
+    level: "info",
+    dot: "normal",
+    date: new Date(now.getTime() - 4 * 60 * 60 * 1000),
+    text: "DockLog daemon connection established (client: interactive-web)",
+  },
+  {
+    id: "base-2",
+    stream: "stdout",
+    level: "warn",
+    dot: "warn",
+    date: new Date(now.getTime() - 3 * 60 * 60 * 1000),
+    text: "[WARN] Container buffer memory utilization elevated (74%)",
+  },
+  {
+    id: "base-3",
+    stream: "stderr",
+    level: "error",
+    dot: "error",
+    date: new Date(now.getTime() - 2 * 60 * 60 * 1000),
+    text: "[ERROR] Handshake timeout: remote peer aborted connection",
+    extraLines: [
+      "at socket.stream.connect (network/socket.go:142)",
+      "with retries exhausted (3 attempts).",
+    ],
+  },
+  {
+    id: "base-4",
+    stream: "stdout",
+    level: "info",
+    dot: "normal",
+    date: new Date(now.getTime() - 1 * 60 * 60 * 1000),
+    text: '{"level":"info","event":"heartbeat","latency_ms":1.42,"replica":"web.1"}',
+  },
+  {
+    id: "base-5",
+    stream: "stdout",
+    level: "info",
+    dot: "purple",
+    date: new Date(now.getTime()),
+    text: "[SYSTEM] Soft wrap preview message with long payload string. When soft wrap is active, long outputs wrap naturally without requiring tedious horizontal navigation.",
+  },
+]);
+
+const filteredPreviewLines = computed(() => {
+  const q = previewFilter.value.trim().toLowerCase();
+  if (!q) return previewLines.value;
+  return previewLines.value.filter((line) => {
+    const body = [line.text, ...(line.extraLines || [])].join(" ").toLowerCase();
+    return body.includes(q) || line.stream.toLowerCase().includes(q);
+  });
+});
+
+const EMIT_TEMPLATES = [
+  (n) => ({
+    stream: "stdout",
+    level: "info",
+    dot: "normal",
+    text: `[STREAM] Live sample frame #${n} dispatched to client buffer`,
+  }),
+  (n) => ({
+    stream: "stdout",
+    level: "info",
+    dot: "normal",
+    text: `{"level":"info","frame":${n},"event":"metrics_flush","duration_ms":2.4}`,
+  }),
+  (n) => ({
+    stream: "stdout",
+    level: "warn",
+    dot: "warn",
+    text: `[WARN] Frame #${n}: upstream queue depth reached 82% watermark`,
+  }),
+  (n) => ({
+    stream: "stderr",
+    level: "error",
+    dot: "error",
+    text: `[ERROR] Frame #${n}: transient read timeout on stream pipe`,
+  }),
+];
+
+async function emitSampleLog() {
+  const frameNum = nextEmitFrame++;
+  const template = EMIT_TEMPLATES[(frameNum - 6) % EMIT_TEMPLATES.length](frameNum);
+  previewLines.value.push({
+    id: `emit-${frameNum}-${Date.now()}`,
+    date: new Date(),
+    ...template,
+  });
+  await nextTick();
+  if (previewConsoleRef.value) {
+    previewConsoleRef.value.scrollTop = previewConsoleRef.value.scrollHeight;
+  }
+}
+
+async function copySampleLogs() {
+  const payload = filteredPreviewLines.value
+    .map((line, idx) => {
+      const parts = [];
+      if (logPrefs.showLineNumbers) parts.push(`${idx + 1}`);
+      if (logPrefs.showStreamLabels) parts.push(`[${line.stream.toUpperCase()}]`);
+      if (logPrefs.showTimestamps) parts.push(formatSampleTime(line.date));
+      parts.push(line.text);
+      if (line.extraLines && line.extraLines.length) {
+        parts.push(...line.extraLines.map((e) => `  ${e}`));
+      }
+      return parts.join(" ");
+    })
+    .join("\n");
+  try {
+    await navigator.clipboard.writeText(payload);
+    showToast("Copied", "Sample log preview copied to clipboard", "info");
+  } catch {
+    showToast("Copy failed", "Clipboard unavailable", "warning");
+  }
+}
 
 const pad = (n) => String(n).padStart(2, "0");
 
@@ -1200,9 +1381,9 @@ function openChangePasswordModal() {
 
 <style scoped>
 .settings-page {
-  max-width: 1200px;
+  max-width: 1220px;
   margin: 0 auto;
-  padding: 1.5rem 2rem 3.5rem;
+  padding: 1.1rem 1.5rem 3rem;
   font-family: var(--font-main);
   color: var(--text-main);
 }
@@ -1211,57 +1392,70 @@ function openChangePasswordModal() {
 .settings-top-bar {
   display: flex;
   justify-content: space-between;
-  align-items: flex-end;
-  margin-bottom: 2rem;
-  padding-bottom: 1.25rem;
-  border-bottom: 1px solid var(--border);
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-bottom: 1.5rem;
+  padding: 0.72rem 1rem;
+  border-radius: 12px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
 }
 
-.breadcrumb {
+.top-bar-left {
   display: flex;
   align-items: center;
-  gap: 0.4rem;
-  font-size: 0.72rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--text-mute);
-  margin-bottom: 0.35rem;
+  gap: 0.55rem;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.platform-badge {
+  font-size: 0.65rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  padding: 0.22rem 0.52rem;
+  border-radius: 6px;
+  background: rgba(14, 165, 233, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  color: #38bdf8;
 }
 
 .breadcrumb-separator {
-  opacity: 0.4;
-}
-
-.active-crumb {
-  color: var(--accent);
-}
-
-.settings-title {
-  font-size: 1.85rem;
-  font-weight: 800;
-  letter-spacing: -0.025em;
-  color: var(--text-main);
-  margin: 0 0 0.25rem;
-}
-
-.settings-subtitle {
-  font-size: 0.88rem;
   color: var(--text-mute);
+  opacity: 0.5;
+}
+
+.top-bar-title {
   margin: 0;
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: var(--text-main);
+  letter-spacing: -0.01em;
+}
+
+.top-bar-sub {
+  font-size: 0.8rem;
+  color: var(--text-mute);
+}
+
+.top-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
 }
 
 .reset-btn {
   display: inline-flex;
   align-items: center;
-  gap: 0.45rem;
-  padding: 0.45rem 0.85rem;
+  gap: 0.4rem;
+  padding: 0.36rem 0.75rem;
   border-radius: 8px;
-  background: var(--bg-card);
+  background: var(--bg-input);
   border: 1px solid var(--border);
   color: var(--text-dim);
-  font-size: 0.8rem;
-  font-weight: 600;
+  font-size: 0.76rem;
+  font-weight: 700;
   cursor: pointer;
   transition: all 0.15s ease;
 }
@@ -1735,9 +1929,25 @@ function openChangePasswordModal() {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
   padding: 0.6rem 1rem;
   background: #030712;
   border-bottom: 1px solid #1e293b;
+}
+
+.preview-pill-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.live-preview-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #38bdf8;
+  box-shadow: 0 0 6px rgba(56, 189, 248, 0.7);
 }
 
 .preview-pill {
@@ -1748,18 +1958,60 @@ function openChangePasswordModal() {
   color: #38bdf8;
 }
 
-.preview-hint {
+.preview-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.preview-filter-input {
+  width: 170px;
+  padding: 0.28rem 0.6rem;
+  border-radius: 6px;
+  border: 1px solid #1e293b;
+  background: #0f172a;
+  color: #e2e8f0;
+  font-family: var(--font-mono);
   font-size: 0.72rem;
+  outline: none;
+}
+
+.preview-filter-input:focus {
+  border-color: #38bdf8;
+}
+
+.emit-sample-btn {
+  padding: 0.28rem 0.62rem;
+  border-radius: 6px;
+  border: 1px solid #334155;
+  background: #1e293b;
+  color: #e2e8f0;
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.emit-sample-btn:hover {
+  border-color: #38bdf8;
+  color: #38bdf8;
+}
+
+.preview-empty-row {
   color: #64748b;
+  font-size: 0.76rem;
+  padding: 0.5rem 0;
 }
 
 .live-log-console {
-  padding: 1.15rem;
+  padding: 1.05rem 1.15rem;
   display: flex;
   flex-direction: column;
   gap: 0.4rem;
   line-height: 1.5;
   color: #f1f5f9;
+  max-height: 230px;
+  overflow-y: auto;
 }
 
 .live-log-console.font-small { font-size: 0.72rem; }
@@ -2203,5 +2455,189 @@ function openChangePasswordModal() {
 .embedded-manager-card :deep(.page-view) {
   padding: 0 !important;
   max-width: none !important;
+}
+
+/* Quick Shortcuts Sidebar Card */
+.shortcuts-card {
+  margin-top: 1.25rem;
+  padding: 0.85rem 0.95rem;
+  border-radius: 10px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.shortcuts-card-title {
+  font-size: 0.64rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--text-mute);
+}
+
+.shortcut-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.76rem;
+  color: var(--text-dim);
+}
+
+.shortcut-kbd {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 0.14rem 0.42rem;
+  border-radius: 5px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+}
+
+@media (max-width: 900px) {
+  .shortcuts-card {
+    display: none;
+  }
+}
+
+.config-block-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.config-kicker-tag {
+  font-size: 0.68rem;
+  color: var(--text-mute);
+}
+
+.theme-card-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.theme-active-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #38bdf8;
+}
+
+.panel-header-flex {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.copy-sample-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.42rem 0.8rem;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  color: var(--text-dim);
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.copy-sample-btn:hover {
+  color: var(--text-main);
+  border-color: var(--border-active);
+  background: var(--bg-subtle);
+}
+
+.cap-role-badge {
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  padding: 0.14rem 0.44rem;
+  border-radius: 5px;
+  border: 1px solid transparent;
+}
+
+.cap-role-badge.operators {
+  background: rgba(14, 165, 233, 0.12);
+  border-color: rgba(56, 189, 248, 0.25);
+  color: #38bdf8;
+}
+
+.cap-role-badge.admin-only {
+  background: rgba(245, 158, 11, 0.12);
+  border-color: rgba(245, 158, 11, 0.28);
+  color: #f59e0b;
+}
+
+/* About Telemetry 4-Column Strip */
+.telemetry-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-bottom: 1px solid var(--border);
+}
+
+.telemetry-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.9rem 1.15rem;
+  border-right: 1px solid var(--border);
+}
+
+.telemetry-cell:last-child {
+  border-right: none;
+}
+
+.telemetry-lbl {
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  color: var(--text-mute);
+}
+
+.telemetry-val {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.telemetry-val.accent {
+  color: #38bdf8;
+}
+
+.telemetry-val.success {
+  color: #10b981;
+}
+
+@media (max-width: 720px) {
+  .telemetry-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .telemetry-cell {
+    border-bottom: 1px solid var(--border);
+  }
+}
+
+.db-usage-track {
+  margin-top: 0.5rem;
+  height: 4px;
+  width: 100%;
+  max-width: 340px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.16);
+  overflow: hidden;
+}
+
+.db-usage-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: #10b981;
+  transition: width 0.3s ease;
 }
 </style>

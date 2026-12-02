@@ -1,14 +1,15 @@
 <template>
   <div class="container-table" :class="{ embedded }">
     <div class="premium-table-container" :class="{ embedded }">
-      <table class="premium-table containers-table">
+      <!-- TABLE VIEW -->
+      <table v-if="viewMode !== 'list'" class="premium-table containers-table">
         <thead>
           <tr>
             <th>Container</th>
             <th>Image</th>
+            <th>Resources</th>
             <th>Created</th>
             <th>Status</th>
-            <th>State</th>
             <th class="text-right">Actions</th>
           </tr>
         </thead>
@@ -31,10 +32,7 @@
             @mouseleave="handleRowMouseLeave"
           >
             <td data-label="Container">
-              <div
-                class="name-cell clickable"
-                @click="goToDetail(c.id)"
-              >
+              <div class="name-cell clickable" @click="goToDetail(c.id)">
                 <div class="container-avatar" :class="c.state === 'running' ? 'running' : 'stopped'">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
@@ -46,142 +44,82 @@
                 </div>
               </div>
             </td>
+
             <td data-label="Image">
               <div class="image-cell">
-                <span class="image-name">{{ c.image.split(":")[0] }}</span>
-                <span class="image-tag">{{ c.image.split(":")[1] || "latest" }}</span>
+                <span class="image-name" :title="c.image">{{ splitImageRef(c.image).repo }}</span>
+                <span v-if="splitImageRef(c.image).tag" class="image-tag-pill mono">
+                  {{ splitImageRef(c.image).tag }}
+                </span>
               </div>
             </td>
+
+            <td data-label="Resources">
+              <div v-if="c.state === 'running'" class="resource-cell">
+                <div class="resource-nums mono">
+                  <span class="res-cpu" :class="{ 'is-hot': isHighCpu(c.cpu) }">{{ formatCpuMetric(c.cpu) }}</span>
+                  <span class="res-mem">{{ formatCompactBytesSpace(c.memory) }}</span>
+                </div>
+                <div class="resource-track">
+                  <div
+                    class="resource-fill"
+                    :class="{ 'is-hot': isHighCpu(c.cpu) }"
+                    :style="{ width: `${resourceBarPct(c)}%` }"
+                  ></div>
+                </div>
+              </div>
+              <span v-else class="text-mute mono">—</span>
+            </td>
+
             <td data-label="Created">
               <span class="date-label">{{ formatDate(c.created) }}</span>
             </td>
+
             <td data-label="Status">
-              <span
-                :class="[
-                  'uptime-label',
-                  c.state === 'running' ? 'is-running' : 'is-stopped',
-                ]"
-              >
-                {{ c.status }}
-              </span>
-            </td>
-            <td data-label="State">
               <div
-                :class="[
-                  'status-pill',
-                  c.state === 'running' ? 'is-running' : 'is-stopped',
-                ]"
+                class="status-pill"
+                :class="c.state === 'running' ? 'is-running' : 'is-stopped'"
+                :title="c.status"
               >
                 <span class="pulse-dot"></span>
-                {{ c.state.toUpperCase() }}
+                <span>{{ formatMergedStatus(c) }}</span>
               </div>
             </td>
+
             <td class="text-right" data-label="Actions">
               <div class="action-group justify-end" @click.stop>
-                <div class="action-cluster primary-actions">
+                <div class="action-cluster">
                   <button
-                    v-if="userCanStart(sharedState.currentUser) && c.state !== 'running'"
-                    @click="triggerConfirm(c.id, 'start')"
-                    class="icon-btn start"
-                    data-tooltip="Start"
+                    v-for="act in getContainerActions(c)"
+                    :key="act.key"
+                    type="button"
+                    :class="['icon-btn', act.cls]"
+                    :data-tooltip="act.title"
+                    :aria-label="act.title"
+                    @click="act.onClick()"
                   >
-                  <svg
-                    viewBox="0 0 24 24"
-                    width="16"
-                    height="16"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="3"
-                  >
-                    <polygon points="5 3 19 12 5 21 5 3"></polygon>
-                  </svg>
-                </button>
-                <button
-                  v-if="userCanStop(sharedState.currentUser) && c.state === 'running'"
-                  @click="triggerConfirm(c.id, 'stop')"
-                  class="icon-btn stop"
-                  data-tooltip="Stop"
-                >
-                  <svg
-                    viewBox="0 0 24 24"
-                    width="16"
-                    height="16"
-                    fill="currentColor"
-                    stroke="currentColor"
-                    stroke-width="3"
-                  >
-                    <rect x="6" y="6" width="12" height="12"></rect>
-                  </svg>
-                </button>
-                <button
-                  v-if="userCanRestart(sharedState.currentUser)"
-                  @click="triggerConfirm(c.id, 'restart')"
-                  class="icon-btn restart"
-                  data-tooltip="Restart"
-                >
-                  <svg
-                    viewBox="0 0 24 24"
-                    width="16"
-                    height="16"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="3"
-                  >
-                    <path d="M23 4v6h-6"></path>
-                    <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
-                  </svg>
-                </button>
-                </div>
-                <div class="action-cluster secondary-actions">
-                <button
-                  v-if="userCanShell(sharedState.currentUser) && c.state === 'running'"
-                  @click="goToShell(c.id)"
-                  class="icon-btn shell"
-                  type="button"
-                  aria-label="Open container shell"
-                  data-tooltip="Shell (bash)"
-                >
-                  <AppIcon name="terminal" :size="16" :stroke-width="2.25" />
-                </button>
-                <button
-                  @click="goToLogs(c.id)"
-                  class="icon-btn logs"
-                  data-tooltip="View logs"
-                >
-                  <svg
-                    viewBox="0 0 24 24"
-                    width="16"
-                    height="16"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="3"
-                  >
-                    <path
-                      d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"
-                    ></path>
-                    <path d="M8 9h8M8 13h5"></path>
-                  </svg>
-                </button>
-                <button
-                  v-if="userCanDelete(sharedState.currentUser)"
-                  @click="triggerConfirm(c.id, 'remove')"
-                  class="icon-btn delete"
-                  data-tooltip="Delete"
-                >
-                  <svg
-                    viewBox="0 0 24 24"
-                    width="16"
-                    height="16"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="3"
-                  >
-                    <polyline points="3 6 5 6 21 6"></polyline>
-                    <path
-                      d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"
-                    ></path>
-                  </svg>
-                </button>
+                    <AppIcon v-if="act.icon" :name="act.icon" :size="15" :stroke-width="2.2" />
+                    <svg v-else-if="act.key === 'logs'" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2">
+                      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                      <polyline points="14 2 14 8 20 8"></polyline>
+                      <line x1="8" y1="13" x2="16" y2="13"></line>
+                      <line x1="8" y1="17" x2="12" y2="17"></line>
+                    </svg>
+                    <svg v-else-if="act.key === 'restart'" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.3">
+                      <path d="M23 4v6h-6"></path>
+                      <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+                    </svg>
+                    <svg v-else-if="act.key === 'stop'" viewBox="0 0 24 24" width="13" height="13" fill="currentColor">
+                      <rect x="6" y="6" width="12" height="12" rx="1.5"></rect>
+                    </svg>
+                    <svg v-else-if="act.key === 'start'" viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
+                      <polygon points="6 4 20 12 6 20 6 4"></polygon>
+                    </svg>
+                    <svg v-else-if="act.key === 'remove'" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2">
+                      <polyline points="3 6 5 6 21 6"></polyline>
+                      <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                    </svg>
+                  </button>
                 </div>
               </div>
             </td>
@@ -209,13 +147,163 @@
           </tr>
         </tbody>
       </table>
+
+      <!-- COMPACT LIST VIEW -->
+      <div v-else class="compact-list-wrap">
+        <div v-if="loading" class="table-loading">
+          <div class="shimmer"></div>
+        </div>
+        <div v-else-if="visibleContainers.length === 0" class="empty-state-wrapper">
+          <div class="empty-state-content">
+            <h4 class="empty-title">No Containers Found</h4>
+            <p class="empty-text">
+              No containers match your search or you may not have access to any yet.
+            </p>
+          </div>
+        </div>
+        <div
+          v-else
+          v-for="c in visibleContainers"
+          :key="'list-' + c.id"
+          class="compact-list-row"
+          :class="{ 'is-running': c.state === 'running' }"
+          @click="goToDetail(c.id)"
+          @mouseenter="handleRowMouseEnter(c, $event)"
+          @mouseleave="handleRowMouseLeave"
+        >
+          <div class="list-row-left">
+            <span class="list-dot" :class="c.state === 'running' ? 'running' : 'stopped'"></span>
+            <span class="list-name">{{ c.name }}</span>
+            <button
+              type="button"
+              class="list-id-pill mono"
+              @click.stop="copyId(c.id)"
+              title="Copy short ID"
+            >
+              <span>{{ c.id.substring(0, 8) }}</span>
+              <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2">
+                <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+              </svg>
+            </button>
+            <span class="list-image-chip mono" :title="c.image">{{ c.image }}</span>
+            <span v-if="formatPortsBrief(c.ports)" class="list-ports-meta mono">
+              {{ formatPortsBrief(c.ports) }}
+            </span>
+          </div>
+
+          <div class="list-row-right" @click.stop>
+            <span
+              class="list-uptime-pill mono"
+              :class="c.state === 'running' ? 'is-running' : 'is-stopped'"
+              :title="c.status"
+            >
+              {{ c.state === 'running' ? (formatShortUptime(c.status, c.state) ? `Up ${formatShortUptime(c.status, c.state)}` : 'Running') : (c.state || 'Stopped') }}
+            </span>
+
+            <span
+              v-if="c.state === 'running'"
+              class="list-metric-pill mono"
+              :class="{ 'is-hot': isHighCpu(c.cpu) }"
+            >
+              CPU {{ formatCpuMetric(c.cpu) }}
+            </span>
+
+            <span v-if="c.state === 'running'" class="list-metric-pill mono">
+              MEM {{ formatCompactBytesSpace(c.memory) }}
+            </span>
+
+            <div class="list-actions">
+              <button
+                v-for="act in getContainerActions(c)"
+                :key="'list-act-' + act.key"
+                type="button"
+                :class="['icon-btn list-icon-btn', act.cls]"
+                :data-tooltip="act.title"
+                :aria-label="act.title"
+                @click="act.onClick()"
+              >
+                <AppIcon v-if="act.icon" :name="act.icon" :size="14" :stroke-width="2.2" />
+                <svg v-else-if="act.key === 'logs'" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                  <polyline points="14 2 14 8 20 8"></polyline>
+                  <line x1="8" y1="13" x2="16" y2="13"></line>
+                  <line x1="8" y1="17" x2="12" y2="17"></line>
+                </svg>
+                <svg v-else-if="act.key === 'restart'" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.3">
+                  <path d="M23 4v6h-6"></path>
+                  <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+                </svg>
+                <svg v-else-if="act.key === 'stop'" viewBox="0 0 24 24" width="12" height="12" fill="currentColor">
+                  <rect x="6" y="6" width="12" height="12" rx="1.5"></rect>
+                </svg>
+                <svg v-else-if="act.key === 'start'" viewBox="0 0 24 24" width="13" height="13" fill="currentColor">
+                  <polygon points="6 4 20 12 6 20 6 4"></polygon>
+                </svg>
+                <svg v-else-if="act.key === 'remove'" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2">
+                  <polyline points="3 6 5 6 21 6"></polyline>
+                  <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                </svg>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Footer / Pagination -->
       <div v-if="!loading && totalCount" class="table-footer">
-        <span>
-          Showing {{ visibleContainers.length }} of {{ totalCount }}
-          container{{ totalCount === 1 ? '' : 's' }}
-        </span>
+        <div class="footer-left-meta">
+          <span v-if="paginated">
+            Showing <strong>{{ rangeStart }}–{{ rangeEnd }}</strong> of <strong>{{ totalCount }}</strong> container{{ totalCount === 1 ? '' : 's' }}
+          </span>
+          <span v-else>
+            Showing {{ visibleContainers.length }} of {{ totalCount }} container{{ totalCount === 1 ? '' : 's' }}
+          </span>
+
+          <label v-if="paginated" class="rows-select-wrap">
+            <span>Rows:</span>
+            <select v-model.number="pageSize" class="rows-select mono">
+              <option :value="10">10</option>
+              <option :value="25">25</option>
+              <option :value="50">50</option>
+              <option :value="100">100</option>
+            </select>
+          </label>
+        </div>
+
+        <div v-if="paginated && totalPages > 1" class="pagination-controls">
+          <button
+            type="button"
+            class="page-btn"
+            :disabled="currentPage <= 1"
+            @click="currentPage -= 1"
+          >
+            &lt; Prev
+          </button>
+          <template v-for="(p, idx) in paginationItems" :key="`p-${idx}-${p}`">
+            <span v-if="p === '...'" class="page-ellipsis">…</span>
+            <button
+              v-else
+              type="button"
+              class="page-btn page-num"
+              :class="{ active: p === currentPage }"
+              @click="currentPage = p"
+            >
+              {{ p }}
+            </button>
+          </template>
+          <button
+            type="button"
+            class="page-btn"
+            :disabled="currentPage >= totalPages"
+            @click="currentPage += 1"
+          >
+            Next &gt;
+          </button>
+        </div>
+
         <router-link
-          v-if="showViewAllLink"
+          v-else-if="showViewAllLink"
           :to="viewAllTo"
           class="view-all-link"
         >
@@ -286,11 +374,24 @@
 </template>
 
 <script setup>
-import { ref, computed } from 'vue';
+import { ref, computed, watch } from 'vue';
 import { useContainers } from '../composables/useContainers';
 import AppIcon from './AppIcon.vue';
 import ContainerHoverCard from './ContainerHoverCard.vue';
-import { sharedState, userCanStart, userCanStop, userCanRestart, userCanDelete, userCanShell } from '../utils/sharedState';
+import {
+  sharedState,
+  showToast,
+  userCanStart,
+  userCanStop,
+  userCanRestart,
+  userCanDelete,
+  userCanShell,
+  formatCompactBytesSpace,
+  formatShortUptime,
+  splitImageRef,
+  formatCpuMetric,
+  buildPaginationPages,
+} from '../utils/sharedState';
 
 const props = defineProps({
   stateFilter: {
@@ -309,6 +410,14 @@ const props = defineProps({
     type: Number,
     default: 0,
   },
+  viewMode: {
+    type: String,
+    default: 'table',
+  },
+  paginated: {
+    type: Boolean,
+    default: false,
+  },
   viewAllTo: {
     type: [String, Object],
     default: '',
@@ -323,8 +432,11 @@ const {
   loading, filteredContainers, activeLiveId, liveStats,
   showConfirm, pendingAction, actionPending, actionClass,
   startLiveStats, stopLiveStats, goToLogs, goToShell, goToDetail, triggerConfirm, closeConfirm, executeAction,
-  formatBytes, formatDate,
+  formatDate,
 } = useContainers();
+
+const currentPage = ref(1);
+const pageSize = ref(10);
 
 const displayContainers = computed(() => {
   if (props.stateFilter === 'running') {
@@ -337,17 +449,87 @@ const displayContainers = computed(() => {
 });
 
 const totalCount = computed(() => displayContainers.value.length);
+const totalPages = computed(() => Math.max(1, Math.ceil(totalCount.value / pageSize.value)));
+const paginationItems = computed(() => buildPaginationPages(currentPage.value, totalPages.value));
+
+watch([() => props.stateFilter, () => sharedState.searchQuery, pageSize], () => {
+  currentPage.value = 1;
+});
+
+watch(totalPages, (tp) => {
+  if (currentPage.value > tp) currentPage.value = tp;
+});
+
+const rangeStart = computed(() => (totalCount.value === 0 ? 0 : (currentPage.value - 1) * pageSize.value + 1));
+const rangeEnd = computed(() => Math.min(totalCount.value, currentPage.value * pageSize.value));
 
 const visibleContainers = computed(() => {
-  if (!props.maxRows || props.maxRows <= 0) {
-    return displayContainers.value;
+  if (props.maxRows && props.maxRows > 0) {
+    return displayContainers.value.slice(0, props.maxRows);
   }
-  return displayContainers.value.slice(0, props.maxRows);
+  if (props.paginated) {
+    const start = (currentPage.value - 1) * pageSize.value;
+    return displayContainers.value.slice(start, start + pageSize.value);
+  }
+  return displayContainers.value;
 });
 
 const showViewAllLink = computed(
   () => props.maxRows > 0 && totalCount.value > props.maxRows && !!props.viewAllTo,
 );
+
+function isHighCpu(cpuVal) {
+  return Number(cpuVal || 0) >= 25;
+}
+
+function resourceBarPct(c) {
+  const cpuPct = Math.min(100, Math.max(0, Number(c.cpu || 0) * 1.6));
+  const limit = Number(c.mem_limit || sharedState.systemStats?.total_memory || 0);
+  const memPct = limit > 0 ? Math.min(100, (Number(c.memory || 0) / limit) * 100) : 0;
+  return Math.max(3, Math.round(Math.max(cpuPct, memPct)));
+}
+
+function formatMergedStatus(c) {
+  const state = (c.state || 'stopped').toLowerCase();
+  if (state === 'running') {
+    const up = formatShortUptime(c.status, state);
+    return up ? `Running · ${up}` : 'Running';
+  }
+  return state.charAt(0).toUpperCase() + state.slice(1);
+}
+
+function formatPortsBrief(ports) {
+  if (!Array.isArray(ports) || ports.length === 0) return '';
+  const shown = ports.slice(0, 2).join(', ');
+  return ports.length > 2 ? `${shown} +${ports.length - 2}` : shown;
+}
+
+function copyId(id) {
+  navigator.clipboard.writeText(id).then(() => {
+    showToast('Copied', 'Container ID copied to clipboard', 'info');
+  });
+}
+
+function getContainerActions(c) {
+  const actions = [
+    { key: 'logs', cls: 'logs', title: 'View logs', onClick: () => goToLogs(c.id) },
+  ];
+  if (userCanShell(sharedState.currentUser) && c.state === 'running') {
+    actions.push({ key: 'shell', cls: 'shell', icon: 'terminal', title: 'Shell (bash)', onClick: () => goToShell(c.id) });
+  }
+  if (userCanRestart(sharedState.currentUser)) {
+    actions.push({ key: 'restart', cls: 'restart', title: 'Restart', onClick: () => triggerConfirm(c.id, 'restart') });
+  }
+  if (userCanStop(sharedState.currentUser) && c.state === 'running') {
+    actions.push({ key: 'stop', cls: 'stop', title: 'Stop', onClick: () => triggerConfirm(c.id, 'stop') });
+  } else if (userCanStart(sharedState.currentUser) && c.state !== 'running') {
+    actions.push({ key: 'start', cls: 'start', title: 'Start', onClick: () => triggerConfirm(c.id, 'start') });
+  }
+  if (userCanDelete(sharedState.currentUser)) {
+    actions.push({ key: 'remove', cls: 'delete', title: 'Delete', onClick: () => triggerConfirm(c.id, 'remove') });
+  }
+  return actions;
+}
 
 // Floating Hover Card state
 const hoveredContainer = ref(null);
@@ -364,8 +546,8 @@ const handleRowMouseEnter = (c, event) => {
   hoveredContainer.value = c;
   if (event && event.currentTarget) {
     const rect = event.currentTarget.getBoundingClientRect();
-    const cardWidth = 290;
-    const cardHeight = 140;
+    const cardWidth = 308;
+    const cardHeight = 205;
     let top = rect.top + (rect.height / 2) - (cardHeight / 2);
     top = Math.max(12, Math.min(window.innerHeight - cardHeight - 16, top));
 
@@ -609,8 +791,9 @@ const handleCardMouseLeave = () => {
 
 .image-cell {
   display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.42rem;
   min-width: 0;
 }
 
@@ -621,7 +804,309 @@ const handleCardMouseLeave = () => {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 180px;
+  max-width: 190px;
+}
+
+.image-tag-pill {
+  font-size: 0.68rem;
+  font-weight: 600;
+  padding: 0.12rem 0.45rem;
+  border-radius: 5px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+/* RESOURCES CELL */
+.resource-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 0.32rem;
+  min-width: 120px;
+  max-width: 150px;
+}
+
+.resource-nums {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.res-cpu {
+  color: var(--text-main);
+}
+
+.res-cpu.is-hot {
+  color: #f43f5e;
+}
+
+.res-mem {
+  color: var(--text-dim);
+  font-size: 0.72rem;
+}
+
+.resource-track {
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.14);
+  overflow: hidden;
+}
+
+.resource-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: #38bdf8;
+  transition: width 0.25s ease, background 0.2s ease;
+}
+
+.resource-fill.is-hot {
+  background: #f43f5e;
+}
+
+.mono {
+  font-family: var(--font-mono);
+}
+
+/* COMPACT LIST VIEW */
+.compact-list-wrap {
+  display: flex;
+  flex-direction: column;
+}
+
+.compact-list-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.85rem;
+  padding: 0.65rem 1.1rem;
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.compact-list-row:last-child {
+  border-bottom: none;
+}
+
+.compact-list-row:hover {
+  background: var(--card-hover);
+}
+
+.list-row-left {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 0;
+  flex: 1;
+  flex-wrap: wrap;
+}
+
+.list-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.list-dot.running {
+  background: #10b981;
+  box-shadow: 0 0 6px rgba(16, 185, 129, 0.55);
+}
+
+.list-dot.stopped {
+  background: var(--text-mute);
+}
+
+.list-name {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--text-main);
+  white-space: nowrap;
+}
+
+.list-id-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.14rem 0.42rem;
+  border-radius: 6px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  color: var(--text-mute);
+  font-size: 0.68rem;
+  cursor: pointer;
+}
+
+.list-id-pill:hover {
+  color: var(--accent);
+  border-color: var(--border-active);
+}
+
+.list-image-chip {
+  padding: 0.14rem 0.48rem;
+  border-radius: 6px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  color: #38bdf8;
+  font-size: 0.7rem;
+  font-weight: 600;
+  max-width: 240px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.list-ports-meta {
+  font-size: 0.7rem;
+  color: var(--text-mute);
+  white-space: nowrap;
+}
+
+.list-row-right {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-shrink: 0;
+}
+
+.list-uptime-pill {
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 0.18rem 0.5rem;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  white-space: nowrap;
+}
+
+.list-uptime-pill.is-running {
+  background: rgba(16, 185, 129, 0.12);
+  border-color: rgba(16, 185, 129, 0.3);
+  color: #10b981;
+}
+
+.list-uptime-pill.is-stopped {
+  background: var(--bg-subtle);
+  border-color: var(--border);
+  color: var(--text-mute);
+}
+
+.list-metric-pill {
+  font-size: 0.69rem;
+  font-weight: 700;
+  padding: 0.18rem 0.5rem;
+  border-radius: 6px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.list-metric-pill.is-hot {
+  background: rgba(244, 63, 94, 0.14);
+  border-color: rgba(244, 63, 94, 0.35);
+  color: #f43f5e;
+}
+
+.list-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-left: 0.25rem;
+}
+
+.icon-btn.list-icon-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: transparent;
+}
+
+.icon-btn.list-icon-btn:hover {
+  background: var(--bg-input);
+}
+
+/* PAGINATION FOOTER */
+.footer-left-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  flex-wrap: wrap;
+}
+
+.rows-select-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--text-mute);
+}
+
+.rows-select {
+  padding: 0.2rem 0.45rem;
+  border-radius: 6px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  color: var(--text-main);
+  font-size: 0.72rem;
+  font-weight: 700;
+  outline: none;
+  cursor: pointer;
+}
+
+.pagination-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+}
+
+.page-btn {
+  padding: 0.26rem 0.58rem;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  color: var(--text-dim);
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.page-btn:hover:not(:disabled) {
+  border-color: var(--border-active);
+  color: var(--text-main);
+}
+
+.page-btn.active {
+  background: #0284c7;
+  border-color: #0284c7;
+  color: #ffffff;
+}
+
+.page-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.page-ellipsis {
+  padding: 0 0.25rem;
+  color: var(--text-mute);
+}
+
+@media (max-width: 920px) {
+  .compact-list-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .list-row-right {
+    width: 100%;
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
 }
 
 .status-pill {

@@ -25,7 +25,6 @@ func runMetricAlertEvaluator(cli *client.Client, engine *AlertEngine) {
 	ticker := time.NewTicker(30 * time.Second)
 	defer ticker.Stop()
 	for range ticker.C {
-		_ = engine.Reload()
 		evaluateMetricRules(cli, engine)
 	}
 }

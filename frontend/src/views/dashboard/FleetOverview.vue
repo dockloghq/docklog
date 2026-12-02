@@ -348,6 +348,7 @@ import {
   dockerEnabled,
   swarmEnabled,
   kubernetesEnabled,
+  normalizeContainerStats,
 } from '../../utils/sharedState';
 import { useContainers, fetchContainers } from '../../composables/useContainers';
 import {
@@ -689,7 +690,7 @@ function closeMenuOnClickOutside(e) {
 const hoveredContainer = ref(null);
 const hoverPosition = ref({ top: 0, left: 0 });
 const isHoverCardActive = ref(false);
-const liveStats = ref({ cpu: 0, memory: 0 });
+const liveStats = ref(normalizeContainerStats());
 let hoverLeaveTimeout = null;
 let liveStatsWs = null;
 
@@ -700,7 +701,7 @@ function startLiveStats(id) {
     liveStatsWs.onmessage = (event) => {
       try {
         const data = JSON.parse(event.data);
-        liveStats.value = { cpu: data.cpu, memory: data.memory };
+        liveStats.value = normalizeContainerStats(data);
       } catch (e) {}
     };
     liveStatsWs.onerror = () => {
@@ -735,15 +736,12 @@ function handleItemMouseEnter(item, event) {
     image: item.platform,
   };
   hoveredContainer.value = rawContainer;
-  liveStats.value = {
-    cpu: rawContainer.cpu || 0,
-    memory: rawContainer.memory || 0,
-  };
+  liveStats.value = normalizeContainerStats(rawContainer);
 
   if (event && event.currentTarget) {
     const rect = event.currentTarget.getBoundingClientRect();
-    const cardWidth = 290;
-    const cardHeight = 140;
+    const cardWidth = 308;
+    const cardHeight = 205;
     let top = rect.top + rect.height / 2 - cardHeight / 2;
     top = Math.max(12, Math.min(window.innerHeight - cardHeight - 16, top));
 

@@ -21,6 +21,40 @@ type procCPUStat struct {
 	idle  uint64
 }
 
+var (
+	lastProcSample    procCPUStat
+	hasLastProcSample bool
+)
+
+// sampleCPUPercentDelta reads /proc/stat once and computes CPU usage against the
+// previous sample, avoiding a blocking 1-second sleep on every tick. Falls back to
+// sampleCPUPercent on platforms without /proc/stat or on the initial sample.
+func sampleCPUPercentDelta(fallbackInterval time.Duration) (float64, error) {
+	curr, err := readProcCPUStat()
+	if err == nil {
+		if hasLastProcSample {
+			prev := lastProcSample
+			lastProcSample = curr
+			totalDelta := curr.total - prev.total
+			if totalDelta > 0 {
+				idleDelta := curr.idle - prev.idle
+				busy := (1.0 - float64(idleDelta)/float64(totalDelta)) * 100.0
+				if busy < 0 {
+					return 0, nil
+				}
+				if busy > 100 {
+					return 100, nil
+				}
+				return busy, nil
+			}
+			return 0, nil
+		}
+		lastProcSample = curr
+		hasLastProcSample = true
+	}
+	return sampleCPUPercent(fallbackInterval)
+}
+
 func procStatPath() string {
 	if root := hostProcRoot(); root != "" {
 		return filepath.Join(root, "stat")

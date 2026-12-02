@@ -1,7 +1,7 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { secureStorage } from '../utils/storage';
-import { sharedState, showToast, formatBytes } from '../utils/sharedState';
+import { sharedState, showToast, formatBytes, normalizeContainerStats } from '../utils/sharedState';
 import { apiFetch } from '../utils/apiFetch';
 import { logsRouteForContainer } from '../utils/logRoutes';
 import { createAuthenticatedWebSocket } from '../utils/wsAuth';
@@ -9,13 +9,15 @@ import { createAuthenticatedWebSocket } from '../utils/wsAuth';
 const containers = ref([]);
 const loading = ref(true);
 let eventsWs = null;
+let fleetStatsWs = null;
 let reconnectTimer = null;
+let fleetStatsReconnectTimer = null;
 let refreshDebounceTimer = null;
 let fallbackInterval = null;
 let subscriberCount = 0;
 
 const activeLiveId = ref(null);
-const liveStats = ref({ cpu: 0, memory: 0 });
+const liveStats = ref(normalizeContainerStats());
 let liveStatsWs = null;
 
 export async function fetchContainers() {
@@ -79,9 +81,62 @@ function connectEventsWebSocket() {
   }
 }
 
+function applyFleetStatsMap(statsMap) {
+  if (!statsMap || typeof statsMap !== 'object') return;
+  let changed = false;
+  const next = containers.value.map((c) => {
+    if (c.state !== 'running') return c;
+    const stat = statsMap[c.id] || statsMap[String(c.id).slice(0, 12)];
+    if (!stat) return c;
+    const nextCpu = Number(stat.cpu) || 0;
+    const nextMem = Number(stat.memory) || 0;
+    if (c.cpu === nextCpu && c.memory === nextMem) return c;
+    changed = true;
+    return { ...c, cpu: nextCpu, memory: nextMem };
+  });
+  if (changed) {
+    containers.value = next;
+  }
+}
+
+function connectFleetStatsWebSocket() {
+  if (fleetStatsWs) return;
+  try {
+    fleetStatsWs = createAuthenticatedWebSocket('/ws/containers-stats');
+    fleetStatsWs.onopen = () => {
+      if (fleetStatsReconnectTimer) {
+        clearTimeout(fleetStatsReconnectTimer);
+        fleetStatsReconnectTimer = null;
+      }
+    };
+    fleetStatsWs.onmessage = (event) => {
+      try {
+        const statsMap = JSON.parse(event.data);
+        applyFleetStatsMap(statsMap);
+      } catch (e) {
+        // ignore malformed frame
+      }
+    };
+    fleetStatsWs.onclose = () => {
+      fleetStatsWs = null;
+      if (subscriberCount > 0 && !fleetStatsReconnectTimer) {
+        fleetStatsReconnectTimer = setTimeout(connectFleetStatsWebSocket, 5000);
+      }
+    };
+    fleetStatsWs.onerror = () => {
+      if (fleetStatsWs) {
+        fleetStatsWs.close();
+      }
+    };
+  } catch (err) {
+    fleetStatsWs = null;
+  }
+}
+
 function startRealtimeSync() {
   fetchContainers();
   connectEventsWebSocket();
+  connectFleetStatsWebSocket();
 }
 
 function stopRealtimeSync() {
@@ -90,9 +145,18 @@ function stopRealtimeSync() {
     eventsWs.close();
     eventsWs = null;
   }
+  if (fleetStatsWs) {
+    fleetStatsWs.onclose = null;
+    fleetStatsWs.close();
+    fleetStatsWs = null;
+  }
   if (reconnectTimer) {
     clearTimeout(reconnectTimer);
     reconnectTimer = null;
+  }
+  if (fleetStatsReconnectTimer) {
+    clearTimeout(fleetStatsReconnectTimer);
+    fleetStatsReconnectTimer = null;
   }
   if (refreshDebounceTimer) {
     clearTimeout(refreshDebounceTimer);
@@ -157,12 +221,18 @@ export function useContainers(options = {}) {
     activeLiveId.value = id;
     stopLiveStats();
     activeLiveId.value = id;
+    const cached = containers.value.find((c) => c.id === id);
+    liveStats.value = normalizeContainerStats(cached);
     try {
       liveStatsWs = createAuthenticatedWebSocket(`/ws/containers/${id}/stats`);
       liveStatsWs.onmessage = (event) => {
         try {
           const data = JSON.parse(event.data);
-          liveStats.value = { cpu: data.cpu, memory: data.memory };
+          const normalized = normalizeContainerStats(data);
+          liveStats.value = normalized;
+          applyFleetStatsMap({
+            [id]: { cpu: normalized.cpu, memory: normalized.memory },
+          });
         } catch (e) {}
       };
       liveStatsWs.onerror = () => {

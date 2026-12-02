@@ -381,7 +381,7 @@
 
           <router-link
             to="/dashboard"
-            class="sidebar-logo logs-route hide-mobile"
+            class="sidebar-logo logs-route desktop-only"
             v-if="isFullBleedPage"
           >
             <img :src="logoSrc" alt="DockLog" class="logo-img-sidebar" />
@@ -389,10 +389,10 @@
           </router-link>
 
           <!-- Mobile Logo Brand -->
-          <div class="mobile-logo-brand mobile-only">
+          <router-link to="/dashboard" class="mobile-logo-brand mobile-only">
             <img :src="logoSrc" alt="DockLog" class="m-logo-img" />
             <span class="m-logo-text">DockLog</span>
-          </div>
+          </router-link>
 
           <div class="title-group desktop-only">
             <h2>{{ route.name || "DockLog" }}</h2>
@@ -1267,7 +1267,6 @@ import BrandIcon from "./BrandIcon.vue";
 import {
   sharedState,
   fetchCurrentUser,
-  fetchSystemStats,
   fetchLogcConfig,
   fetchGeneralConfig,
   showToast,
@@ -1604,6 +1603,7 @@ let statsWs = null;
 let userInterval = null;
 let statsReconnectTimer = null;
 let layoutMounted = false;
+let handleLayoutVisibilityChange = null;
 
 const newPassword = ref("");
 const confirmPassword = ref("");
@@ -1705,12 +1705,11 @@ watch(
   },
 );
 
-const initializeLayoutData = async () => {
+const initializeLayoutData = () => {
   if (sharedState.forcePasswordChange) return;
 
   fetchLogcConfig();
   fetchGeneralConfig();
-  await fetchSystemStats();
 
   const closeStatsWs = () => {
     if (statsReconnectTimer) {
@@ -1725,8 +1724,16 @@ const initializeLayoutData = async () => {
   };
 
   const connectSysStats = () => {
+    if (typeof document !== "undefined" && document.hidden) return;
     closeStatsWs();
     statsWs = createAuthenticatedWebSocket("/ws/system-stats");
+
+    statsWs.onopen = () => {
+      if (sharedState.isBackendDisconnected) {
+        sharedState.isBackendDisconnected = false;
+        showToast("Backend Reconnected", "Connection to the server has been restored", "success");
+      }
+    };
 
     statsWs.onmessage = (event) => {
       try {
@@ -1737,10 +1744,23 @@ const initializeLayoutData = async () => {
 
     statsWs.onclose = () => {
       statsWs = null;
-      if (!layoutMounted) return;
+      if (!layoutMounted || (typeof document !== "undefined" && document.hidden)) return;
       statsReconnectTimer = setTimeout(connectSysStats, 3000);
     };
   };
+
+  if (handleLayoutVisibilityChange) {
+    document.removeEventListener("visibilitychange", handleLayoutVisibilityChange);
+  }
+  handleLayoutVisibilityChange = () => {
+    if (!layoutMounted || sharedState.forcePasswordChange) return;
+    if (document.hidden) {
+      closeStatsWs();
+    } else {
+      connectSysStats();
+    }
+  };
+  document.addEventListener("visibilitychange", handleLayoutVisibilityChange);
 
   connectSysStats();
 
@@ -1814,13 +1834,6 @@ onMounted(async () => {
   window.addEventListener("offline", handleOffline);
 });
 
-onUnmounted(() => {
-  window.removeEventListener("keydown", handleGlobalSearchKeydown);
-  window.removeEventListener("click", handleGlobalClick);
-  window.removeEventListener("online", handleOnline);
-  window.removeEventListener("offline", handleOffline);
-});
-
 const handleOnline = () => {
   showToast(
     "Back Online",
@@ -1861,9 +1874,14 @@ watch(
 
 onUnmounted(() => {
   layoutMounted = false;
+  window.removeEventListener("keydown", handleGlobalSearchKeydown);
   window.removeEventListener("click", handleGlobalClick);
   window.removeEventListener("online", handleOnline);
   window.removeEventListener("offline", handleOffline);
+  if (handleLayoutVisibilityChange) {
+    document.removeEventListener("visibilitychange", handleLayoutVisibilityChange);
+    handleLayoutVisibilityChange = null;
+  }
   if (statsReconnectTimer) {
     clearTimeout(statsReconnectTimer);
     statsReconnectTimer = null;
@@ -2606,6 +2624,7 @@ onUnmounted(() => {
     align-items: center;
     gap: 0.75rem;
     color: var(--text-main);
+    text-decoration: none;
   }
 
   .m-logo-icon {

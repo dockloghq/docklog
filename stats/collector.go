@@ -9,6 +9,7 @@ import (
 	"runtime/debug"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"docklog/db"
@@ -19,14 +20,37 @@ import (
 )
 
 var (
-	latestSystemStats map[string]interface{}
-	sysStatsMu        sync.RWMutex
-	cpuSmoothed       float64
-	prevStats         = make(map[string]struct {
+	latestSystemStats   map[string]interface{}
+	lastSysStatsAt      time.Time
+	sysStatsMu          sync.RWMutex
+	sysStatsRefreshMu   sync.Mutex
+	sysStatsSubscribers atomic.Int32
+	sysStatsSeq         atomic.Uint64
+	sysStatsWakeCh      = make(chan struct{}, 1)
+	cachedLogicalCPUs   int
+	cachedDiskPercent   float64
+	lastDiskCheck       time.Time
+	cpuSmoothed         float64
+	prevStats           = make(map[string]struct {
 		TotalUsage  uint64
 		SystemUsage uint64
 	})
-	prevStatsMu sync.Mutex
+	prevStatsMu           sync.Mutex
+	collectMu             sync.Mutex
+	liveProviderMu        sync.RWMutex
+	liveStatProviderFn    func(id string) (cpu float64, mem int64, ok bool)
+
+	// On-demand fleet stats broadcaster for active UI views (/ws/containers-stats)
+	fleetStatsMu          sync.RWMutex
+	liveFleetStats        = make(map[string]FleetContainerStat)
+	fleetStatsSubscribers atomic.Int32
+	fleetStatsSeq         atomic.Uint64
+	fleetStatsWakeCh      = make(chan struct{}, 1)
+	fleetPrevStatsMu      sync.Mutex
+	fleetPrevStats        = make(map[string]struct {
+		TotalUsage  uint64
+		SystemUsage uint64
+	})
 
 	// Periodic hourly aggregation buffer for durable history
 	hourlySystemAgg = struct {
@@ -59,13 +83,101 @@ func getRetentionDays() int {
 	return 7 // Default to 7 days
 }
 
-func LatestSystemStats() (map[string]interface{}, bool) {
+// RegisterSystemStatsSubscriber wakes the on-demand system stats sampler while at least one client is watching.
+func RegisterSystemStatsSubscriber() {
+	if sysStatsSubscribers.Add(1) == 1 {
+		select {
+		case sysStatsWakeCh <- struct{}{}:
+		default:
+		}
+	}
+}
+
+// UnregisterSystemStatsSubscriber decrements the active system stats subscriber count.
+func UnregisterSystemStatsSubscriber() {
+	sysStatsSubscribers.Add(-1)
+}
+
+// FleetContainerStat holds a lightweight live resource reading for a running container.
+type FleetContainerStat struct {
+	CPU       float64   `json:"cpu"`
+	Memory    int64     `json:"memory"`
+	UpdatedAt time.Time `json:"-"`
+}
+
+// RegisterFleetStatsSubscriber wakes the on-demand container fleet stats sampler while at least one client is watching.
+func RegisterFleetStatsSubscriber() {
+	if fleetStatsSubscribers.Add(1) == 1 {
+		select {
+		case fleetStatsWakeCh <- struct{}{}:
+		default:
+		}
+	}
+}
+
+// UnregisterFleetStatsSubscriber decrements the active container fleet stats subscriber count.
+func UnregisterFleetStatsSubscriber() {
+	if fleetStatsSubscribers.Add(-1) < 0 {
+		fleetStatsSubscribers.Store(0)
+	}
+}
+
+// LatestFleetStatsWithSeq returns a snapshot copy of the latest running container stats and its sequence number.
+func LatestFleetStatsWithSeq() (map[string]FleetContainerStat, uint64, bool) {
+	fleetStatsMu.RLock()
+	defer fleetStatsMu.RUnlock()
+	if len(liveFleetStats) == 0 {
+		return nil, fleetStatsSeq.Load(), false
+	}
+	copyMap := make(map[string]FleetContainerStat, len(liveFleetStats))
+	for k, v := range liveFleetStats {
+		copyMap[k] = v
+	}
+	return copyMap, fleetStatsSeq.Load(), true
+}
+
+// GetLiveOrFleetContainerStat returns active hover/metrics stream stats first, then fresh fleet stats.
+func GetLiveOrFleetContainerStat(id string) (float64, int64, bool) {
+	if cpu, mem, ok := getLiveContainerStat(id); ok {
+		return cpu, mem, true
+	}
+	fleetStatsMu.RLock()
+	st, ok := liveFleetStats[id]
+	fleetStatsMu.RUnlock()
+	if ok && time.Since(st.UpdatedAt) <= 30*time.Second {
+		return st.CPU, st.Memory, true
+	}
+	return 0, 0, false
+}
+
+// LatestSystemStatsWithSeq returns the latest cached system stats snapshot and its monotonic sequence counter.
+func LatestSystemStatsWithSeq() (map[string]interface{}, uint64, bool) {
 	sysStatsMu.RLock()
 	defer sysStatsMu.RUnlock()
 	if latestSystemStats == nil {
+		return nil, 0, false
+	}
+	return latestSystemStats, sysStatsSeq.Load(), true
+}
+
+func LatestSystemStats() (map[string]interface{}, bool) {
+	sysStatsMu.RLock()
+	snap := latestSystemStats
+	age := time.Since(lastSysStatsAt)
+	sysStatsMu.RUnlock()
+
+	if snap == nil || (sysStatsSubscribers.Load() == 0 && age > 5*time.Second) {
+		updateSystemStatsSnapshot()
+
+		sysStatsMu.RLock()
+		snap = latestSystemStats
+		sysStatsMu.RUnlock()
+	}
+
+	if snap == nil {
 		return nil, false
 	}
-	return latestSystemStats, true
+	return snap, true
 }
 
 func StartCollector(cli *client.Client) {
@@ -73,10 +185,13 @@ func StartCollector(cli *client.Client) {
 	RestoreSnapshotFromFile()
 
 	go systemStatsBroadcaster()
+	if cli != nil {
+		go fleetStatsBroadcaster(cli)
+	}
 	collectStats(cli)
 
-	// High-frequency collection into ring buffer every 30s
-	statsTicker := time.NewTicker(30 * time.Second)
+	// Periodic collection into ring buffer every 60s (keeps idle Docker stats polling minimal)
+	statsTicker := time.NewTicker(60 * time.Second)
 	go func() {
 		for range statsTicker.C {
 			collectStats(cli)
@@ -96,14 +211,6 @@ func StartCollector(cli *client.Client) {
 	go func() {
 		for range snapshotTicker.C {
 			_ = SaveSnapshotToFile()
-		}
-	}()
-
-	// Periodic OS memory scavenger: proactively returns idle heap pages back to the kernel every 60s
-	scavengeTicker := time.NewTicker(60 * time.Second)
-	go func() {
-		for range scavengeTicker.C {
-			debug.FreeOSMemory()
 		}
 	}()
 
@@ -226,28 +333,39 @@ func RestoreSnapshotFromFile() {
 }
 
 func systemStatsBroadcaster() {
-	ticker := time.NewTicker(3 * time.Second)
-	defer ticker.Stop()
-
 	for {
+		if sysStatsSubscribers.Load() <= 0 {
+			<-sysStatsWakeCh
+			continue
+		}
+
 		updateSystemStatsSnapshot()
-		<-ticker.C
+
+		timer := time.NewTimer(time.Second)
+		<-timer.C
 	}
 }
 
 func updateSystemStatsSnapshot() {
+	sysStatsRefreshMu.Lock()
+	defer sysStatsRefreshMu.Unlock()
+
 	totalMemory, memUsed := systemMemory()
 
 	cpuVal := 0.0
-	if sample, err := sampleCPUPercent(systemSampleInterval); err == nil {
+	if sample, err := sampleCPUPercentDelta(systemSampleInterval); err == nil {
 		cpuVal = smoothCPU(sample)
 	}
 
-	cores := systemLogicalCPUs()
+	if cachedLogicalCPUs == 0 {
+		cachedLogicalCPUs = systemLogicalCPUs()
+	}
 
-	diskPercent := 0.0
-	if usage, err := disk.Usage("/"); err == nil {
-		diskPercent = usage.UsedPercent
+	if time.Since(lastDiskCheck) >= 30*time.Second || lastDiskCheck.IsZero() {
+		if usage, err := disk.Usage("/"); err == nil {
+			cachedDiskPercent = usage.UsedPercent
+		}
+		lastDiskCheck = time.Now()
 	}
 
 	sysStatsMu.Lock()
@@ -255,10 +373,12 @@ func updateSystemStatsSnapshot() {
 		"cpu":          cpuVal,
 		"memory":       memUsed,
 		"total_memory": totalMemory,
-		"cores":        cores,
-		"disk_percent": diskPercent,
+		"cores":        cachedLogicalCPUs,
+		"disk_percent": cachedDiskPercent,
 	}
+	lastSysStatsAt = time.Now()
 	sysStatsMu.Unlock()
+	sysStatsSeq.Add(1)
 }
 
 func currentSystemSnapshot() (cpu float64, memory uint64, ok bool) {
@@ -287,7 +407,30 @@ func numericFromSnapshot(value interface{}) uint64 {
 	}
 }
 
+// SetLiveContainerStatProvider registers an optional callback for reusing fresh active
+// live-stream readings instead of polling ContainerStats redundantly.
+func SetLiveContainerStatProvider(fn func(id string) (cpu float64, mem int64, ok bool)) {
+	liveProviderMu.Lock()
+	liveStatProviderFn = fn
+	liveProviderMu.Unlock()
+}
+
+func getLiveContainerStat(id string) (float64, int64, bool) {
+	liveProviderMu.RLock()
+	fn := liveStatProviderFn
+	liveProviderMu.RUnlock()
+	if fn == nil {
+		return 0, 0, false
+	}
+	return fn(id)
+}
+
 func collectStats(cli *client.Client) {
+	if !collectMu.TryLock() {
+		return
+	}
+	defer collectMu.Unlock()
+
 	now := time.Now()
 	cpuVal, memUsed, ok := currentSystemSnapshot()
 	if !ok {
@@ -295,7 +438,7 @@ func collectStats(cli *client.Client) {
 		cpuVal, memUsed, _ = currentSystemSnapshot()
 	}
 	if memUsed > 0 || cpuVal > 0 {
-		// Push high-resolution 30s data to in-memory ring buffer (0 disk writes)
+		// Push high-resolution data to in-memory ring buffer (0 disk writes)
 		Registry.PushSystem(cpuVal, int64(memUsed), now)
 
 		// Accumulate into hourly aggregation buffer
@@ -310,83 +453,49 @@ func collectStats(cli *client.Client) {
 		return
 	}
 
-	res, _ := cli.ContainerList(context.Background(), client.ContainerListOptions{})
+	res, err := cli.ContainerList(context.Background(), client.ContainerListOptions{})
+	if err != nil {
+		return
+	}
 	containers := dockerutil.ExtractContainers(res)
 	runningIDs := make(map[string]bool)
+	idQueue := make([]string, 0, len(containers))
 	for _, ctr := range containers {
 		id, _ := ctr["ID"].(string)
 		if id == "" {
 			id, _ = ctr["Id"].(string)
 		}
 		state, _ := ctr["State"].(string)
-		if state != "running" {
+		if state != "running" || id == "" {
 			continue
 		}
 		runningIDs[id] = true
-		stats, err := cli.ContainerStats(context.Background(), id, client.ContainerStatsOptions{Stream: false})
-		if err != nil {
-			continue
-		}
-		var s struct {
-			CPUStats struct {
-				CPUUsage struct {
-					TotalUsage uint64 `json:"total_usage"`
-				} `json:"cpu_usage"`
-				SystemUsage uint64 `json:"system_cpu_usage"`
-				OnlineCPUs  uint32 `json:"online_cpus"`
-			} `json:"cpu_stats"`
-			MemoryStats struct {
-				Usage uint64            `json:"usage"`
-				Stats map[string]uint64 `json:"stats"`
-			} `json:"memory_stats"`
-		}
-		if err := json.NewDecoder(stats.Body).Decode(&s); err != nil {
-			stats.Body.Close()
-			continue
-		}
-		stats.Body.Close()
+		idQueue = append(idQueue, id)
+	}
 
-		cpuPercent := 0.0
-		prevStatsMu.Lock()
-		prev, ok := prevStats[id]
-		if ok {
-			cpuDelta := float64(s.CPUStats.CPUUsage.TotalUsage) - float64(prev.TotalUsage)
-			systemDelta := float64(s.CPUStats.SystemUsage) - float64(prev.SystemUsage)
-
-			onlineCPUs := float64(s.CPUStats.OnlineCPUs)
-			if onlineCPUs == 0 {
-				onlineCPUs = float64(runtime.NumCPU())
-			}
-
-			if systemDelta > 0 && cpuDelta > 0 {
-				cpuPercent = (cpuDelta / systemDelta) * onlineCPUs * 100.0
-			}
+	if len(idQueue) > 0 {
+		const maxStatWorkers = 4
+		workers := maxStatWorkers
+		if len(idQueue) < workers {
+			workers = len(idQueue)
 		}
-		prevStats[id] = struct {
-			TotalUsage  uint64
-			SystemUsage uint64
-		}{
-			TotalUsage:  s.CPUStats.CPUUsage.TotalUsage,
-			SystemUsage: s.CPUStats.SystemUsage,
+		jobs := make(chan string, len(idQueue))
+		for _, id := range idQueue {
+			jobs <- id
 		}
-		prevStatsMu.Unlock()
+		close(jobs)
 
-		memUsed := s.MemoryStats.Usage - (s.MemoryStats.Stats["cache"])
-
-		// Push to in-memory ring buffer (0 disk writes)
-		Registry.PushContainer(id, cpuPercent, int64(memUsed), now)
-
-		// Accumulate into hourly aggregation buffer
-		hourlyContainerAgg.Lock()
-		aggItem, exists := hourlyContainerAgg.data[id]
-		if !exists {
-			aggItem = &containerAggItem{}
-			hourlyContainerAgg.data[id] = aggItem
+		var wg sync.WaitGroup
+		wg.Add(workers)
+		for i := 0; i < workers; i++ {
+			go func() {
+				defer wg.Done()
+				for id := range jobs {
+					collectSingleContainerStat(cli, id, now)
+				}
+			}()
 		}
-		aggItem.count++
-		aggItem.cpuSum += cpuPercent
-		aggItem.memSum += memUsed
-		hourlyContainerAgg.Unlock()
+		wg.Wait()
 	}
 
 	prevStatsMu.Lock()
@@ -396,4 +505,252 @@ func collectStats(cli *client.Client) {
 		}
 	}
 	prevStatsMu.Unlock()
+}
+
+type dockerContainerStatPayload struct {
+	CPUStats struct {
+		CPUUsage struct {
+			TotalUsage uint64 `json:"total_usage"`
+		} `json:"cpu_usage"`
+		SystemUsage uint64 `json:"system_cpu_usage"`
+		OnlineCPUs  uint32 `json:"online_cpus"`
+	} `json:"cpu_stats"`
+	PreCPUStats struct {
+		CPUUsage struct {
+			TotalUsage uint64 `json:"total_usage"`
+		} `json:"cpu_usage"`
+		SystemUsage uint64 `json:"system_cpu_usage"`
+	} `json:"precpu_stats"`
+	MemoryStats struct {
+		Usage uint64 `json:"usage"`
+		Stats struct {
+			Cache uint64 `json:"cache"`
+		} `json:"stats"`
+	} `json:"memory_stats"`
+}
+
+func computeCPUPercentFromPayload(s dockerContainerStatPayload, prevTotal uint64, prevSystem uint64, hasPrev bool) float64 {
+	totalBefore := prevTotal
+	systemBefore := prevSystem
+	usablePrev := hasPrev
+	if s.PreCPUStats.SystemUsage > 0 && s.CPUStats.SystemUsage > s.PreCPUStats.SystemUsage {
+		totalBefore = s.PreCPUStats.CPUUsage.TotalUsage
+		systemBefore = s.PreCPUStats.SystemUsage
+		usablePrev = true
+	}
+	if !usablePrev {
+		return 0.0
+	}
+	cpuDelta := float64(s.CPUStats.CPUUsage.TotalUsage) - float64(totalBefore)
+	systemDelta := float64(s.CPUStats.SystemUsage) - float64(systemBefore)
+	onlineCPUs := float64(s.CPUStats.OnlineCPUs)
+	if onlineCPUs == 0 {
+		onlineCPUs = float64(runtime.NumCPU())
+	}
+	if systemDelta > 0 && cpuDelta > 0 {
+		return (cpuDelta / systemDelta) * onlineCPUs * 100.0
+	}
+	return 0.0
+}
+
+func fetchRawContainerStat(ctx context.Context, cli *client.Client, id string) (dockerContainerStatPayload, bool) {
+	statsResp, err := cli.ContainerStats(ctx, id, client.ContainerStatsOptions{Stream: false})
+	if err != nil {
+		return dockerContainerStatPayload{}, false
+	}
+	defer statsResp.Body.Close()
+
+	var s dockerContainerStatPayload
+	if err := json.NewDecoder(statsResp.Body).Decode(&s); err != nil {
+		return dockerContainerStatPayload{}, false
+	}
+	return s, true
+}
+
+func extractMemoryUsed(s dockerContainerStatPayload) uint64 {
+	if s.MemoryStats.Usage > s.MemoryStats.Stats.Cache {
+		return s.MemoryStats.Usage - s.MemoryStats.Stats.Cache
+	}
+	return s.MemoryStats.Usage
+}
+
+func collectSingleContainerStat(cli *client.Client, id string, now time.Time) {
+	if cpu, mem, ok := getLiveContainerStat(id); ok {
+		recordContainerStat(id, cpu, uint64(mem), now)
+		return
+	}
+
+	s, ok := fetchRawContainerStat(context.Background(), cli, id)
+	if !ok {
+		return
+	}
+
+	prevStatsMu.Lock()
+	prev, hasPrev := prevStats[id]
+	cpuPercent := computeCPUPercentFromPayload(s, prev.TotalUsage, prev.SystemUsage, hasPrev)
+	prevStats[id] = struct {
+		TotalUsage  uint64
+		SystemUsage uint64
+	}{
+		TotalUsage:  s.CPUStats.CPUUsage.TotalUsage,
+		SystemUsage: s.CPUStats.SystemUsage,
+	}
+	prevStatsMu.Unlock()
+
+	memUsed := extractMemoryUsed(s)
+	recordContainerStat(id, cpuPercent, memUsed, now)
+}
+
+func recordContainerStat(id string, cpuPercent float64, memUsed uint64, now time.Time) {
+	// Push to in-memory ring buffer (0 disk writes)
+	Registry.PushContainer(id, cpuPercent, int64(memUsed), now)
+
+	fleetStatsMu.Lock()
+	entry := FleetContainerStat{
+		CPU:       cpuPercent,
+		Memory:    int64(memUsed),
+		UpdatedAt: now,
+	}
+	liveFleetStats[id] = entry
+	if len(id) > 12 {
+		liveFleetStats[id[:12]] = entry
+	}
+	fleetStatsMu.Unlock()
+
+	// Accumulate into hourly aggregation buffer
+	hourlyContainerAgg.Lock()
+	aggItem, exists := hourlyContainerAgg.data[id]
+	if !exists {
+		aggItem = &containerAggItem{}
+		hourlyContainerAgg.data[id] = aggItem
+	}
+	aggItem.count++
+	aggItem.cpuSum += cpuPercent
+	aggItem.memSum += memUsed
+	hourlyContainerAgg.Unlock()
+}
+
+func fleetStatsBroadcaster(cli *client.Client) {
+	for {
+		if fleetStatsSubscribers.Load() <= 0 {
+			<-fleetStatsWakeCh
+			continue
+		}
+
+		collectLiveFleetStats(cli)
+
+		timer := time.NewTimer(2 * time.Second)
+		<-timer.C
+	}
+}
+
+func collectLiveFleetStats(cli *client.Client) {
+	if cli == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	res, err := cli.ContainerList(ctx, client.ContainerListOptions{})
+	if err != nil {
+		return
+	}
+	containers := dockerutil.ExtractContainers(res)
+	runningIDs := make([]string, 0, len(containers))
+	runningSet := make(map[string]bool, len(containers))
+	for _, ctr := range containers {
+		id, _ := ctr["ID"].(string)
+		if id == "" {
+			id, _ = ctr["Id"].(string)
+		}
+		state, _ := ctr["State"].(string)
+		if state != "running" || id == "" {
+			continue
+		}
+		runningIDs = append(runningIDs, id)
+		runningSet[id] = true
+		if len(id) > 12 {
+			runningSet[id[:12]] = true
+		}
+	}
+
+	nextMap := make(map[string]FleetContainerStat, len(runningIDs)*2)
+	if len(runningIDs) > 0 {
+		const maxWorkers = 4
+		workers := maxWorkers
+		if len(runningIDs) < workers {
+			workers = len(runningIDs)
+		}
+		jobs := make(chan string, len(runningIDs))
+		for _, id := range runningIDs {
+			jobs <- id
+		}
+		close(jobs)
+
+		var mapMu sync.Mutex
+		var wg sync.WaitGroup
+		wg.Add(workers)
+		now := time.Now()
+		for i := 0; i < workers; i++ {
+			go func() {
+				defer wg.Done()
+				for id := range jobs {
+					cpuPercent, memUsed, ok := sampleLiveFleetContainer(ctx, cli, id)
+					if !ok {
+						continue
+					}
+					entry := FleetContainerStat{
+						CPU:       cpuPercent,
+						Memory:    memUsed,
+						UpdatedAt: now,
+					}
+					mapMu.Lock()
+					nextMap[id] = entry
+					if len(id) > 12 {
+						nextMap[id[:12]] = entry
+					}
+					mapMu.Unlock()
+				}
+			}()
+		}
+		wg.Wait()
+	}
+
+	fleetPrevStatsMu.Lock()
+	for id := range fleetPrevStats {
+		if !runningSet[id] {
+			delete(fleetPrevStats, id)
+		}
+	}
+	fleetPrevStatsMu.Unlock()
+
+	fleetStatsMu.Lock()
+	liveFleetStats = nextMap
+	fleetStatsMu.Unlock()
+	fleetStatsSeq.Add(1)
+}
+
+func sampleLiveFleetContainer(ctx context.Context, cli *client.Client, id string) (float64, int64, bool) {
+	if cpu, mem, ok := getLiveContainerStat(id); ok {
+		return cpu, mem, true
+	}
+
+	s, ok := fetchRawContainerStat(ctx, cli, id)
+	if !ok {
+		return 0, 0, false
+	}
+
+	fleetPrevStatsMu.Lock()
+	prev, hasPrev := fleetPrevStats[id]
+	cpuPercent := computeCPUPercentFromPayload(s, prev.TotalUsage, prev.SystemUsage, hasPrev)
+	fleetPrevStats[id] = struct {
+		TotalUsage  uint64
+		SystemUsage uint64
+	}{
+		TotalUsage:  s.CPUStats.CPUUsage.TotalUsage,
+		SystemUsage: s.CPUStats.SystemUsage,
+	}
+	fleetPrevStatsMu.Unlock()
+
+	return cpuPercent, int64(extractMemoryUsed(s)), true
 }

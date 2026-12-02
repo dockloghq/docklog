@@ -1,63 +1,85 @@
 <template>
   <div class="containers-view animate-fade-in">
-    <section class="containers-hero">
-      <div class="hero-copy">
-        <span class="hero-eyebrow">Fleet control</span>
-        <h1>Container management</h1>
-        <p class="hero-sub">
-          Start, stop, restart, and inspect workloads across your Docker host.
-        </p>
-      </div>
-      <div class="hero-stats">
-        <div class="hero-stat">
-          <span class="hero-stat-val">{{ standaloneCount }}</span>
-          <span class="hero-stat-lbl">Total</span>
-        </div>
-        <div class="hero-stat success">
-          <span class="hero-stat-val">{{ runningCount }}</span>
-          <span class="hero-stat-lbl">Running</span>
-        </div>
-        <div class="hero-stat muted">
-          <span class="hero-stat-val">{{ stoppedCount }}</span>
-          <span class="hero-stat-lbl">Stopped</span>
-        </div>
-      </div>
-      <div class="hero-mesh" aria-hidden="true"></div>
-    </section>
-
     <section class="containers-panel">
       <div class="panel-toolbar">
         <div class="toolbar-left">
+          <div class="toolbar-brand-inline">
+            <span class="toolbar-eyebrow">FLEET</span>
+            <span class="toolbar-sep">·</span>
+            <h1 class="toolbar-title">Container management</h1>
+          </div>
           <div class="filter-pills">
             <button
               v-for="f in filters"
               :key="f.value"
+              type="button"
               class="filter-pill"
               :class="{ active: stateFilter === f.value }"
               @click="stateFilter = f.value"
             >
-              {{ f.label }}
+              <span>{{ f.label }}</span>
               <span class="pill-count">{{ f.count }}</span>
             </button>
           </div>
         </div>
+
         <div class="toolbar-right">
+          <span class="mem-total-pill mono" title="Total memory used by running standalone containers">
+            <span class="mem-lbl">MEM</span>
+            <strong>{{ totalMemLabel }}</strong>
+          </span>
+
           <div class="search-box">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4">
               <circle cx="11" cy="11" r="8"></circle>
               <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
             </svg>
             <input
               type="text"
               v-model="sharedState.searchQuery"
-              placeholder="Filter by name or image..."
+              placeholder="Filter containers..."
             />
           </div>
-          <button class="refresh-btn" @click="fetchContainers" :disabled="loading">
+
+          <div class="view-toggle-group" role="group" aria-label="View mode">
+            <button
+              type="button"
+              class="view-toggle-btn"
+              :class="{ active: viewMode === 'table' }"
+              @click="viewMode = 'table'"
+              title="Table View"
+            >
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2">
+                <rect x="3" y="3" width="18" height="18" rx="2"></rect>
+                <line x1="3" y1="9" x2="21" y2="9"></line>
+                <line x1="3" y1="15" x2="21" y2="15"></line>
+              </svg>
+              <span>Table</span>
+            </button>
+            <button
+              type="button"
+              class="view-toggle-btn"
+              :class="{ active: viewMode === 'list' }"
+              @click="viewMode = 'list'"
+              title="Compact List View"
+            >
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2">
+                <line x1="8" y1="6" x2="21" y2="6"></line>
+                <line x1="8" y1="12" x2="21" y2="12"></line>
+                <line x1="8" y1="18" x2="21" y2="18"></line>
+                <line x1="3" y1="6" x2="3.01" y2="6"></line>
+                <line x1="3" y1="12" x2="3.01" y2="12"></line>
+                <line x1="3" y1="18" x2="3.01" y2="18"></line>
+              </svg>
+              <span>List</span>
+            </button>
+          </div>
+
+          <button type="button" class="refresh-btn" @click="fetchContainers" :disabled="loading">
             <svg
               viewBox="0 0 24 24"
-              width="16"
-              height="16"
+              width="14"
+              height="14"
               fill="none"
               stroke="currentColor"
               stroke-width="2.5"
@@ -66,13 +88,15 @@
               <polyline points="23 4 23 10 17 10"></polyline>
               <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
             </svg>
-            Refresh
+            <span>Refresh</span>
           </button>
         </div>
       </div>
 
       <ContainerTable
         :state-filter="stateFilter"
+        :view-mode="viewMode"
+        paginated
         show-inline-stats
         embedded
       />
@@ -84,16 +108,26 @@
 import { ref, computed } from "vue";
 import ContainerTable from "../components/ContainerTable.vue";
 import { useContainers } from "../composables/useContainers";
-import { sharedState } from "../utils/sharedState";
+import { sharedState, formatCompactBytesSpace } from "../utils/sharedState";
 
 const stateFilter = ref("all");
+const viewMode = ref("table");
 
 const { containers, loading, runningCount, stoppedCount, fetchContainers } =
   useContainers();
 
-const standaloneCount = computed(
-  () => containers.value.filter((c) => !c.is_swarm).length,
+const standaloneContainers = computed(() =>
+  containers.value.filter((c) => !c.is_swarm),
 );
+
+const standaloneCount = computed(() => standaloneContainers.value.length);
+
+const totalMemLabel = computed(() => {
+  const bytes = standaloneContainers.value
+    .filter((c) => c.state === "running")
+    .reduce((acc, c) => acc + (Number(c.memory) || 0), 0);
+  return formatCompactBytesSpace(bytes);
+});
 
 const filters = computed(() => [
   { label: "All", value: "all", count: standaloneCount.value },
@@ -106,109 +140,15 @@ const filters = computed(() => [
 .containers-view {
   display: flex;
   flex-direction: column;
-  gap: 1.25rem;
-  padding-bottom: 2rem;
+  gap: 1rem;
+  padding-bottom: 1.5rem;
 }
-
-.containers-hero {
-  position: relative;
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-end;
-  gap: 1.5rem;
-  flex-wrap: wrap;
-  padding: 1.5rem 1.75rem;
-  border-radius: var(--radius-2xl);
-  border: 1px solid var(--border);
-  background: linear-gradient(135deg, var(--bg-card) 0%, var(--bg-card) 55%, rgba(var(--accent-rgb), 0.04) 100%);
-  overflow: hidden;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
-}
-
-.hero-mesh {
-  position: absolute;
-  inset: 0;
-  background:
-    radial-gradient(ellipse 70% 80% at 100% 0%, rgba(var(--accent-rgb), 0.14), transparent 55%),
-    radial-gradient(ellipse 40% 50% at 0% 100%, rgba(var(--success-rgb), 0.06), transparent 50%);
-  pointer-events: none;
-}
-
-.hero-copy {
-  position: relative;
-  z-index: 1;
-}
-
-.hero-eyebrow {
-  display: block;
-  font-size: 0.72rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--accent);
-  margin-bottom: 0.4rem;
-}
-
-.containers-hero h1 {
-  font-size: clamp(1.35rem, 2.5vw, 1.75rem);
-  font-weight: 800;
-  letter-spacing: -0.03em;
-  margin: 0 0 0.35rem;
-  color: var(--text-main);
-}
-
-.hero-sub {
-  margin: 0;
-  font-size: 0.9rem;
-  color: var(--text-dim);
-  max-width: 480px;
-}
-
-.hero-stats {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  gap: 0.65rem;
-  flex-wrap: wrap;
-}
-
-.hero-stat {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  min-width: 72px;
-  padding: 0.65rem 1rem;
-  border-radius: var(--radius-md);
-  background: var(--bg-input);
-  border: 1px solid var(--border);
-}
-
-.hero-stat-val {
-  font-size: 1.35rem;
-  font-weight: 800;
-  letter-spacing: -0.03em;
-  color: var(--text-main);
-  font-variant-numeric: tabular-nums;
-  line-height: 1;
-}
-
-.hero-stat-lbl {
-  margin-top: 0.2rem;
-  font-size: 0.62rem;
-  font-weight: 800;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--text-mute);
-}
-
-.hero-stat.success .hero-stat-val { color: var(--success); }
-.hero-stat.muted .hero-stat-val { color: var(--text-dim); }
 
 .containers-panel {
-  border-radius: var(--radius-2xl);
+  border-radius: 14px;
   border: 1px solid var(--border);
   background: var(--bg-card);
-  padding: 1.15rem 1.15rem 0.35rem;
+  overflow: hidden;
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
 }
 
@@ -216,23 +156,76 @@ const filters = computed(() => [
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 1rem;
-  margin-bottom: 1rem;
+  gap: 0.85rem;
+  padding: 0.78rem 1.1rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-subtle);
   flex-wrap: wrap;
+}
+
+.toolbar-left {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  flex-wrap: wrap;
+}
+
+.toolbar-brand-inline {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.toolbar-eyebrow {
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #38bdf8;
+}
+
+.toolbar-sep {
+  color: var(--text-mute);
+}
+
+.toolbar-title {
+  margin: 0;
+  font-size: 0.96rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--text-main);
 }
 
 .toolbar-right {
   display: flex;
   align-items: center;
-  gap: 0.65rem;
+  gap: 0.55rem;
   flex-wrap: wrap;
+}
+
+.mem-total-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.38rem 0.7rem;
+  border-radius: 8px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  font-size: 0.74rem;
+  color: var(--text-main);
+  font-variant-numeric: tabular-nums;
+}
+
+.mem-lbl {
+  font-size: 0.65rem;
+  font-weight: 800;
+  color: var(--text-mute);
 }
 
 .filter-pills {
   display: flex;
-  gap: 0.35rem;
-  padding: 0.25rem;
-  border-radius: var(--radius-md);
+  gap: 0.22rem;
+  padding: 0.2rem;
+  border-radius: 9px;
   background: var(--bg-input);
   border: 1px solid var(--border);
 }
@@ -240,13 +233,16 @@ const filters = computed(() => [
 .filter-pill {
   display: inline-flex;
   align-items: center;
-  gap: 0.4rem;
-  padding: 0.45rem 0.8rem;
-  border-radius: calc(var(--radius-md) - 2px);
-  font-size: 0.75rem;
+  gap: 0.35rem;
+  padding: 0.35rem 0.68rem;
+  border-radius: 7px;
+  border: none;
+  background: transparent;
+  font-size: 0.74rem;
   font-weight: 700;
   color: var(--text-dim);
-  transition: all 0.2s ease;
+  cursor: pointer;
+  transition: all 0.15s ease;
 }
 
 .filter-pill:hover {
@@ -255,16 +251,15 @@ const filters = computed(() => [
 }
 
 .filter-pill.active {
-  background: var(--accent);
-  color: #fff;
-  box-shadow: 0 4px 12px rgba(var(--accent-rgb), 0.3);
+  background: #0284c7;
+  color: #ffffff;
 }
 
 .pill-count {
   font-size: 0.65rem;
-  padding: 0.1rem 0.35rem;
+  padding: 0.08rem 0.36rem;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.15);
+  background: rgba(255, 255, 255, 0.18);
   font-variant-numeric: tabular-nums;
 }
 
@@ -276,18 +271,18 @@ const filters = computed(() => [
 .search-box {
   display: flex;
   align-items: center;
-  gap: 0.65rem;
-  padding: 0.6rem 1rem;
-  border-radius: var(--radius-md);
+  gap: 0.5rem;
+  padding: 0.4rem 0.75rem;
+  border-radius: 8px;
   background: var(--bg-input);
   border: 1px solid var(--border);
-  min-width: 260px;
+  min-width: 190px;
   transition: border-color 0.2s, box-shadow 0.2s;
 }
 
 .search-box:focus-within {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.1);
+  box-shadow: 0 0 0 2px rgba(var(--accent-rgb), 0.12);
 }
 
 .search-box input {
@@ -295,7 +290,7 @@ const filters = computed(() => [
   border: none;
   outline: none;
   color: var(--text-main);
-  font-size: 0.85rem;
+  font-size: 0.78rem;
   font-weight: 600;
   width: 100%;
 }
@@ -305,27 +300,68 @@ const filters = computed(() => [
   flex-shrink: 0;
 }
 
+.view-toggle-group {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2rem;
+  border-radius: 8px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  gap: 0.15rem;
+}
+
+.view-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+  padding: 0.32rem 0.62rem;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--text-mute);
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.view-toggle-btn:hover {
+  color: var(--text-main);
+}
+
+.view-toggle-btn.active {
+  background: var(--bg-card);
+  color: var(--text-main);
+  border: 1px solid var(--border);
+}
+
 .refresh-btn {
   display: inline-flex;
   align-items: center;
-  gap: 0.45rem;
-  padding: 0.6rem 1rem;
-  border-radius: var(--radius-md);
-  background: var(--accent);
-  color: #fff;
-  font-size: 0.8rem;
+  gap: 0.4rem;
+  padding: 0.42rem 0.8rem;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  color: var(--text-main);
+  font-size: 0.76rem;
   font-weight: 700;
-  transition: background 0.2s, transform 0.2s;
+  cursor: pointer;
+  transition: all 0.15s ease;
 }
 
 .refresh-btn:hover:not(:disabled) {
-  background: var(--accent-hover);
-  transform: translateY(-1px);
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
 .refresh-btn:disabled {
   opacity: 0.65;
   cursor: not-allowed;
+}
+
+.mono {
+  font-family: var(--font-mono);
 }
 
 .spinning {
@@ -336,20 +372,7 @@ const filters = computed(() => [
   to { transform: rotate(360deg); }
 }
 
-@media (max-width: 900px) {
-  .containers-hero {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .hero-stats {
-    width: 100%;
-  }
-
-  .hero-stat {
-    flex: 1;
-  }
-
+@media (max-width: 960px) {
   .panel-toolbar {
     flex-direction: column;
     align-items: stretch;
@@ -360,24 +383,9 @@ const filters = computed(() => [
     width: 100%;
   }
 
-  .filter-pills {
-    width: 100%;
-    justify-content: space-between;
-  }
-
-  .filter-pill {
-    flex: 1;
-    justify-content: center;
-  }
-
   .search-box {
-    width: 100%;
+    flex: 1;
     min-width: 0;
-  }
-
-  .refresh-btn {
-    width: 100%;
-    justify-content: center;
   }
 }
 </style>

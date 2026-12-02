@@ -7,14 +7,24 @@
     @mouseenter="$emit('card-mouseenter')"
     @mouseleave="$emit('card-mouseleave')"
   >
-    <!-- Header: Status dot + Name & Image -->
+    <!-- Header: Status dot + Name & Uptime Badge -->
     <div class="hover-card-header">
       <div class="header-status-line">
+        <div class="header-name-wrap">
+          <span
+            class="status-indicator-dot"
+            :class="container.state === 'running' ? 'is-running' : 'is-stopped'"
+          ></span>
+          <span class="container-title-name">{{ container.name }}</span>
+        </div>
         <span
-          class="status-indicator-dot"
+          v-if="shortUptimeBadge"
+          class="header-uptime-pill"
           :class="container.state === 'running' ? 'is-running' : 'is-stopped'"
-        ></span>
-        <span class="container-title-name">{{ container.name }}</span>
+          :title="uptimeDisplay"
+        >
+          {{ shortUptimeBadge }}
+        </span>
       </div>
       <div class="container-image-sub" v-if="container.image">{{ container.image }}</div>
     </div>
@@ -25,13 +35,11 @@
       <div class="metric-row">
         <span class="metric-label">CPU</span>
         <div class="metric-bar-track">
-          <!-- Discrete dot/bar cells -->
           <div
-            v-for="i in 28"
+            v-for="i in 20"
             :key="'cpu-' + i"
             class="spark-bar"
-            :class="{ active: i <= activeCpuBars }"
-            :style="{ height: getBarHeight(i, 'cpu') }"
+            :class="barClass(i, activeCpuBars, cpuSeverity)"
           ></div>
         </div>
         <span class="metric-value-text">{{ (currentCpu || 0).toFixed(2) }}%</span>
@@ -42,14 +50,39 @@
         <span class="metric-label">MEM</span>
         <div class="metric-bar-track">
           <div
-            v-for="i in 28"
+            v-for="i in 20"
             :key="'mem-' + i"
             class="spark-bar"
-            :class="{ active: i <= activeMemBars }"
-            :style="{ height: getBarHeight(i, 'mem') }"
+            :class="barClass(i, activeMemBars, memSeverity)"
           ></div>
         </div>
         <span class="metric-value-text">{{ formatMemoryValue(currentMem) }}</span>
+      </div>
+
+      <!-- NET Row -->
+      <div class="metric-row io-row io-divider">
+        <span class="metric-label">NET</span>
+        <div class="io-values">
+          <span class="io-primary">
+            <em class="io-sym sym-rx">↓</em>{{ formatShortRate(currentNetRxRate) }} <span class="io-sep">·</span> <em class="io-sym sym-tx">↑</em>{{ formatShortRate(currentNetTxRate) }}
+          </span>
+          <span class="io-secondary">
+            Total {{ formatCompactBytes(currentNetRx) }} / {{ formatCompactBytes(currentNetTx) }}
+          </span>
+        </div>
+      </div>
+
+      <!-- DISK Row -->
+      <div class="metric-row io-row">
+        <span class="metric-label">DISK</span>
+        <div class="io-values">
+          <span class="io-primary">
+            <em class="io-sym sym-read">R</em> {{ formatCompactBytes(currentBlkRead) }} <span class="io-sep">·</span> <em class="io-sym sym-write">W</em> {{ formatCompactBytes(currentBlkWrite) }}
+          </span>
+          <span class="io-secondary">
+            {{ formatShortRate(currentBlkReadRate) }} / {{ formatShortRate(currentBlkWriteRate) }}
+          </span>
+        </div>
       </div>
     </div>
 
@@ -125,7 +158,7 @@
 <script setup>
 import { computed } from 'vue';
 import { useRouter } from 'vue-router';
-import { formatBytes } from '../utils/sharedState';
+import { sharedState, formatBytes, formatShortUptime } from '../utils/sharedState';
 import { logsRouteForContainer } from '../utils/logRoutes';
 
 const props = defineProps({
@@ -159,28 +192,94 @@ const currentMem = computed(() => {
   return props.container?.memory ?? (props.stats?.memory || 0);
 });
 
+const currentNetRx = computed(() => Number(props.stats?.netRx ?? props.stats?.net_rx ?? props.container?.net_rx ?? 0));
+const currentNetTx = computed(() => Number(props.stats?.netTx ?? props.stats?.net_tx ?? props.container?.net_tx ?? 0));
+const currentNetRxRate = computed(() => Number(props.stats?.netRxRate ?? props.stats?.net_rx_rate ?? 0));
+const currentNetTxRate = computed(() => Number(props.stats?.netTxRate ?? props.stats?.net_tx_rate ?? 0));
+const currentBlkRead = computed(() => Number(props.stats?.blkRead ?? props.stats?.blk_read ?? props.container?.blk_read ?? 0));
+const currentBlkWrite = computed(() => Number(props.stats?.blkWrite ?? props.stats?.blk_write ?? props.container?.blk_write ?? 0));
+const currentBlkReadRate = computed(() => Number(props.stats?.blkReadRate ?? props.stats?.blk_read_rate ?? 0));
+const currentBlkWriteRate = computed(() => Number(props.stats?.blkWriteRate ?? props.stats?.blk_write_rate ?? 0));
+
+function formatCompactBytes(bytes) {
+  const b = Number(bytes) || 0;
+  if (b <= 0) return '0 B';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  const idx = Math.min(units.length - 1, Math.floor(Math.log(b) / Math.log(1024)));
+  const val = b / Math.pow(1024, idx);
+  return `${val >= 100 || idx === 0 ? val.toFixed(0) : val.toFixed(val >= 10 ? 1 : 2)} ${units[idx]}`;
+}
+
+function formatRateValue(bytesPerSec) {
+  return `${formatCompactBytes(bytesPerSec)}/s`;
+}
+
+function formatShortRate(bytesPerSec) {
+  const b = Number(bytesPerSec) || 0;
+  if (b <= 0) return '0B/s';
+  const units = ['B', 'K', 'M', 'G', 'T'];
+  const idx = Math.min(units.length - 1, Math.floor(Math.log(b) / Math.log(1024)));
+  const val = b / Math.pow(1024, idx);
+  return `${idx === 0 ? Math.round(val) : val.toFixed(1)}${units[idx]}/s`;
+}
+
+const effectiveMemLimit = computed(() => {
+  return (
+    Number(props.stats?.memoryLimit) ||
+    Number(props.container?.mem_limit) ||
+    Number(props.container?.memory_limit) ||
+    Number(sharedState.systemStats?.total_memory) ||
+    4 * 1024 * 1024 * 1024
+  );
+});
+
+const memPercent = computed(() => {
+  const limit = effectiveMemLimit.value;
+  if (limit <= 0) return 0;
+  return Math.min(100, Math.max(0, (currentMem.value / limit) * 100));
+});
+
 const activeCpuBars = computed(() => {
   const percent = Math.min(100, Math.max(0, currentCpu.value));
-  return Math.ceil((percent / 100) * 28);
+  if (percent <= 0) return 0;
+  return Math.max(1, Math.round((percent / 100) * 20));
 });
 
 const activeMemBars = computed(() => {
-  const limit = props.container?.mem_limit > 0 ? props.container.mem_limit : (4 * 1024 * 1024 * 1024);
-  const percent = Math.min(100, Math.max(0, (currentMem.value / limit) * 100));
-  return Math.max(4, Math.ceil((percent / 100) * 28));
+  if (currentMem.value <= 0) return 0;
+  return Math.max(1, Math.round((memPercent.value / 100) * 20));
 });
 
-function getBarHeight(index, type) {
-  if (type === 'cpu') {
-    // Generate organic sparkline heights for active bars
-    if (index > activeCpuBars.value) return '3px';
-    const pattern = [6, 12, 8, 14, 10, 16, 9, 13, 7, 15, 11, 14, 18, 10];
-    return `${pattern[index % pattern.length]}px`;
-  }
-  // Memory uniform level block
-  if (index > activeMemBars.value) return '3px';
-  return '14px';
+const cpuSeverity = computed(() => {
+  const v = Number(currentCpu.value) || 0;
+  if (v > 80) return 'level-spike';
+  if (v > 50) return 'level-warn';
+  return 'level-ok';
+});
+
+const memSeverity = computed(() => {
+  const v = memPercent.value;
+  if (v > 80) return 'level-spike';
+  if (v > 65) return 'level-warn';
+  return 'level-mem-ok';
+});
+
+function barClass(index, activeCount, severity) {
+  if (index > activeCount) return '';
+  return `active ${severity}`;
 }
+
+const shortUptimeBadge = computed(() => {
+  const state = (props.container?.state || '').toLowerCase();
+  if (state && state !== 'running') {
+    return state.toUpperCase();
+  }
+  const short = formatShortUptime(props.container?.status, state || 'running');
+  if (short) return `UP ${short}`;
+  const raw = String(props.container?.status || '').trim();
+  if (/^up\b/i.test(raw)) return raw.replace(/\s*\([^)]*\)\s*/g, '').toUpperCase().slice(0, 12);
+  return state === 'running' ? 'UP' : '';
+});
 
 function formatMemoryValue(bytes) {
   if (!bytes) return '0 MB';
@@ -292,7 +391,39 @@ function goToInspect() {
 .header-status-line {
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+
+.header-name-wrap {
+  display: flex;
+  align-items: center;
   gap: 0.5rem;
+  min-width: 0;
+  flex: 1;
+}
+
+.header-uptime-pill {
+  font-family: var(--font-mono, monospace);
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  padding: 0.16rem 0.5rem;
+  border-radius: 6px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.header-uptime-pill.is-running {
+  background: rgba(16, 185, 129, 0.1);
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  color: #10b981;
+}
+
+.header-uptime-pill.is-stopped {
+  background: rgba(100, 116, 139, 0.14);
+  border: 1px solid rgba(100, 116, 139, 0.35);
+  color: #94a3b8;
 }
 
 .status-indicator-dot {
@@ -349,8 +480,8 @@ function goToInspect() {
 }
 
 .container-hover-card.metrics-only {
-  width: 290px;
-  padding: 1rem 1.15rem;
+  width: 312px;
+  padding: 1rem 1.2rem;
 }
 
 .container-hover-card.metrics-only .hover-card-header {
@@ -369,6 +500,64 @@ function goToInspect() {
   font-size: 0.74rem;
 }
 
+.metric-row.io-row {
+  align-items: flex-start;
+  justify-content: space-between;
+  padding-top: 0.25rem;
+}
+
+.metric-row.io-row.io-divider {
+  margin-top: 0.15rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+[data-theme="light"] .metric-row.io-row.io-divider {
+  border-top-color: #e2e8f0;
+}
+
+.io-values {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.io-primary {
+  font-weight: 700;
+  color: #f1f5f9;
+  font-size: 0.73rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.io-sym {
+  font-style: normal;
+  font-weight: 800;
+  margin-right: 0.14rem;
+}
+
+.sym-rx { color: #38bdf8; }
+.sym-tx { color: #a855f7; }
+.sym-read { color: #f59e0b; }
+.sym-write { color: #10b981; }
+
+.io-sep {
+  color: #64748b;
+  margin: 0 0.12rem;
+}
+
+[data-theme="light"] .io-primary {
+  color: #0f172a;
+}
+
+.io-secondary {
+  font-size: 0.65rem;
+  color: #64748b;
+  white-space: nowrap;
+}
+
 .metric-label {
   color: #64748b;
   font-weight: 700;
@@ -379,33 +568,47 @@ function goToInspect() {
 .metric-bar-track {
   flex: 1;
   display: flex;
-  align-items: flex-end;
-  gap: 2px;
-  height: 16px;
-  padding-bottom: 1px;
+  align-items: center;
+  gap: 3px;
+  height: 14px;
 }
 
 .spark-bar {
   flex: 1;
-  background: rgba(255, 255, 255, 0.1);
-  border-radius: 1px;
-  transition: all 0.15s ease;
+  height: 11px;
+  background: rgba(148, 163, 184, 0.22);
+  border-radius: 2px;
+  transition: background 0.18s ease;
 }
 
 [data-theme="light"] .spark-bar {
   background: #e2e8f0;
 }
 
-.spark-bar.active {
+.spark-bar.active.level-ok {
   background: #10b981;
+}
+
+.spark-bar.active.level-mem-ok {
+  background: #38bdf8;
+}
+
+.spark-bar.active.level-warn {
+  background: #f59e0b;
+}
+
+.spark-bar.active.level-spike {
+  background: #f43f5e;
 }
 
 .metric-value-text {
   font-weight: 700;
-  min-width: 60px;
+  min-width: 70px;
   text-align: right;
   color: #f1f5f9;
-  font-size: 0.76rem;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 [data-theme="light"] .metric-value-text {
