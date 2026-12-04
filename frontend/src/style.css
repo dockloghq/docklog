@@ -245,6 +245,7 @@ body {
   flex-direction: column;
   padding: 0.85rem;
   flex-shrink: 0;
+  font-family: var(--font-main);
   transition: width 0.35s cubic-bezier(0.23, 1, 0.32, 1), padding 0.35s ease;
   z-index: 2000;
   overflow: hidden;
@@ -369,6 +370,7 @@ body {
   border-radius: var(--radius-md);
   color: var(--text-dim);
   text-decoration: none;
+  font-family: var(--font-main);
   font-size: 0.875rem;
   font-weight: 600;
   transition: background 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;

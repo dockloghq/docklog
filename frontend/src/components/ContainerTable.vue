@@ -39,7 +39,13 @@
                   </svg>
                 </div>
                 <div class="name-main">
-                  <span class="container-title">{{ c.name }}</span>
+                  <router-link
+                    :to="`/containers/${encodeURIComponent(c.id)}`"
+                    class="row-detail-link"
+                    @click.stop
+                  >
+                    <span class="container-title">{{ c.name }}</span>
+                  </router-link>
                   <span class="container-id">{{ c.id.substring(0, 12) }}</span>
                 </div>
               </div>
@@ -173,7 +179,13 @@
         >
           <div class="list-row-left">
             <span class="list-dot" :class="c.state === 'running' ? 'running' : 'stopped'"></span>
-            <span class="list-name">{{ c.name }}</span>
+            <router-link
+              :to="`/containers/${encodeURIComponent(c.id)}`"
+              class="row-detail-link"
+              @click.stop
+            >
+              <span class="list-name">{{ c.name }}</span>
+            </router-link>
             <button
               type="button"
               class="list-id-pill mono"
@@ -585,7 +597,16 @@ const handleCardMouseLeave = () => {
 </script>
 
 <style scoped>
+.container-table.embedded {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+
 .premium-table-container.embedded {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
   background: transparent;
   border: none;
   border-radius: 0;
@@ -781,6 +802,24 @@ const handleCardMouseLeave = () => {
 
 .name-cell.clickable {
   cursor: pointer;
+}
+
+.row-detail-link {
+  text-decoration: none;
+  color: inherit;
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.name-cell.clickable:hover .container-title,
+.compact-list-row:hover .list-name,
+.row-detail-link:hover .container-title,
+.row-detail-link:hover .list-name {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .name-main {
@@ -1163,6 +1202,7 @@ const handleCardMouseLeave = () => {
 }
 
 .table-footer {
+  margin-top: auto;
   display: flex;
   align-items: center;
   justify-content: space-between;

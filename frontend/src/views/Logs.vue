@@ -884,19 +884,6 @@ const displayContainers = computed(() => {
           );
         if (prev && prev.name) {
           match = containers.value.find((c) => isContainerRecreationMatch(c, prev));
-          // Seamlessly update selectedContainerIds to new ID
-          if (match) {
-            const idx = selectedContainerIds.value.indexOf(id);
-            if (idx !== -1) {
-              selectedContainerIds.value[idx] = match.id;
-              updateUrl();
-              showToast(
-                "Container Reconnected",
-                `Container "${match.name}" restarted with new ID (${match.id.substring(0, 12)}). Stream reconnected.`,
-                "info"
-              );
-            }
-          }
         }
       }
       return match;
@@ -904,6 +891,38 @@ const displayContainers = computed(() => {
     .filter(Boolean);
 
   return splitView.value ? ordered.slice(-2) : [ordered[ordered.length - 1]].filter(Boolean);
+});
+
+watch(containers, (list) => {
+  if (!list.length || previousContainersMap.size === 0 || selectedContainerIds.value.length === 0) {
+    return;
+  }
+  let changed = false;
+  const nextIds = [...selectedContainerIds.value];
+  for (let idx = 0; idx < nextIds.length; idx++) {
+    const id = nextIds[idx];
+    const direct = list.find((c) => c.id === id || c.id.startsWith(id) || id.startsWith(c.id));
+    if (direct) continue;
+    const prev = previousContainersMap.get(id) ||
+      Array.from(previousContainersMap.values()).find(
+        (c) => c.id === id || c.id.startsWith(id) || id.startsWith(c.id)
+      );
+    if (!prev?.name) continue;
+    const match = list.find((c) => isContainerRecreationMatch(c, prev));
+    if (match) {
+      nextIds[idx] = match.id;
+      changed = true;
+      showToast(
+        "Container Reconnected",
+        `Container "${match.name}" restarted with new ID (${match.id.substring(0, 12)}). Stream reconnected.`,
+        "info"
+      );
+    }
+  }
+  if (changed) {
+    selectedContainerIds.value = nextIds;
+    updateUrl();
+  }
 });
 
 const displayPods = computed(() => {
@@ -1337,8 +1356,18 @@ const scheduleLogsResourceRefresh = (delay = 400) => {
 
 const connectLogsEventsWebSocket = () => {
   if (logsEventsWs) return;
+  if (logsReconnectTimer) {
+    clearTimeout(logsReconnectTimer);
+    logsReconnectTimer = null;
+  }
   try {
     logsEventsWs = createAuthenticatedWebSocket('/ws/events');
+    logsEventsWs.onopen = () => {
+      if (logsReconnectTimer) {
+        clearTimeout(logsReconnectTimer);
+        logsReconnectTimer = null;
+      }
+    };
     logsEventsWs.onmessage = (event) => {
       try {
         const msg = JSON.parse(event.data);
@@ -1352,7 +1381,10 @@ const connectLogsEventsWebSocket = () => {
     logsEventsWs.onclose = () => {
       logsEventsWs = null;
       if (!logsReconnectTimer) {
-        logsReconnectTimer = setTimeout(connectLogsEventsWebSocket, 5000);
+        logsReconnectTimer = setTimeout(() => {
+          logsReconnectTimer = null;
+          connectLogsEventsWebSocket();
+        }, 5000);
       }
     };
     logsEventsWs.onerror = () => {
@@ -1381,6 +1413,10 @@ onUnmounted(() => {
   if (logsDebounceTimer) {
     clearTimeout(logsDebounceTimer);
     logsDebounceTimer = null;
+  }
+  if (hoverLeaveTimeout) {
+    clearTimeout(hoverLeaveTimeout);
+    hoverLeaveTimeout = null;
   }
   if (statusInterval) clearInterval(statusInterval);
   stopLiveStats();

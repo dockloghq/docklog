@@ -193,7 +193,7 @@ func (s *Server) registerAdminRoutes(r *echo.Group) {
 		args := make([]interface{}, 0, 6)
 		if from != "" && to != "" {
 			conditions = append(conditions, "timestamp BETWEEN ? AND ?")
-			args = append(args, from, to)
+			args = append(args, normalizeSQLiteTimestamp(from, false), normalizeSQLiteTimestamp(to, true))
 		}
 		if search != "" {
 			like := "%" + search + "%"

@@ -2,203 +2,302 @@
   <div class="audit-manager">
     <div v-if="loadError" class="audit-load-error">{{ loadError }}</div>
 
-    <div class="page-toolbar audit-toolbar">
-      <div class="search-box">
-        <svg
-          viewBox="0 0 24 24"
-          width="16"
-          height="16"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="3"
-        >
-          <circle cx="11" cy="11" r="8"></circle>
-          <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-        </svg>
-        <input
-          type="text"
-          v-model="auditSearch"
-          placeholder="Search by user, action, or container..."
-        />
-      </div>
+    <section class="audit-panel">
+      <!-- Unified Toolbar -->
+      <div class="panel-toolbar">
+        <div class="toolbar-left">
+          <div class="toolbar-heading">
+            <span class="security-eyebrow">SECURITY</span>
+            <h1 class="toolbar-title">Audit logs</h1>
+          </div>
 
-      <div class="filter-group">
-        <button @click="showDateModal = true" class="page-btn">
-          <svg
-            viewBox="0 0 24 24"
-            width="14"
-            height="14"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="3"
+          <div class="filter-pills">
+            <button
+              type="button"
+              class="filter-pill"
+              :class="{ active: initiatorFilter === 'all' }"
+              @click="initiatorFilter = 'all'"
+            >
+              <span>All</span>
+              <span class="pill-count">{{ totalLogs }}</span>
+            </button>
+            <button
+              type="button"
+              class="filter-pill"
+              :class="{ active: initiatorFilter === 'docker' }"
+              @click="initiatorFilter = 'docker'"
+            >
+              <span>Docker</span>
+              <span class="pill-count">{{ dockerEventCount }}</span>
+            </button>
+            <button
+              type="button"
+              class="filter-pill"
+              :class="{ active: initiatorFilter === 'users' }"
+              @click="initiatorFilter = 'users'"
+            >
+              <span>Admin</span>
+              <span class="pill-count">{{ userEventCount }}</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="toolbar-right">
+          <div class="search-box">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="11" cy="11" r="8"></circle>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
+            <input
+              type="text"
+              v-model="auditSearch"
+              class="search-input"
+              placeholder="Search user, action, resource..."
+              aria-label="Search audit logs"
+            />
+            <button
+              v-if="auditSearch"
+              type="button"
+              class="search-clear"
+              @click="auditSearch = ''"
+              title="Clear search"
+            >
+              ×
+            </button>
+          </div>
+
+          <select
+            v-model="datePreset"
+            class="date-select"
+            aria-label="Date filter"
+            @change="onDatePresetChange"
           >
-            <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
-            <line x1="16" y1="2" x2="16" y2="6"></line>
-            <line x1="8" y1="2" x2="8" y2="6"></line>
-            <line x1="3" y1="10" x2="21" y2="10"></line>
-          </svg>
-          {{ dateLabel }}
-        </button>
-        <button
-          @click="fetchAuditLogs"
-          class="page-btn primary"
-          :disabled="loadingLogs"
-        >
-          <svg
-            viewBox="0 0 24 24"
-            width="16"
-            height="16"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="3"
-            :class="{ rotating: loadingLogs }"
-          >
-            <polyline points="23 4 23 10 17 10"></polyline>
-            <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
-          </svg>
-          Refresh
-        </button>
-      </div>
-    </div>
-
-    <div class="premium-table-container" :class="{ embedded }">
-      <table class="premium-table audit-table">
-        <thead>
-          <tr>
-            <th>Time</th>
-            <th>Initiator</th>
-            <th>Action</th>
-            <th>Resource</th>
-            <th>Status</th>
-            <th>Details</th>
-          </tr>
-        </thead>
-        <tbody v-if="auditLogs.length > 0">
-          <tr v-for="log in auditLogs" :key="log.id" class="audit-row">
-            <td class="time-cell" data-label="Time">
-              <span class="date-part">{{
-                formatAuditDate(log.timestamp)
-              }}</span>
-              <span class="time-part">{{
-                formatAuditTimeOnly(log.timestamp)
-              }}</span>
-            </td>
-            <td data-label="Initiator">
-              <div class="user-pill">
-                <div class="mini-avatar">
-                  {{ (log.username || "S")[0].toUpperCase() }}
-                </div>
-                <span class="user-label">{{ log.username || "system" }}</span>
-              </div>
-            </td>
-            <td data-label="Action">
-              <span :class="['action-badge', getActionClass(log.action)]">
-                {{ log.action.toUpperCase() }}
-              </span>
-            </td>
-            <td data-label="Resource">
-              <code class="resource-code">{{ log.resource }}</code>
-            </td>
-            <td data-label="Status">
-              <div :class="['status-indicator', getStatusClass(log.status)]">
-                <span class="status-dot-mini"></span>
-                {{ log.status }}
-              </div>
-            </td>
-            <td class="message-cell" data-label="Details">
-              <p class="truncate-msg" :title="log.message">{{ log.message }}</p>
-            </td>
-          </tr>
-        </tbody>
-        <!-- CENTERED EMPTY STATE -->
-        <tbody v-else>
-          <tr>
-            <td colspan="6">
-              <div class="empty-state-wrapper">
-                <div class="empty-state-content">
-                  <div class="empty-icon-box">
-                    <svg
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="1.5"
-                    >
-                      <path
-                        d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"
-                      ></path>
-                      <polyline points="14 2 14 8 20 8"></polyline>
-                      <line x1="16" y1="13" x2="8" y2="13"></line>
-                      <line x1="16" y1="17" x2="8" y2="17"></line>
-                    </svg>
-                  </div>
-                  <h4 class="empty-title">No Audit Logs Found</h4>
-                  <p class="empty-text">
-                    We couldn't find any activity matching your current filters.
-                  </p>
-                  <button
-                    v-if="hasFilters"
-                    @click="resetFilters"
-                    class="btn-secondary mini mt-4"
-                  >
-                    Clear Filters
-                  </button>
-                </div>
-              </div>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-
-    <div v-if="totalLogs > 0" class="audit-pagination">
-      <div class="pagination-meta">
-        <span>
-          Page {{ page }} of {{ totalPages }} · {{ totalLogs.toLocaleString() }} events
-        </span>
-        <label class="page-size-control">
-          <span>Per page</span>
-          <select v-model.number="pageSize" class="page-size-select" @change="changePageSize">
-            <option v-for="size in pageSizeOptions" :key="size" :value="size">
-              {{ size }}
-            </option>
+            <option value="all">All Dates</option>
+            <option value="today">Today</option>
+            <option value="yesterday">Yesterday</option>
+            <option value="7d">Last 7 Days</option>
+            <option value="custom">{{ dateRange.from && dateRange.to ? dateLabel : 'Custom Range...' }}</option>
           </select>
-        </label>
+
+          <div class="view-switch" role="group" aria-label="View mode">
+            <button
+              type="button"
+              class="view-btn"
+              :class="{ active: viewMode === 'table' }"
+              @click="viewMode = 'table'"
+            >
+              Table
+            </button>
+            <button
+              type="button"
+              class="view-btn"
+              :class="{ active: viewMode === 'list' }"
+              @click="viewMode = 'list'"
+            >
+              List
+            </button>
+          </div>
+
+          <button
+            type="button"
+            class="csv-btn"
+            :disabled="filteredAuditLogs.length === 0"
+            @click="exportCsv"
+            title="Export visible events to CSV"
+          >
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="7 10 12 15 17 10"></polyline>
+              <line x1="12" y1="15" x2="12" y2="3"></line>
+            </svg>
+            <span>CSV</span>
+          </button>
+
+          <button
+            type="button"
+            @click="fetchAuditLogs"
+            class="refresh-btn"
+            :disabled="loadingLogs"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              width="14"
+              height="14"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2.4"
+              :class="{ rotating: loadingLogs }"
+            >
+              <polyline points="23 4 23 10 17 10"></polyline>
+              <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+            </svg>
+            <span>Refresh</span>
+          </button>
+        </div>
       </div>
-      <div class="pagination-actions">
-        <button
-          type="button"
-          class="page-btn"
-          :disabled="page <= 1 || loadingLogs"
-          @click="goToPage(1)"
-        >
-          First
-        </button>
-        <button
-          type="button"
-          class="page-btn"
-          :disabled="page <= 1 || loadingLogs"
-          @click="goToPage(page - 1)"
-        >
-          Previous
-        </button>
-        <button
-          type="button"
-          class="page-btn"
-          :disabled="page >= totalPages || loadingLogs"
-          @click="goToPage(page + 1)"
-        >
-          Next
-        </button>
-        <button
-          type="button"
-          class="page-btn"
-          :disabled="page >= totalPages || loadingLogs"
-          @click="goToPage(totalPages)"
-        >
-          Last
-        </button>
+
+      <!-- Table View -->
+      <div v-if="viewMode === 'table'" class="table-scroll">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th>TIME</th>
+              <th>INITIATOR</th>
+              <th>ACTION</th>
+              <th>RESOURCE</th>
+              <th>STATUS</th>
+              <th>DETAILS</th>
+            </tr>
+          </thead>
+          <tbody v-if="filteredAuditLogs.length > 0">
+            <tr v-for="log in filteredAuditLogs" :key="log.id" class="audit-row">
+              <td class="time-cell" data-label="Time">
+                <span class="date-part mono">{{ formatAuditDate(log.timestamp) }}</span>
+                <span class="time-part mono">{{ formatAuditTimeOnly(log.timestamp) }}</span>
+              </td>
+              <td data-label="Initiator">
+                <div class="user-pill">
+                  <div class="mini-avatar" :class="isDockerInitiator(log) ? 'is-docker' : 'is-admin'">
+                    {{ (log.username || "S")[0].toUpperCase() }}
+                  </div>
+                  <span class="user-label">{{ log.username || "system" }}</span>
+                </div>
+              </td>
+              <td data-label="Action">
+                <span :class="['action-badge mono', getActionClass(log.action)]">
+                  {{ (log.action || '').toUpperCase() }}
+                </span>
+              </td>
+              <td data-label="Resource">
+                <code class="resource-code mono">{{ log.resource }}</code>
+              </td>
+              <td data-label="Status">
+                <div :class="['status-indicator', getStatusClass(log.status)]">
+                  <span class="status-dot-mini"></span>
+                  <span>{{ log.status }}</span>
+                </div>
+              </td>
+              <td class="message-cell" data-label="Details">
+                <p class="truncate-msg" :title="log.message">{{ log.message }}</p>
+              </td>
+            </tr>
+          </tbody>
+          <tbody v-else>
+            <tr>
+              <td colspan="6">
+                <div class="empty-state-wrapper">
+                  <div class="empty-state-content">
+                    <div class="empty-icon-box">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                        <polyline points="14 2 14 8 20 8"></polyline>
+                        <line x1="16" y1="13" x2="8" y2="13"></line>
+                        <line x1="16" y1="17" x2="8" y2="17"></line>
+                      </svg>
+                    </div>
+                    <h4 class="empty-title">No Audit Logs Found</h4>
+                    <p class="empty-text">
+                      We couldn't find any activity matching your current filters.
+                    </p>
+                    <button
+                      v-if="hasFilters"
+                      type="button"
+                      @click="resetFilters"
+                      class="page-btn"
+                    >
+                      Clear Filters
+                    </button>
+                  </div>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
       </div>
-    </div>
+
+      <!-- Compact List View -->
+      <div v-else class="compact-list-wrap">
+        <div v-if="filteredAuditLogs.length === 0" class="empty-state-wrapper">
+          <div class="empty-state-content">
+            <h4 class="empty-title">No Audit Logs Found</h4>
+            <p class="empty-text">
+              We couldn't find any activity matching your current filters.
+            </p>
+          </div>
+        </div>
+        <div
+          v-else
+          v-for="log in filteredAuditLogs"
+          :key="'list-' + log.id"
+          class="compact-list-row"
+        >
+          <div class="list-row-left">
+            <span class="list-time mono">
+              {{ formatAuditDate(log.timestamp) }} {{ formatAuditTimeOnly(log.timestamp) }}
+            </span>
+            <span :class="['action-badge mono', getActionClass(log.action)]">
+              {{ (log.action || '').toUpperCase() }}
+            </span>
+            <code class="resource-code mono" :title="log.message">{{ log.resource }}</code>
+          </div>
+          <div class="list-row-right">
+            <span class="list-by">by <strong>{{ log.username || "system" }}</strong></span>
+            <div :class="['status-indicator', getStatusClass(log.status)]">
+              <span class="status-dot-mini"></span>
+              <span>{{ log.status }}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Pagination Footer -->
+      <div v-if="totalLogs > 0" class="audit-pagination">
+        <div class="pagination-meta">
+          <span class="footer-count mono">
+            Showing {{ auditRangeStart }}–{{ auditRangeEnd }} of {{ totalLogs.toLocaleString() }} event{{ totalLogs === 1 ? '' : 's' }}
+          </span>
+          <label class="rows-select-wrap">
+            <span>Rows:</span>
+            <select v-model.number="pageSize" class="rows-select mono" @change="changePageSize">
+              <option v-for="size in pageSizeOptions" :key="size" :value="size">
+                {{ size }}
+              </option>
+            </select>
+          </label>
+        </div>
+        <div v-if="totalPages > 1" class="pagination-controls">
+          <button
+            type="button"
+            class="page-btn"
+            :disabled="page <= 1 || loadingLogs"
+            @click="goToPage(page - 1)"
+          >
+            &lt; Prev
+          </button>
+          <template v-for="(p, idx) in paginationItems" :key="`ap-${idx}-${p}`">
+            <span v-if="p === '...'" class="page-ellipsis">…</span>
+            <button
+              v-else
+              type="button"
+              class="page-btn page-num"
+              :class="{ active: p === page }"
+              :disabled="loadingLogs"
+              @click="goToPage(p)"
+            >
+              {{ p }}
+            </button>
+          </template>
+          <button
+            type="button"
+            class="page-btn"
+            :disabled="page >= totalPages || loadingLogs"
+            @click="goToPage(page + 1)"
+          >
+            Next &gt;
+          </button>
+        </div>
+      </div>
+    </section>
 
     <!-- DATE RANGE MODAL -->
     <Teleport to="body">
@@ -297,6 +396,7 @@ import { ref, computed, onMounted, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { apiFetch } from "../utils/apiFetch";
 import { apiErrorMessage, readApiError } from "../utils/authSession";
+import { buildPaginationPages } from "../utils/sharedState";
 
 const PAGE_SIZE_OPTIONS = [10, 25, 50, 100];
 const DEFAULT_PAGE_SIZE = 10;
@@ -326,6 +426,84 @@ const pageSize = ref(DEFAULT_PAGE_SIZE);
 const pageSizeOptions = PAGE_SIZE_OPTIONS;
 const totalLogs = ref(0);
 const totalPages = ref(0);
+const viewMode = ref("table");
+const initiatorFilter = ref("all");
+const datePreset = ref("all");
+
+const isDockerInitiator = (log) =>
+  (log.username || "").toLowerCase() === "docker";
+
+const dockerEventCount = computed(() =>
+  auditLogs.value.filter(isDockerInitiator).length,
+);
+
+const userEventCount = computed(() =>
+  auditLogs.value.filter((l) => !isDockerInitiator(l)).length,
+);
+
+const filteredAuditLogs = computed(() => {
+  if (initiatorFilter.value === "docker") {
+    return auditLogs.value.filter(isDockerInitiator);
+  }
+  if (initiatorFilter.value === "users") {
+    return auditLogs.value.filter((l) => !isDockerInitiator(l));
+  }
+  return auditLogs.value;
+});
+
+const paginationItems = computed(() =>
+  buildPaginationPages(page.value, Math.max(1, totalPages.value)),
+);
+
+const auditRangeStart = computed(() =>
+  totalLogs.value === 0 ? 0 : (page.value - 1) * pageSize.value + 1,
+);
+
+const auditRangeEnd = computed(() =>
+  Math.min(page.value * pageSize.value, totalLogs.value),
+);
+
+const onDatePresetChange = async () => {
+  if (datePreset.value === "all") {
+    dateRange.value = { from: "", to: "" };
+    page.value = 1;
+    await updateUrl();
+    fetchAuditLogs();
+  } else if (datePreset.value === "custom") {
+    showDateModal.value = true;
+  } else {
+    setPreset(datePreset.value);
+    page.value = 1;
+    await updateUrl();
+    fetchAuditLogs();
+  }
+};
+
+const exportCsv = () => {
+  const rows = [
+    ["Timestamp", "Initiator", "Action", "Resource", "Status", "Details"],
+    ...filteredAuditLogs.value.map((l) => [
+      l.timestamp || "",
+      l.username || "system",
+      l.action || "",
+      l.resource || "",
+      l.status || "",
+      (l.message || "").replace(/\r?\n/g, " "),
+    ]),
+  ];
+  const csv = rows
+    .map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(","))
+    .join("\n");
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `docklog-audit-page-${page.value}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+};
 
 let searchTimer = null;
 let urlSyncing = false;
@@ -344,7 +522,7 @@ const dateLabel = computed(() => {
 });
 
 const hasFilters = computed(
-  () => dateRange.value.from || dateRange.value.to || auditSearch.value,
+  () => dateRange.value.from || dateRange.value.to || auditSearch.value || initiatorFilter.value !== "all",
 );
 
 const buildAuditUrl = () => {
@@ -399,8 +577,8 @@ const updateUrl = async () => {
 };
 
 const getActionClass = (action) => {
-  const a = action.toLowerCase();
-  if (a.includes("delete") || a.includes("stop")) return "action-danger";
+  const a = (action || "").toLowerCase();
+  if (a.includes("delete") || a.includes("stop") || a.includes("remove")) return "action-danger";
   if (a.includes("start") || a.includes("create")) return "action-success";
   if (a.includes("restart") || a.includes("update")) return "action-warning";
   return "action-default";
@@ -497,6 +675,8 @@ const applyDateRange = async () => {
 
 const resetFilters = async () => {
   dateRange.value = { from: "", to: "" };
+  datePreset.value = "all";
+  initiatorFilter.value = "all";
   auditSearch.value = "";
   page.value = 1;
   await updateUrl();
@@ -549,37 +729,503 @@ watch(auditSearch, () => {
   font-size: 0.9rem;
 }
 
-/* Toolbar & Search */
+.audit-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100vh - 108px);
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  overflow: hidden;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+.panel-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem 1rem;
+  padding: 0.75rem 1.1rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-card);
+}
+
+.toolbar-left {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.7rem;
+}
+
+.toolbar-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.security-eyebrow {
+  padding: 0.16rem 0.48rem;
+  border-radius: 6px;
+  font-size: 0.65rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  background: rgba(var(--accent-rgb), 0.14);
+  color: var(--accent);
+  border: 1px solid rgba(var(--accent-rgb), 0.3);
+}
+
+.toolbar-title {
+  margin: 0;
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: var(--text-main);
+  letter-spacing: -0.01em;
+}
+
+.filter-pills {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  gap: 2px;
+}
+
+.filter-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.28rem 0.65rem;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-dim);
+  font-family: var(--font-main);
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.filter-pill:hover {
+  color: var(--text-main);
+}
+
+.filter-pill.active {
+  background: var(--accent);
+  color: #04131c;
+}
+
+.pill-count {
+  padding: 0.04rem 0.38rem;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.filter-pill.active .pill-count {
+  background: rgba(4, 19, 28, 0.18);
+}
+
+.toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  flex-wrap: wrap;
+}
+
+.search-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+  color: var(--text-mute);
+  padding: 0;
+  border: none;
+  background: transparent;
+  border-radius: 0;
+  min-width: 0;
+  box-shadow: none;
+}
+
+.search-box:focus-within {
+  border: none;
+  background: transparent;
+  box-shadow: none;
+}
+
+.search-box svg {
+  position: absolute;
+  left: 0.65rem;
+  pointer-events: none;
+}
+
+.search-input {
+  width: 240px;
+  padding: 0.38rem 1.75rem 0.38rem 2rem;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  color: var(--text-main);
+  font-family: var(--font-main);
+  font-size: 0.78rem;
+  font-weight: 500;
+  outline: none;
+}
+
+.search-input:focus {
+  border-color: var(--accent);
+}
+
+.search-clear {
+  position: absolute;
+  right: 0.45rem;
+  border: none;
+  background: transparent;
+  color: var(--text-mute);
+  cursor: pointer;
+  font-size: 0.95rem;
+  line-height: 1;
+}
+
+.date-select {
+  padding: 0.36rem 0.65rem;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  color: var(--text-main);
+  font-family: var(--font-main);
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+  outline: none;
+}
+
+.view-switch {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+}
+
+.view-btn {
+  padding: 0.3rem 0.65rem;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-dim);
+  font-family: var(--font-main);
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.view-btn.active {
+  background: var(--bg-card);
+  color: var(--text-main);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.15);
+}
+
+.csv-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+  padding: 0.38rem 0.72rem;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  color: var(--text-dim);
+  font-family: var(--font-main);
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.csv-btn:hover:not(:disabled) {
+  color: var(--text-main);
+  border-color: var(--accent);
+}
+
+.csv-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.refresh-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+  padding: 0.38rem 0.85rem;
+  border-radius: 8px;
+  border: none;
+  background: var(--accent);
+  color: #04131c;
+  font-family: var(--font-main);
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.refresh-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.table-scroll {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.audit-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.audit-table thead th {
+  padding: 0.68rem 1.1rem;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--text-mute);
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.01);
+}
+
+.audit-row td {
+  padding: 0.66rem 1.1rem;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+}
+
+.audit-row:last-child td {
+  border-bottom: none;
+}
+
+.audit-row:hover td {
+  background: var(--card-hover);
+}
+
+.time-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 0.08rem;
+  white-space: nowrap;
+}
+
+.date-part {
+  font-size: 0.66rem;
+  color: var(--text-mute);
+  text-transform: uppercase;
+}
+
+.time-part {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.user-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.mini-avatar {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.7rem;
+  font-weight: 800;
+  background: rgba(var(--accent-rgb), 0.16);
+  color: var(--accent);
+}
+
+.mini-avatar.is-docker {
+  background: rgba(56, 189, 248, 0.14);
+  color: #38bdf8;
+}
+
+.user-label {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.resource-code {
+  font-size: 0.76rem;
+  color: var(--accent);
+  background: transparent;
+  padding: 0;
+}
+
+.truncate-msg {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--text-dim);
+  max-width: 340px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.compact-list-wrap {
+  display: flex;
+  flex-direction: column;
+}
+
+.compact-list-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.85rem;
+  padding: 0.62rem 1.1rem;
+  border-bottom: 1px solid var(--border);
+  transition: background 0.15s ease;
+}
+
+.compact-list-row:last-child {
+  border-bottom: none;
+}
+
+.compact-list-row:hover {
+  background: var(--card-hover);
+}
+
+.list-row-left {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+  flex: 1;
+}
+
+.list-time {
+  font-size: 0.72rem;
+  color: var(--text-mute);
+  white-space: nowrap;
+}
+
+.list-row-right {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  flex-shrink: 0;
+}
+
+.list-by {
+  font-size: 0.76rem;
+  color: var(--text-dim);
+}
+
+.list-by strong {
+  color: var(--text-main);
+}
+
+.audit-pagination {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  padding: 0.68rem 1.1rem;
+  border-top: 1px solid var(--border);
+  background: var(--bg-card);
+}
+
+.pagination-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  flex-wrap: wrap;
+}
+
+.footer-count {
+  font-size: 0.72rem;
+  color: var(--text-mute);
+}
+
+.rows-select-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.72rem;
+  color: var(--text-mute);
+}
+
+.rows-select {
+  padding: 0.2rem 0.45rem;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  color: var(--text-main);
+  font-size: 0.72rem;
+}
+
+.pagination-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+}
+
+.page-ellipsis {
+  padding: 0 0.25rem;
+  font-size: 0.74rem;
+  color: var(--text-mute);
+}
+
+.page-btn {
+  padding: 0.28rem 0.62rem;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  color: var(--text-dim);
+  font-family: var(--font-main);
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.page-btn.page-num {
+  min-width: 28px;
+  text-align: center;
+  padding: 0.28rem 0.45rem;
+}
+
+.page-btn.active {
+  background: var(--accent);
+  color: #04131c;
+  border-color: var(--accent);
+  font-weight: 700;
+}
+
+.page-btn:hover:not(:disabled) {
+  color: var(--text-main);
+  border-color: var(--accent);
+}
+
+.page-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.mono {
+  font-family: var(--font-mono);
+}
+
+/* Legacy selectors kept for modal compatibility */
 .audit-toolbar {
   display: flex;
   gap: 1.5rem;
   align-items: center;
   justify-content: space-between;
-}
-
-.search-box {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 0.7rem 1.25rem;
-  background: var(--bg-input);
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  margin-bottom: 15px;
-}
-
-.search-box input {
-  background: none;
-  border: none;
-  color: var(--text-main);
-  font-size: 0.9rem;
-  font-weight: 600;
-  width: 100%;
-}
-
-.search-box input:focus {
-  outline: none;
 }
 
 .filter-group {
@@ -900,61 +1546,6 @@ watch(auditSearch, () => {
   margin-bottom: 1rem;
 }
 
-.audit-pagination {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  margin-top: 1rem;
-  padding: 0.85rem 1rem;
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  background: var(--bg-card);
-}
-
-.pagination-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 1rem;
-  font-size: 0.8rem;
-  color: var(--text-mute);
-  font-weight: 700;
-}
-
-.page-size-control {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.page-size-select {
-  background: var(--bg-input);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  color: var(--text-main);
-  padding: 0.35rem 0.6rem;
-  font-size: 0.8rem;
-  font-weight: 700;
-}
-
-.pagination-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-}
-
-.filter-group {
-  display: flex;
-  gap: 0.5rem;
-  align-items: center;
-}
-
-.audit-toolbar .search-box {
-  flex: 1;
-  min-width: 200px;
-}
-
 .empty-icon-box {
   width: 68px;
   height: 68px;
@@ -1031,21 +1622,12 @@ watch(auditSearch, () => {
     flex-direction: column;
     align-items: stretch;
   }
-  .pagination-actions {
-    justify-content: space-between;
-  }
-  .premium-table thead {
+  .audit-table thead {
     display: none;
   }
-  .premium-table, .premium-table tbody, .premium-table tr, .premium-table td {
+  .audit-table, .audit-table tbody, .audit-table tr, .audit-table td {
     display: block;
     width: 100%;
-  }
-  .premium-table-container {
-    background: transparent;
-    border: none;
-    box-shadow: none;
-    min-height: auto;
   }
   .audit-row {
     margin-bottom: 1.25rem;
@@ -1093,8 +1675,8 @@ watch(auditSearch, () => {
     margin-bottom: 1rem;
     border-radius: 16px;
   }
-  .search-box {
-    padding: 0.6rem 1rem;
+  .search-input {
+    width: 100%;
   }
   .filter-group {
     gap: 0.5rem;

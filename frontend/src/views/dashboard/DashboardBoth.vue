@@ -410,7 +410,7 @@ const swarmNodesCount = computed(() => {
   return swarmNodes.value.length;
 });
 
-const swarmManagersCount = computed(() => swarmOverview.value?.managers_count ?? 1);
+const swarmManagersCount = computed(() => swarmOverview.value?.managers_count ?? 0);
 const swarmWorkersCount = computed(() => swarmOverview.value?.workers_count ?? 0);
 
 const swarmHealthyRatio = computed(() => {

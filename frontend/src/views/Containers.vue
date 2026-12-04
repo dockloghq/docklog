@@ -141,10 +141,13 @@ const filters = computed(() => [
   display: flex;
   flex-direction: column;
   gap: 1rem;
-  padding-bottom: 1.5rem;
+  padding-bottom: 0;
 }
 
 .containers-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100vh - 108px);
   border-radius: 14px;
   border: 1px solid var(--border);
   background: var(--bg-card);

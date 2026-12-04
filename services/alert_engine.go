@@ -27,9 +27,10 @@ type AlertEngine struct {
 	mu    sync.RWMutex
 	rules []models.AlertRule
 
-	suppressor         *alertSuppressor
-	queue              chan queuedAlert
-	sharedEventTracker *occurrenceTracker
+	suppressor            *alertSuppressor
+	queue                 chan queuedAlert
+	trackerMu             sync.Mutex
+	sharedEventTracker    *occurrenceTracker
 	sharedK8sEventTracker *occurrenceTracker
 	recoveryMu         sync.Mutex
 	recoveryState      map[string]models.AlertRule
@@ -44,13 +45,15 @@ func NewAlertEngine(repo *repositories.AlertRepository, notifications *Notificat
 		host = "docker-host"
 	}
 	engine := &AlertEngine{
-		repo:          repo,
-		notifications: notifications,
-		suppressor:    newAlertSuppressor(),
-		queue:         make(chan queuedAlert, alertQueueSize),
-		recoveryState: make(map[string]models.AlertRule),
-		metricTracker: newMetricBreachTracker(),
-		host:          host,
+		repo:                  repo,
+		notifications:         notifications,
+		suppressor:            newAlertSuppressor(),
+		queue:                 make(chan queuedAlert, alertQueueSize),
+		sharedEventTracker:    newOccurrenceTracker(),
+		sharedK8sEventTracker: newOccurrenceTracker(),
+		recoveryState:         make(map[string]models.AlertRule),
+		metricTracker:         newMetricBreachTracker(),
+		host:                  host,
 	}
 	go engine.runDeliveryWorkers(2)
 	return engine

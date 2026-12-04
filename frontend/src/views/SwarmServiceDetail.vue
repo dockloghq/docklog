@@ -496,7 +496,7 @@ function formatAge(unixSeconds) {
 async function loadService() {
   loading.value = true;
   try {
-    const id = route.params.id;
+    const id = encodeURIComponent(route.params.id || '');
     const [svcRes, tasksRes] = await Promise.all([
       apiFetch(`/api/swarm/services/${id}`),
       apiFetch(`/api/swarm/tasks?service=${id}`).catch(() => null),
@@ -522,14 +522,14 @@ async function loadService() {
 async function submitScale() {
   scalingLoading.value = true;
   try {
-    const id = route.params.id;
+    const id = encodeURIComponent(route.params.id || '');
     const res = await apiFetch(`/api/swarm/services/${id}/scale`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ replicas: targetReplicas.value }),
     });
     if (!res.ok) {
-      const err = await res.json();
+      const err = await res.json().catch(() => ({}));
       throw new Error(err.error || 'Scale failed');
     }
     showToast('Service Scaled', `Scaled to ${targetReplicas.value} replicas`, 'success');
@@ -547,10 +547,10 @@ async function triggerDelete() {
     return;
   }
   try {
-    const id = route.params.id;
+    const id = encodeURIComponent(route.params.id || '');
     const res = await apiFetch(`/api/swarm/services/${id}`, { method: 'DELETE' });
     if (!res.ok) {
-      const err = await res.json();
+      const err = await res.json().catch(() => ({}));
       throw new Error(err.error || 'Delete failed');
     }
     showToast('Service Deleted', `Service ${serviceName.value} removed.`, 'success');

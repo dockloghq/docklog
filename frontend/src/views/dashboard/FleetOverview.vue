@@ -243,7 +243,9 @@
                       <line x1="12" y1="22.08" x2="12" y2="12" />
                     </svg>
                   </span>
-                  <span class="item-name-text">{{ item.name }}</span>
+                  <router-link :to="item.targetRoute" class="item-name-link" @click.stop>
+                    <span class="item-name-text">{{ item.name }}</span>
+                  </router-link>
                 </div>
               </td>
 
@@ -433,7 +435,7 @@ const totalNodesCount = computed(() => {
     return swarmOverview.value.nodes_count;
   }
   if (Array.isArray(swarmNodes.value) && swarmNodes.value.length) return swarmNodes.value.length;
-  return 1; // At minimum 1 host node
+  return sharedState.dockerAvailable ? 1 : 0;
 });
 
 // Resource meters
@@ -483,8 +485,12 @@ function formatAge(val) {
   return `${minutes}m`;
 }
 
+const ageTick = ref(0);
+let ageTickTimer = null;
+
 // Unified items generator based on activeTab
 const tableItems = computed(() => {
+  void ageTick.value;
   const items = [];
 
   if (activeTab.value === 'containers') {
@@ -504,8 +510,8 @@ const tableItems = computed(() => {
           ready: isRunning ? '1 / 1' : '0 / 1',
           age: formatAge(c.created),
           raw: c,
-          targetRoute: `/containers/${c.id}`,
-          logsRoute: isSwarm ? `/logs?c=${c.id}&rt=swarm` : `/logs?c=${c.id}&rt=docker`,
+          targetRoute: `/containers/${encodeURIComponent(c.id)}`,
+          logsRoute: isSwarm ? `/logs?c=${encodeURIComponent(c.id)}&rt=swarm` : `/logs?c=${encodeURIComponent(c.id)}&rt=docker`,
         });
       });
     }
@@ -526,7 +532,7 @@ const tableItems = computed(() => {
           ready: readyDisplay,
           age: formatAge(p.created),
           raw: p,
-          targetRoute: `/kubernetes/pods/${p.namespace}/${p.name}`,
+          targetRoute: `/kubernetes/pods/${encodeURIComponent(p.namespace)}/${encodeURIComponent(p.name)}`,
           logsRoute: `/logs?p=${encodeURIComponent(p.namespace + '/' + p.name)}&rt=kubernetes`,
         });
       });
@@ -549,8 +555,8 @@ const tableItems = computed(() => {
           ready: `${running} / ${replicas}`,
           age: formatAge(s.created_at),
           raw: s,
-          targetRoute: `/swarm/services/${s.id}`,
-          logsRoute: `/logs?rt=swarm&s=${s.name}`,
+          targetRoute: `/swarm/services/${encodeURIComponent(s.id)}`,
+          logsRoute: `/logs?rt=swarm&s=${encodeURIComponent(s.name)}`,
         });
       });
     }
@@ -571,8 +577,8 @@ const tableItems = computed(() => {
           ready: `${ready} / ${total}`,
           age: formatAge(d.created),
           raw: d,
-          targetRoute: `/kubernetes?tab=deployments&namespace=${d.namespace}`,
-          logsRoute: `/kubernetes?tab=deployments&namespace=${d.namespace}`,
+          targetRoute: `/kubernetes?tab=deployments&namespace=${encodeURIComponent(d.namespace)}`,
+          logsRoute: `/kubernetes?tab=deployments&namespace=${encodeURIComponent(d.namespace)}`,
         });
       });
     }
@@ -592,7 +598,7 @@ const tableItems = computed(() => {
           ready: readyDisplay,
           age: formatAge(p.created),
           raw: p,
-          targetRoute: `/kubernetes/pods/${p.namespace}/${p.name}`,
+          targetRoute: `/kubernetes/pods/${encodeURIComponent(p.namespace)}/${encodeURIComponent(p.name)}`,
           logsRoute: `/logs?p=${encodeURIComponent(p.namespace + '/' + p.name)}&rt=kubernetes`,
         });
       });
@@ -620,17 +626,25 @@ const tableItems = computed(() => {
           logsRoute: '/swarm?tab=nodes',
         });
       });
-    } else {
+    } else if (sharedState.dockerAvailable) {
+      const upSec = Number(sharedState.systemStats?.uptime_seconds || 0);
+      let hostAge = '—';
+      if (upSec > 0) {
+        const d = Math.floor(upSec / 86400);
+        const h = Math.floor((upSec % 86400) / 3600);
+        const m = Math.floor((upSec % 3600) / 60);
+        hostAge = d > 0 ? `${d}d ${h}h` : (h > 0 ? `${h}h ${m}m` : `${m}m`);
+      }
       items.push({
         uniqueKey: 'host-node-primary',
         id: 'host-node',
-        name: 'docker-host-node',
+        name: sharedState.dockerHostName || 'docker-host',
         platform: 'Docker',
         type: 'Host Node',
         statusText: 'Running',
         statusClass: 'running',
         ready: '1 / 1',
-        age: '1d 12h',
+        age: hostAge,
         raw: {},
         targetRoute: '/health',
         logsRoute: '/health',
@@ -697,7 +711,7 @@ let liveStatsWs = null;
 function startLiveStats(id) {
   stopLiveStats();
   try {
-    liveStatsWs = createAuthenticatedWebSocket(`/ws/containers/${id}/stats`);
+    liveStatsWs = createAuthenticatedWebSocket(`/ws/containers/${encodeURIComponent(id)}/stats`);
     liveStatsWs.onmessage = (event) => {
       try {
         const data = JSON.parse(event.data);
@@ -781,6 +795,9 @@ let refreshTimer = null;
 
 onMounted(async () => {
   document.addEventListener('click', closeMenuOnClickOutside);
+  ageTickTimer = setInterval(() => {
+    ageTick.value++;
+  }, 30000);
   fetchContainers();
   fetchSwarmData();
   if (kubernetesEnabled() && sharedState.k8sAvailable) {
@@ -792,6 +809,10 @@ onMounted(async () => {
 onUnmounted(() => {
   document.removeEventListener('click', closeMenuOnClickOutside);
   if (refreshTimer) clearInterval(refreshTimer);
+  if (ageTickTimer) {
+    clearInterval(ageTickTimer);
+    ageTickTimer = null;
+  }
   stopLiveStats();
   if (hoverLeaveTimeout) clearTimeout(hoverLeaveTimeout);
 });

@@ -543,6 +543,22 @@ const modalError = ref("");
 const today = new Date().toISOString().split("T")[0];
 
 const history = ref([]);
+const clockTick = ref(0);
+let clockTickTimer = null;
+
+const parseLocalDateInput = (val, endOfDay = false) => {
+  if (!val) return new Date();
+  const parts = String(val).split("-").map(Number);
+  if (parts.length === 3 && parts.every((n) => Number.isFinite(n))) {
+    const d = new Date(parts[0], parts[1] - 1, parts[2]);
+    if (endOfDay) d.setHours(23, 59, 59, 999);
+    else d.setHours(0, 0, 0, 0);
+    return d;
+  }
+  const d = new Date(val);
+  if (endOfDay) d.setHours(23, 59, 59, 999);
+  return d;
+};
 
 const parseTime = (ts) => {
   if (!ts) return new Date();
@@ -561,10 +577,11 @@ const formatTimeLabel = (date) => {
 };
 
 const availableHours = computed(() => {
+  void clockTick.value;
   if (history.value.length === 0) return 0;
   const timestamps = history.value.map((h) => parseTime(h.timestamp).getTime());
   const oldest = Math.min(...timestamps);
-  const now = new Date().getTime();
+  const now = Date.now();
   return Math.max(0, (now - oldest) / (1000 * 60 * 60));
 });
 
@@ -590,12 +607,12 @@ const chartData = ref({
 });
 
 const activeHistory = computed(() => {
+  void clockTick.value;
   let start, end;
   if (activeFilter.value === "custom") {
     if (!customStart.value || !customEnd.value) return history.value;
-    start = new Date(customStart.value);
-    end = new Date(customEnd.value);
-    end.setHours(23, 59, 59, 999);
+    start = parseLocalDateInput(customStart.value, false);
+    end = parseLocalDateInput(customEnd.value, true);
   } else {
     end = new Date();
     start = new Date(end.getTime() - activeFilter.value * 60 * 60 * 1000);
@@ -606,17 +623,16 @@ const activeHistory = computed(() => {
   });
 });
 
-const activeRange = computed(() => {
+const getActiveRange = () => {
   if (activeFilter.value === "custom" && customStart.value && customEnd.value) {
-    const start = new Date(customStart.value);
-    const end = new Date(customEnd.value);
-    end.setHours(23, 59, 59, 999);
+    const start = parseLocalDateInput(customStart.value, false);
+    const end = parseLocalDateInput(customEnd.value, true);
     return { start, end };
   }
   const end = new Date();
   const start = new Date(end.getTime() - activeFilter.value * 60 * 60 * 1000);
   return { start, end };
-});
+};
 
 const formatCpuPercent = (val) => {
   const num = Number(val || 0);
@@ -778,6 +794,7 @@ const applyCustomRange = () => {
     modalError.value = "Select both dates";
     return;
   }
+  modalError.value = "";
   customStart.value = tempStart.value;
   customEnd.value = tempEnd.value;
   activeFilter.value = "custom";
@@ -1187,7 +1204,10 @@ watch(
   },
 );
 
+let fetchSeq = 0;
+
 const fetchData = async () => {
+  const mySeq = ++fetchSeq;
   loaded.value = false;
   try {
     const token = secureStorage.getItem("token");
@@ -1199,6 +1219,7 @@ const fetchData = async () => {
         apiFetch(`/api/containers/${id}/history?days=7`, { headers }),
         apiFetch(`/api/containers/${id}/inspect`, { headers }).catch(() => null),
       ]);
+      if (mySeq !== fetchSeq || !viewMounted) return;
 
       if (inspectRes && inspectRes.ok) {
         const inspect = await inspectRes.json();
@@ -1237,6 +1258,7 @@ const fetchData = async () => {
       resetLiveStats();
       containerMeta.value = defaultContainerMeta();
       const res = await apiFetch("/api/system/history", { headers });
+      if (mySeq !== fetchSeq || !viewMounted) return;
       if (res.ok) {
         const data = await res.json();
         const list = Array.isArray(data) ? data : [];
@@ -1247,16 +1269,7 @@ const fetchData = async () => {
     }
 
     if (!route.query.range && activeFilter.value !== "custom") {
-      const hours = availableHours.value;
-      if (hours >= 20) {
-        activeFilter.value = 24;
-      } else if (hours >= 10) {
-        activeFilter.value = 12;
-      } else if (hours >= 4) {
-        activeFilter.value = 6;
-      } else {
-        activeFilter.value = 1;
-      }
+      activeFilter.value = 1;
     }
 
     updateCharts();
@@ -1273,7 +1286,7 @@ const fetchData = async () => {
 };
 
 const updateCharts = () => {
-  const { start: startTime, end: endTime } = activeRange.value;
+  const { start: startTime, end: endTime } = getActiveRange();
   const rangeHours = Math.max((endTime.getTime() - startTime.getTime()) / (1000 * 60 * 60), 1 / 60);
   const now = new Date();
 
@@ -1330,6 +1343,9 @@ const updateCharts = () => {
     return grad;
   };
 
+  // Only bridge minor sampling jitter / hourly SQLite intervals, never long offline gaps
+  const maxSpanGapBins = rangeHours <= 2 ? 2 : 3;
+
   chartData.value.cpu = {
     labels,
     datasets: [
@@ -1340,7 +1356,7 @@ const updateCharts = () => {
         backgroundColor: cpuFillGradient,
         fill: true,
         borderWidth: 2.2,
-        spanGaps: true,
+        spanGaps: maxSpanGapBins,
       },
     ],
   };
@@ -1354,7 +1370,7 @@ const updateCharts = () => {
       backgroundColor: memFillGradient,
       fill: true,
       borderWidth: 2.2,
-      spanGaps: true,
+      spanGaps: maxSpanGapBins,
     },
   ];
   if (isContainerHealth.value && containerMeta.value.memoryLimitBytes > 0 && labels.length > 0) {
@@ -1413,6 +1429,9 @@ watch(
 
 onMounted(() => {
   viewMounted = true;
+  clockTickTimer = setInterval(() => {
+    clockTick.value++;
+  }, 30000);
   document.addEventListener("visibilitychange", handleVisibilityChange);
   syncStateFromUrl();
   fetchData();
@@ -1420,6 +1439,10 @@ onMounted(() => {
 
 onUnmounted(() => {
   viewMounted = false;
+  if (clockTickTimer) {
+    clearInterval(clockTickTimer);
+    clockTickTimer = null;
+  }
   document.removeEventListener("visibilitychange", handleVisibilityChange);
   stopLiveContainerStats();
 });
@@ -2215,5 +2238,12 @@ onUnmounted(() => {
   .card-number.compact-num {
     font-size: 0.95rem;
   }
+}
+
+.error-text {
+  color: #f87171;
+  font-size: 0.78rem;
+  font-weight: 600;
+  margin-top: 0.45rem;
 }
 </style>

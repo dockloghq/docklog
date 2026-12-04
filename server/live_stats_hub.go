@@ -184,6 +184,10 @@ func (s *containerStatsStream) run(ctx context.Context, cli *client.Client, long
 	defer close(s.done)
 	defer onExit()
 
+	if cli == nil {
+		return
+	}
+
 	resp, err := cli.ContainerStats(ctx, longID, client.ContainerStatsOptions{Stream: true})
 	if err != nil {
 		return

@@ -183,7 +183,13 @@
                       </svg>
                     </div>
                     <div class="name-main">
-                      <span class="container-title" :title="svc.name">{{ svc.name }}</span>
+                      <router-link
+                        :to="`/swarm/services/${encodeURIComponent(svc.id)}`"
+                        class="service-link"
+                        @click.stop
+                      >
+                        <span class="container-title" :title="svc.name">{{ svc.name }}</span>
+                      </router-link>
                       <button
                         type="button"
                         class="container-id id-copy-btn mono"
@@ -301,7 +307,13 @@
           >
             <div class="list-row-left">
               <span class="list-dot" :class="serviceHealthClass(svc)"></span>
-              <span class="list-name">{{ svc.name }}</span>
+              <router-link
+                :to="`/swarm/services/${encodeURIComponent(svc.id)}`"
+                class="service-link"
+                @click.stop
+              >
+                <span class="list-name">{{ svc.name }}</span>
+              </router-link>
               <span class="list-image-plain mono" :title="svc.image">{{ svc.image }}</span>
               <span class="mode-badge" :class="svc.mode === 'global' ? 'is-global' : 'is-replicated'">
                 {{ svc.mode }}
@@ -816,7 +828,7 @@ function taskStateTextClass(state) {
 }
 
 function goToServiceDetail(serviceId) {
-  router.push(`/swarm/services/${serviceId}`);
+  router.push(`/swarm/services/${encodeURIComponent(serviceId)}`);
 }
 
 async function copyId(id, label = 'ID') {
@@ -848,9 +860,9 @@ const filteredServices = computed(() => {
   if (!q) return swarmServices.value;
   return swarmServices.value.filter(
     (s) =>
-      s.name.toLowerCase().includes(q) ||
-      s.image.toLowerCase().includes(q) ||
-      s.id.toLowerCase().includes(q)
+      (s.name || '').toLowerCase().includes(q) ||
+      (s.image || '').toLowerCase().includes(q) ||
+      (s.id || '').toLowerCase().includes(q)
   );
 });
 
@@ -859,10 +871,10 @@ const filteredNodes = computed(() => {
   if (!q) return swarmNodes.value;
   return swarmNodes.value.filter(
     (n) =>
-      n.hostname.toLowerCase().includes(q) ||
-      n.role.toLowerCase().includes(q) ||
-      n.id.toLowerCase().includes(q) ||
-      n.availability.toLowerCase().includes(q)
+      (n.hostname || '').toLowerCase().includes(q) ||
+      (n.role || '').toLowerCase().includes(q) ||
+      (n.id || '').toLowerCase().includes(q) ||
+      (n.availability || '').toLowerCase().includes(q)
   );
 });
 
@@ -871,10 +883,10 @@ const filteredTasks = computed(() => {
   if (!q) return swarmTasks.value;
   return swarmTasks.value.filter(
     (t) =>
-      t.service_name.toLowerCase().includes(q) ||
-      (t.node_hostname && t.node_hostname.toLowerCase().includes(q)) ||
-      t.current_state.toLowerCase().includes(q) ||
-      t.id.toLowerCase().includes(q)
+      (t.service_name || '').toLowerCase().includes(q) ||
+      (t.node_hostname || '').toLowerCase().includes(q) ||
+      (t.current_state || '').toLowerCase().includes(q) ||
+      (t.id || '').toLowerCase().includes(q)
   );
 });
 
@@ -1034,6 +1046,9 @@ onUnmounted(() => {
 }
 
 .swarm-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100vh - 108px);
   border-radius: 14px;
   border: 1px solid var(--border);
   background: var(--bg-card);
@@ -1775,6 +1790,7 @@ onUnmounted(() => {
 
 /* PAGINATION FOOTER */
 .table-footer {
+  margin-top: auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -2258,16 +2274,27 @@ onUnmounted(() => {
   background: #090d16;
 }
 
-.service-link {
-  text-decoration: none;
-  color: inherit;
-  display: flex;
-  flex-direction: column;
+.clickable-row {
   cursor: pointer;
 }
 
-.service-link:hover .container-title {
+.clickable-row:hover .container-title,
+.compact-list-row:not(.static-row):hover .list-name,
+.service-link {
+  text-decoration: none;
+  color: inherit;
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+}
+
+.clickable-row:hover .container-title,
+.compact-list-row:not(.static-row):hover .list-name,
+.service-link:hover .container-title,
+.service-link:hover .list-name {
   color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .logs-loading {

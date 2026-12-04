@@ -680,7 +680,7 @@ const clearWebhookUrl = async (type) => {
 
   entry.clear = true;
   entry.enabled = false;
-  for (const field of channelType.config_fields) {
+  for (const field of channelType.config_fields || []) {
     entry.config[field.key] = "";
   }
   touch();
@@ -749,7 +749,7 @@ const buildPayload = () => {
     };
 
     let hasInput = false;
-    for (const field of channelType.config_fields) {
+    for (const field of channelType.config_fields || []) {
       const value = (entry.config[field.key] || "").trim();
       if (value) {
         update.config[field.key] = value;

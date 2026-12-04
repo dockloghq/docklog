@@ -324,9 +324,11 @@ export function useContainers(options = {}) {
 
   onUnmounted(() => {
     if (!autoPoll) return;
-    subscriberCount -= 1;
-    if (subscriberCount === 0) stopRealtimeSync();
-    stopLiveStats();
+    subscriberCount = Math.max(0, subscriberCount - 1);
+    if (subscriberCount === 0) {
+      stopRealtimeSync();
+      stopLiveStats();
+    }
   });
 
   return {

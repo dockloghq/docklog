@@ -605,7 +605,11 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 		if systemDelta > 0 && cpuDelta > 0 {
 			cpuPercent = (cpuDelta / systemDelta) * onlineCPUs * 100.0
 		}
-		memUsed := v2.MemoryStats.Usage - (v2.MemoryStats.Stats["cache"])
+		cache := v2.MemoryStats.Stats["cache"]
+		memUsed := v2.MemoryStats.Usage
+		if memUsed > cache {
+			memUsed -= cache
+		}
 
 		return c.JSON(http.StatusOK, map[string]interface{}{
 			"cpu":    cpuPercent,
@@ -694,7 +698,7 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 
 			if from != "" && to != "" {
 				query += "AND timestamp BETWEEN ? AND ? "
-				args = append(args, from, to)
+				args = append(args, normalizeSQLiteTimestamp(from, false), normalizeSQLiteTimestamp(to, true))
 			} else {
 				cutoffTime := time.Now().Add(-24 * time.Hour)
 				if len(memPoints) > 0 {
@@ -716,7 +720,9 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 				var cpu float64
 				var memory int64
 				var timestamp string
-				rows.Scan(&cpu, &memory, &timestamp)
+				if scanErr := rows.Scan(&cpu, &memory, &timestamp); scanErr != nil {
+					continue
+				}
 				isoTS := timestamp
 				if parsed, err := time.Parse("2006-01-02 15:04:05", timestamp); err == nil {
 					isoTS = parsed.UTC().Format(time.RFC3339)

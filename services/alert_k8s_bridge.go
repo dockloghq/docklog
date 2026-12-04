@@ -115,6 +115,8 @@ func k8sEventAlertURL(namespace, kind, name string) string {
 }
 
 func (e *AlertEngine) k8sEventTracker() *occurrenceTracker {
+	e.trackerMu.Lock()
+	defer e.trackerMu.Unlock()
 	if e.sharedK8sEventTracker == nil {
 		e.sharedK8sEventTracker = newOccurrenceTracker()
 	}

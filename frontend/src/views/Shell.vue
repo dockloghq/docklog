@@ -207,7 +207,7 @@ function connectWebSocket() {
   const shell = encodeURIComponent(selectedShell.value);
   const path = isPodShell.value
     ? `/ws/pod-shell/${encodeURIComponent(podNamespace.value)}/${encodeURIComponent(podName.value)}?shell=${shell}`
-    : `/ws/shell/${containerId.value}?shell=${shell}`;
+    : `/ws/shell/${encodeURIComponent(containerId.value)}?shell=${shell}`;
 
   try {
     socket = createAuthenticatedWebSocket(path);
@@ -276,7 +276,10 @@ watch(
   },
 );
 
+let shellViewMounted = false;
+
 onMounted(async () => {
+  shellViewMounted = true;
   if (!containerId.value && !isPodShell.value) {
     router.replace("/containers");
     return;
@@ -288,6 +291,7 @@ onMounted(async () => {
 
   if (!isPodShell.value) {
     await fetchContainers();
+    if (!shellViewMounted) return;
   }
 
   if (!userCanShell(sharedState.currentUser)) {
@@ -305,6 +309,7 @@ onMounted(async () => {
 });
 
 onUnmounted(() => {
+  shellViewMounted = false;
   sessionEnded.value = true;
   closeSocket();
   resizeObserver?.disconnect();

@@ -554,6 +554,15 @@ func (s *Server) registerSwarmWebSocketRoutes() {
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
 
+		go func() {
+			for {
+				if _, _, err := ws.ReadMessage(); err != nil {
+					cancel()
+					return
+				}
+			}
+		}()
+
 		out, err := cli.ServiceLogs(ctx, id, client.ServiceLogsOptions{
 			ShowStdout: true,
 			ShowStderr: true,

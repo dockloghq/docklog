@@ -1741,6 +1741,12 @@ const runPodAction = async (pod, action) => {
   cursor: pointer;
 }
 
+.name-cell.clickable:hover .container-title {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .container-avatar {
   width: 38px;
   height: 38px;

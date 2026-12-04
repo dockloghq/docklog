@@ -1058,6 +1058,14 @@
   color: #22c55e;
 }
 
+.item-name-link {
+  text-decoration: none;
+  color: inherit;
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+
 .item-name-text {
   font-weight: 700;
   color: var(--text-main);
@@ -1067,9 +1075,11 @@
   text-overflow: ellipsis;
 }
 
+.item-name-cell:hover .item-name-text,
 .item-name-text:hover {
   color: #38bdf8;
   text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 /* Platform tag */

@@ -322,7 +322,9 @@ func (s *Server) registerSystemRoutes(r *echo.Group) {
 				var cpu float64
 				var mem int64
 				var ts string
-				rows.Scan(&cpu, &mem, &ts)
+				if scanErr := rows.Scan(&cpu, &mem, &ts); scanErr != nil {
+					continue
+				}
 				// Ensure ISO/RFC3339 UTC representation for SQLite timestamps
 				isoTS := ts
 				if parsed, err := time.Parse("2006-01-02 15:04:05", ts); err == nil {
@@ -408,4 +410,23 @@ func (s *Server) registerSystemRoutes(r *echo.Group) {
 			"db_size_human": fmt.Sprintf("%.2f MB", float64(newSize)/(1024*1024)),
 		})
 	})
+}
+
+func normalizeSQLiteTimestamp(raw string, endOfDay bool) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	for _, layout := range []string{time.RFC3339Nano, time.RFC3339, "2006-01-02 15:04:05"} {
+		if t, err := time.Parse(layout, trimmed); err == nil {
+			return t.UTC().Format("2006-01-02 15:04:05")
+		}
+	}
+	if t, err := time.Parse("2006-01-02", trimmed); err == nil {
+		if endOfDay {
+			t = t.Add(23*time.Hour + 59*time.Minute + 59*time.Second)
+		}
+		return t.UTC().Format("2006-01-02 15:04:05")
+	}
+	return trimmed
 }

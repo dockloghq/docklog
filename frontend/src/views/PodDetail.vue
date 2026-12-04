@@ -436,7 +436,12 @@ const shortUid = computed(() => {
 
 const primaryImage = computed(() => pod.value?.containers?.[0]?.image || '');
 
+const clockTick = ref(0);
+let clockTickTimer = null;
+let isPodViewMounted = false;
+
 function formatTimeAgo(timestamp) {
+  void clockTick.value;
   if (!timestamp) return "Never";
   let date;
   if (typeof timestamp === "number") {
@@ -688,10 +693,16 @@ function handleKeydown(e) {
 }
 
 onMounted(async () => {
+  isPodViewMounted = true;
   window.addEventListener("keydown", handleKeydown);
+  clockTickTimer = setInterval(() => {
+    clockTick.value++;
+  }, 30000);
   await fetchPod();
+  if (!isPodViewMounted) return;
   if (isRunning.value) {
     await fetchLiveStats();
+    if (!isPodViewMounted) return;
     statsTimer = setInterval(() => {
       if (typeof document !== "undefined" && document.hidden) return;
       fetchLiveStats();
@@ -700,8 +711,13 @@ onMounted(async () => {
 });
 
 onUnmounted(() => {
+  isPodViewMounted = false;
   window.removeEventListener("keydown", handleKeydown);
   if (statsTimer) clearInterval(statsTimer);
+  if (clockTickTimer) {
+    clearInterval(clockTickTimer);
+    clockTickTimer = null;
+  }
 });
 </script>
 

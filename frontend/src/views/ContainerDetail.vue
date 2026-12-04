@@ -958,7 +958,10 @@ const {
   triggerConfirm,
   closeConfirm,
   executeAction,
-} = useContainers({ autoPoll: false });
+} = useContainers({ autoPoll: true });
+
+const clockTick = ref(0);
+let clockTickTimer = null;
 
 const inspectData = ref(null);
 const isFullscreen = ref(false);
@@ -984,6 +987,7 @@ function toggleNetwork(name) {
 
 const container = computed(() => {
   const id = containerId.value;
+  if (!id) return null;
   return containers.value.find(
     (c) => c.id === id || c.id.startsWith(id) || id.startsWith(c.id)
   );
@@ -1012,6 +1016,7 @@ const canShell = computed(() => {
 });
 
 function formatTimeAgo(dateString) {
+  void clockTick.value;
   if (!dateString || dateString === "0001-01-01T00:00:00Z") return "Never";
   const date = new Date(dateString);
   if (Number.isNaN(date.getTime())) return dateString;
@@ -1268,8 +1273,14 @@ function handleKeydown(e) {
 }
 
 function copyText(text, label) {
+  if (!navigator.clipboard?.writeText) {
+    showToast("Copy Failed", "Clipboard is unavailable in this browser context", "error");
+    return;
+  }
   navigator.clipboard.writeText(text).then(() => {
     showToast("Copied", "Copied to clipboard", "info");
+  }).catch(() => {
+    showToast("Copy Failed", "Unable to write to clipboard", "error");
   });
 }
 
@@ -1366,12 +1377,14 @@ async function checkImageUpdate(force = false) {
 }
 
 async function fetchInspect() {
+  const id = containerId.value;
+  if (!id) return;
   try {
     const token = secureStorage.getItem("token");
-    const res = await apiFetch(`/api/containers/${containerId.value}/inspect`, {
+    const res = await apiFetch(`/api/containers/${encodeURIComponent(id)}/inspect`, {
       headers: { Authorization: `Bearer ${token}` },
     });
-    if (res.ok) {
+    if (res.ok && containerId.value === id) {
       inspectData.value = await res.json();
     }
   } catch (err) {
@@ -1391,23 +1404,32 @@ const confirmAction = async () => {
   }
 };
 
-watch(containerId, async () => {
+watch(containerId, async (newId) => {
+  if (!newId) return;
+  inspectData.value = null;
   updateStatus.value = null;
   activeTab.value = "all";
   labelSearch.value = "";
   envSearch.value = "";
   expandedNetworks.value = {};
-  await fetchInspect();
-  await fetchCachedUpdateStatus();
+  await fetchContainers();
+  await Promise.all([fetchInspect(), fetchCachedUpdateStatus()]);
 });
 
 onMounted(async () => {
   window.addEventListener("keydown", handleKeydown);
+  clockTickTimer = setInterval(() => {
+    clockTick.value++;
+  }, 30000);
   await fetchContainers();
   await Promise.all([fetchInspect(), fetchCachedUpdateStatus()]);
 });
 
 onUnmounted(() => {
+  if (clockTickTimer) {
+    clearInterval(clockTickTimer);
+    clockTickTimer = null;
+  }
   window.removeEventListener("keydown", handleKeydown);
 });
 </script>

@@ -121,7 +121,8 @@ func (s *Server) registerWebSocketRoutes() {
 				return raw
 			}
 			allowed := make(map[string]bool)
-			if res, err := cli.ContainerList(wsCtx, client.ContainerListOptions{}); err == nil {
+			if cli != nil {
+				if res, err := cli.ContainerList(wsCtx, client.ContainerListOptions{}); err == nil {
 				for _, ctr := range dockerutil.ExtractContainers(res) {
 					name := ""
 					if names, _ := ctr["Names"].([]interface{}); len(names) > 0 {
@@ -148,6 +149,7 @@ func (s *Server) registerWebSocketRoutes() {
 						}
 					}
 				}
+			}
 			}
 			out := make(map[string]stats.FleetContainerStat)
 			for k, v := range raw {
@@ -190,6 +192,9 @@ func (s *Server) registerWebSocketRoutes() {
 		if err != nil {
 			return middleware.WSAuthError(c, err)
 		}
+		if cli == nil {
+			return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "Docker daemon is not available."})
+		}
 
 		ws, err := middleware.UpgradeAuthenticatedWS(c)
 		if err != nil {
@@ -200,11 +205,23 @@ func (s *Server) registerWebSocketRoutes() {
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
 
+		go func() {
+			for {
+				if _, _, err := ws.ReadMessage(); err != nil {
+					cancel()
+					return
+				}
+			}
+		}()
+
 		result := cli.Events(ctx, client.EventsListOptions{})
 
 		for {
 			select {
-			case msg := <-result.Messages:
+			case msg, ok := <-result.Messages:
+				if !ok {
+					return nil
+				}
 				if !userClaims.IsAdmin {
 					containerName := msg.Actor.Attributes["name"]
 					if containerName == "" {
@@ -228,7 +245,7 @@ func (s *Server) registerWebSocketRoutes() {
 				}
 			case <-result.Err:
 				return nil
-			case <-c.Request().Context().Done():
+			case <-ctx.Done():
 				return nil
 			}
 		}
@@ -240,6 +257,9 @@ func (s *Server) registerWebSocketRoutes() {
 		userClaims, err := middleware.AuthenticateWS(c)
 		if err != nil {
 			return middleware.WSAuthError(c, err)
+		}
+		if cli == nil {
+			return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "Docker daemon is not available."})
 		}
 
 		container, err := cli.ContainerInspect(context.Background(), id, client.ContainerInspectOptions{})
@@ -278,6 +298,15 @@ func (s *Server) registerWebSocketRoutes() {
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
 
+		go func() {
+			for {
+				if _, _, err := ws.ReadMessage(); err != nil {
+					cancel()
+					return
+				}
+			}
+		}()
+
 		tailLimit := "100"
 		if customTail := c.QueryParam("tail"); customTail != "" {
 			if num, err := strconv.Atoi(customTail); err == nil && num > 0 && num <= 2000 {
@@ -315,6 +344,9 @@ func (s *Server) registerWebSocketRoutes() {
 		userClaims, err := middleware.AuthenticateWS(c)
 		if err != nil {
 			return middleware.WSAuthError(c, err)
+		}
+		if cli == nil {
+			return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "Docker daemon is not available."})
 		}
 
 		container, err := cli.ContainerInspect(context.Background(), id, client.ContainerInspectOptions{})
@@ -463,6 +495,9 @@ func (s *Server) registerWebSocketRoutes() {
 		err = db.DB.QueryRow("SELECT can_shell FROM users WHERE id = ? AND is_active = 1", userClaims.ID).Scan(&canShell)
 		if err != nil || !canShell {
 			return c.JSON(http.StatusForbidden, map[string]string{"error": "Shell access is not permitted for this account."})
+		}
+		if cli == nil {
+			return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "Docker daemon is not available."})
 		}
 
 		container, err := cli.ContainerInspect(context.Background(), id, client.ContainerInspectOptions{})

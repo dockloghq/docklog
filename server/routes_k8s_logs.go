@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 
 	"docklog/access"
 	"docklog/config"
@@ -184,10 +185,20 @@ func (s *Server) handlePodLogsWebSocket(c echo.Context) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
+	go func() {
+		for {
+			if _, _, err := ws.ReadMessage(); err != nil {
+				cancel()
+				return
+			}
+		}
+	}()
+
 	container := c.QueryParam("container")
 	stream, err := k8s.StreamPodLogs(ctx, s.deps.K8s, namespace, podName, container, 100)
 	if err != nil {
-		return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
+		_ = ws.WriteMessage(websocket.TextMessage, []byte("error: "+err.Error()))
+		return nil
 	}
 	defer stream.Close()
 
@@ -224,12 +235,6 @@ func (s *Server) handlePodShellWebSocket(c echo.Context) error {
 		return err
 	}
 
-	ws, err := middleware.UpgradeAuthenticatedWS(c)
-	if err != nil {
-		return err
-	}
-	defer ws.Close()
-
 	shellCmd := c.QueryParam("shell")
 	if shellCmd == "" {
 		shellCmd = "/bin/sh"
@@ -238,6 +243,12 @@ func (s *Server) handlePodShellWebSocket(c echo.Context) error {
 	if !allowedShells[shellCmd] {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "Invalid shell"})
 	}
+
+	ws, err := middleware.UpgradeAuthenticatedWS(c)
+	if err != nil {
+		return err
+	}
+	defer ws.Close()
 
 	container := strings.TrimSpace(c.QueryParam("container"))
 	if container == "" {
@@ -290,7 +301,7 @@ func (s *Server) handlePodShellWebSocket(c echo.Context) error {
 				errChan <- readErr
 				return
 			}
-			inReader.Push(msg)
+			inReader.Push(ctx, msg)
 		}
 	}()
 
@@ -317,13 +328,16 @@ func newWSInputReader() *wsInputReader {
 	return &wsInputReader{ch: make(chan []byte, 16)}
 }
 
-func (r *wsInputReader) Push(data []byte) {
+func (r *wsInputReader) Push(ctx context.Context, data []byte) {
 	if len(data) == 0 {
 		return
 	}
 	cp := make([]byte, len(data))
 	copy(cp, data)
-	r.ch <- cp
+	select {
+	case r.ch <- cp:
+	case <-ctx.Done():
+	}
 }
 
 func (r *wsInputReader) Close() {
@@ -344,10 +358,13 @@ func (r *wsInputReader) Read(p []byte) (int, error) {
 }
 
 type wsOutputWriter struct {
+	mu sync.Mutex
 	ws *websocket.Conn
 }
 
 func (w *wsOutputWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	if err := w.ws.WriteMessage(websocket.TextMessage, p); err != nil {
 		return 0, err
 	}

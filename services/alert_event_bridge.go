@@ -93,6 +93,8 @@ func eventAlertMessage(ruleName, eventType string, count int) string {
 }
 
 func (e *AlertEngine) eventTracker() *occurrenceTracker {
+	e.trackerMu.Lock()
+	defer e.trackerMu.Unlock()
 	if e.sharedEventTracker == nil {
 		e.sharedEventTracker = newOccurrenceTracker()
 	}

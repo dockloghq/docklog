@@ -968,6 +968,9 @@ async function checkVersionUpdate() {
         versionStatusText.value = "Up to date";
         showToast("Up to date", "DockLog is running the latest available build.", "success", 3000);
       }
+    } else {
+      versionStatusText.value = "Check for Updates";
+      showToast("Error", `Failed to check for updates (${res.status}).`, "error", 4000);
     }
   } catch (err) {
     versionStatusText.value = "Check for Updates";
@@ -1909,9 +1912,7 @@ function openChangePasswordModal() {
 
 /* Log Envelope */
 .log-preview-envelope {
-  position: sticky;
-  top: 1rem;
-  z-index: 10;
+  position: static;
   background: #090d16;
   border: 1px solid #1e293b;
   border-radius: 12px;

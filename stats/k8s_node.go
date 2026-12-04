@@ -15,10 +15,11 @@ import (
 )
 
 var (
-	k8sNodeMu     sync.RWMutex
-	k8sNodeClient kubernetes.Interface
-	k8sNodeName   string
-	k8sNodeOnce   sync.Once
+	k8sNodeMu        sync.RWMutex
+	k8sNodeResolveMu sync.Mutex
+	k8sNodeClient    kubernetes.Interface
+	k8sNodeName      string
+	k8sNodeAttempted bool
 )
 
 func SetKubernetesClient(client kubernetes.Interface) {
@@ -26,7 +27,7 @@ func SetKubernetesClient(client kubernetes.Interface) {
 	defer k8sNodeMu.Unlock()
 	k8sNodeClient = client
 	k8sNodeName = ""
-	k8sNodeOnce = sync.Once{}
+	k8sNodeAttempted = false
 }
 
 func k8sHostMemory() (total, used uint64, ok bool) {
@@ -119,17 +120,32 @@ func newMetricsClient() (metricsclient.Interface, error) {
 func resolveKubernetesNodeName(client kubernetes.Interface) (string, error) {
 	k8sNodeMu.RLock()
 	cached := k8sNodeName
+	attempted := k8sNodeAttempted
 	k8sNodeMu.RUnlock()
 	if cached != "" {
 		return cached, nil
 	}
+	if attempted {
+		return "", os.ErrInvalid
+	}
 
-	var resolved string
-	var resolveErr error
-	k8sNodeOnce.Do(func() {
+	k8sNodeResolveMu.Lock()
+	defer k8sNodeResolveMu.Unlock()
+
+	k8sNodeMu.RLock()
+	cached = k8sNodeName
+	attempted = k8sNodeAttempted
+	k8sNodeMu.RUnlock()
+	if cached != "" {
+		return cached, nil
+	}
+	if attempted {
+		return "", os.ErrInvalid
+	}
+
+	resolve := func() (string, error) {
 		if name := strings.TrimSpace(os.Getenv("NODE_NAME")); name != "" {
-			resolved = name
-			return
+			return name, nil
 		}
 
 		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
@@ -143,29 +159,30 @@ func resolveKubernetesNodeName(client kubernetes.Interface) (string, error) {
 			}
 		}
 		if podName == "" || namespace == "" {
-			resolveErr = os.ErrInvalid
-			return
+			return "", os.ErrInvalid
 		}
 
 		pod, err := client.CoreV1().Pods(namespace).Get(ctx, podName, metav1.GetOptions{})
 		if err != nil {
-			resolveErr = err
-			return
+			return "", err
 		}
 		if pod.Spec.NodeName == "" {
-			resolveErr = os.ErrInvalid
-			return
+			return "", os.ErrInvalid
 		}
-		resolved = pod.Spec.NodeName
-	})
+		return pod.Spec.NodeName, nil
+	}
+
+	resolved, resolveErr := resolve()
+	k8sNodeMu.Lock()
+	k8sNodeAttempted = true
+	if resolved != "" {
+		k8sNodeName = resolved
+	}
+	k8sNodeMu.Unlock()
 
 	if resolved == "" {
 		return "", resolveErr
 	}
-
-	k8sNodeMu.Lock()
-	k8sNodeName = resolved
-	k8sNodeMu.Unlock()
 	return resolved, nil
 }
 
@@ -174,5 +191,5 @@ func resetKubernetesNodeCacheForTest() {
 	defer k8sNodeMu.Unlock()
 	k8sNodeClient = nil
 	k8sNodeName = ""
-	k8sNodeOnce = sync.Once{}
+	k8sNodeAttempted = false
 }

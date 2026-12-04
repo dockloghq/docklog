@@ -122,16 +122,22 @@ func UnregisterFleetStatsSubscriber() {
 	}
 }
 
-// LatestFleetStatsWithSeq returns a snapshot copy of the latest running container stats and its sequence number.
+// LatestFleetStatsWithSeq returns a snapshot copy of fresh running container stats and its sequence number.
 func LatestFleetStatsWithSeq() (map[string]FleetContainerStat, uint64, bool) {
 	fleetStatsMu.RLock()
 	defer fleetStatsMu.RUnlock()
 	if len(liveFleetStats) == 0 {
 		return nil, fleetStatsSeq.Load(), false
 	}
+	now := time.Now()
 	copyMap := make(map[string]FleetContainerStat, len(liveFleetStats))
 	for k, v := range liveFleetStats {
-		copyMap[k] = v
+		if now.Sub(v.UpdatedAt) <= 30*time.Second {
+			copyMap[k] = v
+		}
+	}
+	if len(copyMap) == 0 {
+		return nil, fleetStatsSeq.Load(), false
 	}
 	return copyMap, fleetStatsSeq.Load(), true
 }
@@ -150,11 +156,11 @@ func GetLiveOrFleetContainerStat(id string) (float64, int64, bool) {
 	return 0, 0, false
 }
 
-// LatestSystemStatsWithSeq returns the latest cached system stats snapshot and its monotonic sequence counter.
+// LatestSystemStatsWithSeq returns the latest fresh cached system stats snapshot and its monotonic sequence counter.
 func LatestSystemStatsWithSeq() (map[string]interface{}, uint64, bool) {
 	sysStatsMu.RLock()
 	defer sysStatsMu.RUnlock()
-	if latestSystemStats == nil {
+	if latestSystemStats == nil || time.Since(lastSysStatsAt) > 30*time.Second {
 		return nil, 0, false
 	}
 	return latestSystemStats, sysStatsSeq.Load(), true
@@ -384,8 +390,9 @@ func updateSystemStatsSnapshot() {
 func currentSystemSnapshot() (cpu float64, memory uint64, ok bool) {
 	sysStatsMu.RLock()
 	snapshot := latestSystemStats
+	age := time.Since(lastSysStatsAt)
 	sysStatsMu.RUnlock()
-	if snapshot == nil {
+	if snapshot == nil || age > 30*time.Second {
 		return 0, 0, false
 	}
 	cpu, _ = snapshot["cpu"].(float64)

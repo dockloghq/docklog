@@ -1,187 +1,247 @@
 <template>
-  <div class="page-view alerts-view animate-fade-in">
-    <section class="page-hero">
-      <div class="page-hero-body">
-        <div class="page-hero-copy">
-          <span class="page-hero-eyebrow">Administration</span>
-          <div class="page-hero-title-row">
-            <span class="page-hero-mark">
-              <BrandIcon name="notifications" :size="26" :colored="false" />
-            </span>
-            <h1>Alerts</h1>
-          </div>
-          <p class="page-hero-sub">
-            Rule-based monitoring from logs, Docker events, Kubernetes warning events, and metrics. Routes to your configured notification channels.
-          </p>
-        </div>
-        <div class="page-hero-stats">
-          <div class="page-hero-stat success">
-            <span class="page-hero-stat-val">{{ enabledCount }}</span>
-            <span class="page-hero-stat-lbl">Enabled</span>
-          </div>
-          <div class="page-hero-stat">
-            <span class="page-hero-stat-val">{{ rules.length }}</span>
-            <span class="page-hero-stat-lbl">Rules</span>
-          </div>
-          <div class="page-hero-stat" :class="channels.length ? 'success' : 'warning'">
-            <span class="page-hero-stat-val">{{ channels.length }}</span>
-            <span class="page-hero-stat-lbl">Channels</span>
-          </div>
-        </div>
-      </div>
-      <div class="page-hero-mesh" aria-hidden="true"></div>
-    </section>
-
+  <div class="alerts-view animate-fade-in">
     <div v-if="loading" class="loading-state">Loading alert rules...</div>
 
-    <div v-else class="alerts-body">
-      <section class="page-panel flush">
-        <div class="page-toolbar alerts-toolbar">
-          <div class="page-filter-pills">
+    <section v-else class="alerts-panel">
+      <!-- Unified Toolbar -->
+      <div class="panel-toolbar">
+        <div class="toolbar-left">
+          <div class="toolbar-heading">
+            <span class="monitoring-eyebrow">MONITORING</span>
+            <h1 class="toolbar-title">Alert rules</h1>
+          </div>
+
+          <div class="filter-pills">
             <button
               type="button"
-              class="page-filter-pill"
+              class="filter-pill"
               :class="{ active: tab === 'rules' }"
               @click="tab = 'rules'"
             >
-              Rules
+              <span>Rules</span>
               <span class="pill-count">{{ rules.length }}</span>
             </button>
             <button
               type="button"
-              class="page-filter-pill"
+              class="filter-pill"
               :class="{ active: tab === 'history' }"
               @click="openHistory"
             >
-              History
-              <span v-if="historyLoaded" class="pill-count">{{ history.length }}</span>
+              <span>History</span>
+              <span class="pill-count">{{ historyLoaded ? history.length : 0 }}</span>
             </button>
           </div>
-          <button type="button" class="page-btn primary" @click="openCreate">
+
+          <div class="status-pills">
+            <span class="status-pill enabled mono">{{ enabledCount }} Enabled</span>
+            <span class="status-pill neutral mono">{{ channels.length }} Channels</span>
+          </div>
+        </div>
+
+        <div class="toolbar-right">
+          <select
+            v-if="tab === 'rules'"
+            v-model="sourceFilter"
+            class="source-select"
+            aria-label="Filter by source"
+          >
+            <option value="all">All Sources</option>
+            <option v-for="opt in sourceOptions" :key="opt.value" :value="opt.value">
+              {{ opt.label }}
+            </option>
+          </select>
+
+          <div class="search-box">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="11" cy="11" r="8"></circle>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
+            <input
+              v-model="searchQuery"
+              type="text"
+              class="search-input"
+              :placeholder="tab === 'rules' ? 'Filter rules...' : 'Filter history...'"
+              aria-label="Filter alerts"
+            />
+            <button
+              v-if="searchQuery"
+              type="button"
+              class="search-clear"
+              @click="searchQuery = ''"
+              title="Clear filter"
+            >
+              ×
+            </button>
+          </div>
+
+          <div v-if="tab === 'rules'" class="view-switch" role="group" aria-label="View mode">
+            <button
+              type="button"
+              class="view-btn"
+              :class="{ active: viewMode === 'table' }"
+              @click="viewMode = 'table'"
+            >
+              Table
+            </button>
+            <button
+              type="button"
+              class="view-btn"
+              :class="{ active: viewMode === 'list' }"
+              @click="viewMode = 'list'"
+            >
+              List
+            </button>
+          </div>
+
+          <button type="button" class="new-rule-btn" @click="openCreate">
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5">
               <line x1="12" y1="5" x2="12" y2="19" />
               <line x1="5" y1="12" x2="19" y2="12" />
             </svg>
-            New rule
+            <span>New rule</span>
           </button>
         </div>
-      </section>
+      </div>
 
-      <section v-if="tab === 'rules'" class="alerts-rules">
-        <section class="page-panel flush rules-panel">
-          <div class="section-head compact">
-            <div>
-              <h2>Alert rules</h2>
-              <p class="section-sub">Toggle rules on or off without opening the editor.</p>
+      <!-- Rules Tab -->
+      <template v-if="tab === 'rules'">
+        <div v-if="!filteredRules.length" class="empty-state-wrap">
+          <div class="empty-state-content">
+            <div class="empty-icon">
+              <BrandIcon name="notifications" :size="28" :colored="false" />
             </div>
+            <h3>{{ rules.length ? 'No matching rules' : 'No alert rules yet' }}</h3>
+            <p>{{ rules.length ? 'Try adjusting your source filter or search query.' : 'Create a rule to start monitoring containers.' }}</p>
+            <button v-if="!rules.length" type="button" class="new-rule-btn" @click="openCreate">Create rule</button>
           </div>
+        </div>
 
-          <div v-if="!rules.length" class="empty-state-wrap">
-            <div class="empty-state-content">
-              <div class="empty-icon">
-                <BrandIcon name="notifications" :size="28" :colored="false" />
-              </div>
-              <h3>No alert rules yet</h3>
-              <p>Create a rule to start monitoring containers.</p>
-              <button type="button" class="page-btn primary" @click="openCreate">Create rule</button>
-            </div>
-          </div>
-
-          <div v-else class="premium-table-container embedded">
-            <table class="premium-table alerts-table">
-              <thead>
-                <tr>
-                  <th>Rule</th>
-                  <th>Source</th>
-                  <th>Severity</th>
-                  <th>Destinations</th>
-                  <th>Status</th>
-                  <th class="col-actions">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="rule in rules" :key="rule.id">
-                  <td data-label="Rule">
-                    <div class="rule-name-cell">
-                      <strong class="rule-name">{{ rule.name }}</strong>
-                      <code class="rule-id">{{ rule.rule_id }}</code>
+        <!-- Table View -->
+        <div v-else-if="viewMode === 'table'" class="table-scroll">
+          <table class="alerts-table">
+            <thead>
+              <tr>
+                <th>RULE</th>
+                <th>SOURCE</th>
+                <th>SEVERITY</th>
+                <th>DESTINATIONS</th>
+                <th>STATUS</th>
+                <th class="col-actions">ACTIONS</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="rule in paginatedRules" :key="rule.id" class="rule-row">
+                <td data-label="Rule">
+                  <div class="rule-name-cell">
+                    <strong class="rule-name">{{ rule.name }}</strong>
+                    <code class="rule-id">{{ rule.rule_id }}</code>
+                  </div>
+                </td>
+                <td data-label="Source">
+                  <span :class="['source-badge', sourceClass(rule.source_type)]">
+                    {{ formatSourceType(rule.source_type) }}
+                  </span>
+                </td>
+                <td data-label="Severity">
+                  <span :class="['severity-badge', rule.severity]">{{ rule.severity }}</span>
+                </td>
+                <td data-label="Destinations">
+                  <span class="dest-count" :class="{ muted: !rule.channel_ids?.length, warn: !rule.channel_ids?.length }">
+                    {{ rule.channel_ids?.length || 0 }}
+                    <span class="dest-label">
+                      {{ rule.channel_ids?.length ? `channel${rule.channel_ids.length === 1 ? '' : 's'}` : 'auto on enable' }}
+                    </span>
+                  </span>
+                </td>
+                <td data-label="Status">
+                  <div
+                    class="premium-toggle"
+                    :class="{ active: rule.enabled }"
+                    role="switch"
+                    :aria-checked="rule.enabled"
+                    tabindex="0"
+                    @click="toggleRule(rule)"
+                    @keydown.enter.space.prevent="toggleRule(rule)"
+                  >
+                    <div class="toggle-rail">
+                      <div class="toggle-handle"></div>
                     </div>
-                  </td>
-                  <td data-label="Source">
-                    <span :class="['source-badge', sourceClass(rule.source_type)]">
-                      {{ formatSourceType(rule.source_type) }}
-                    </span>
-                  </td>
-                  <td data-label="Severity">
-                    <span :class="['severity-badge', rule.severity]">{{ rule.severity }}</span>
-                  </td>
-                  <td data-label="Destinations">
-                    <span class="dest-count" :class="{ muted: !rule.channel_ids?.length, warn: !rule.channel_ids?.length }">
-                      {{ rule.channel_ids?.length || 0 }}
-                      <span class="dest-label">
-                        {{ rule.channel_ids?.length ? `channel${rule.channel_ids.length === 1 ? '' : 's'}` : 'auto on enable' }}
-                      </span>
-                    </span>
-                  </td>
-                  <td data-label="Status">
-                    <div
-                      class="premium-toggle"
-                      :class="{ active: rule.enabled }"
-                      role="switch"
-                      :aria-checked="rule.enabled"
-                      tabindex="0"
-                      @click="toggleRule(rule)"
-                      @keydown.enter.space.prevent="toggleRule(rule)"
+                    <span class="status-label">{{ rule.enabled ? 'ON' : 'OFF' }}</span>
+                  </div>
+                </td>
+                <td class="col-actions" data-label="Actions">
+                  <div class="action-group">
+                    <button
+                      type="button"
+                      class="action-link"
+                      :class="{ 'is-busy': testingRuleId === rule.id }"
+                      :disabled="testingRuleId === rule.id || deletingRuleId === rule.id"
+                      @click="testRule(rule)"
                     >
-                      <div class="toggle-rail">
-                        <div class="toggle-handle"></div>
-                      </div>
-                      <span class="status-label">{{ rule.enabled ? 'On' : 'Off' }}</span>
-                    </div>
-                  </td>
-                  <td class="col-actions" data-label="Actions">
-                    <div class="action-group">
-                      <button
-                        type="button"
-                        class="action-link"
-                        :class="{ 'is-busy': testingRuleId === rule.id }"
-                        :disabled="testingRuleId === rule.id || deletingRuleId === rule.id"
-                        @click="testRule(rule)"
-                      >
-                        <span v-if="testingRuleId === rule.id" class="action-spinner" aria-hidden="true"></span>
-                        {{ testingRuleId === rule.id ? 'Sending…' : 'Test' }}
-                      </button>
-                      <button
-                        type="button"
-                        class="action-link"
-                        :class="{ 'is-active': editorOpen && editingId === rule.id }"
-                        :disabled="testingRuleId === rule.id || deletingRuleId === rule.id"
-                        @click="editRule(rule)"
-                      >
-                        Edit
-                      </button>
-                      <button
-                        type="button"
-                        class="action-link danger"
-                        :class="{ 'is-busy': deletingRuleId === rule.id }"
-                        :disabled="testingRuleId === rule.id || deletingRuleId === rule.id"
-                        @click="removeRule(rule)"
-                      >
-                        <span v-if="deletingRuleId === rule.id" class="action-spinner" aria-hidden="true"></span>
-                        {{ deletingRuleId === rule.id ? 'Deleting…' : 'Delete' }}
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </section>
-      </section>
+                      <span v-if="testingRuleId === rule.id" class="action-spinner" aria-hidden="true"></span>
+                      {{ testingRuleId === rule.id ? 'Sending…' : 'Test' }}
+                    </button>
+                    <button
+                      type="button"
+                      class="action-link"
+                      :class="{ 'is-active': editorOpen && editingId === rule.id }"
+                      :disabled="testingRuleId === rule.id || deletingRuleId === rule.id"
+                      @click="editRule(rule)"
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      class="action-link danger"
+                      :class="{ 'is-busy': deletingRuleId === rule.id }"
+                      :disabled="testingRuleId === rule.id || deletingRuleId === rule.id"
+                      @click="removeRule(rule)"
+                    >
+                      <span v-if="deletingRuleId === rule.id" class="action-spinner" aria-hidden="true"></span>
+                      {{ deletingRuleId === rule.id ? 'Deleting…' : 'Delete' }}
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
 
-      <section v-else class="alerts-history page-panel flush">
+        <!-- Compact List View -->
+        <div v-else class="compact-list-wrap">
+          <div
+            v-for="rule in paginatedRules"
+            :key="'list-' + rule.id"
+            class="compact-list-row"
+          >
+            <div class="list-row-left">
+              <span class="list-dot" :class="rule.enabled ? 'is-on' : 'is-off'"></span>
+              <strong class="list-rule-name">{{ rule.name }}</strong>
+              <code class="rule-id">{{ rule.rule_id }}</code>
+            </div>
+            <div class="list-row-right">
+              <span :class="['source-badge', sourceClass(rule.source_type)]">
+                {{ formatSourceType(rule.source_type) }}
+              </span>
+              <span :class="['severity-badge', rule.severity]">{{ rule.severity }}</span>
+              <button
+                type="button"
+                class="list-state-pill"
+                :class="rule.enabled ? 'is-on' : 'is-off'"
+                @click="toggleRule(rule)"
+                title="Toggle rule"
+              >
+                {{ rule.enabled ? 'ON' : 'OFF' }}
+              </button>
+            </div>
+          </div>
+        </div>
+      </template>
+
+      <!-- History Tab -->
+      <template v-else>
         <div v-if="historyLoading" class="loading-state">Loading alert history...</div>
-        <div v-else-if="!history.length" class="empty-state-wrap">
+        <div v-else-if="!filteredHistory.length" class="empty-state-wrap">
           <div class="empty-state-content">
             <div class="empty-icon">
               <BrandIcon name="notifications" :size="28" :colored="false" />
@@ -191,7 +251,7 @@
           </div>
         </div>
         <div v-else class="history-list">
-          <article v-for="item in history" :key="item.id" class="history-card">
+          <article v-for="item in paginatedHistory" :key="item.id" class="history-card">
             <div class="history-card-head">
               <span :class="['severity-badge', item.severity]">{{ item.severity }}</span>
               <div class="history-title-wrap">
@@ -213,8 +273,56 @@
             </div>
           </article>
         </div>
-      </section>
-    </div>
+      </template>
+
+      <!-- Unified Pagination Footer -->
+      <div v-if="activeTotalCount > 0" class="panel-footer">
+        <div class="footer-meta">
+          <span class="footer-count mono">
+            Showing {{ activeRangeStart }}–{{ activeRangeEnd }} of {{ activeTotalCount }} {{ tab === 'rules' ? 'rules' : 'events' }}
+          </span>
+          <label class="rows-select-wrap">
+            <span>Rows:</span>
+            <select v-model.number="pageSize" class="rows-select mono">
+              <option :value="10">10</option>
+              <option :value="25">25</option>
+              <option :value="50">50</option>
+              <option :value="100">100</option>
+            </select>
+          </label>
+        </div>
+        <div v-if="activeTotalPages > 1" class="pagination-controls">
+          <button
+            type="button"
+            class="page-btn"
+            :disabled="currentPage <= 1"
+            @click="currentPage -= 1"
+          >
+            &lt; Prev
+          </button>
+          <template v-for="(p, idx) in paginationItems" :key="`alp-${idx}-${p}`">
+            <span v-if="p === '...'" class="page-ellipsis">…</span>
+            <button
+              v-else
+              type="button"
+              class="page-btn page-num"
+              :class="{ active: p === currentPage }"
+              @click="currentPage = p"
+            >
+              {{ p }}
+            </button>
+          </template>
+          <button
+            type="button"
+            class="page-btn"
+            :disabled="currentPage >= activeTotalPages"
+            @click="currentPage += 1"
+          >
+            Next &gt;
+          </button>
+        </div>
+      </div>
+    </section>
 
     <Teleport to="body">
       <Transition name="modal-bounce">
@@ -568,7 +676,7 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onMounted, reactive, ref } from 'vue';
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue';
 import BrandIcon from '../components/BrandIcon.vue';
 import ChannelIcon from '../components/ChannelIcon.vue';
 import { showToast, kubernetesEnabled } from '../utils/sharedState';
@@ -581,13 +689,87 @@ import {
   testAlertRule,
   updateAlertRule,
 } from '../services/alertService';
+import { buildPaginationPages } from '../utils/sharedState';
 
 const loading = ref(true);
 const historyLoading = ref(false);
 const historyLoaded = ref(false);
 const tab = ref('rules');
+const viewMode = ref('table');
+const sourceFilter = ref('all');
+const searchQuery = ref('');
+const currentPage = ref(1);
+const pageSize = ref(10);
 const rules = ref([]);
 const history = ref([]);
+
+const filteredRules = computed(() => {
+  let list = rules.value;
+  if (sourceFilter.value !== 'all') {
+    list = list.filter((r) => r.source_type === sourceFilter.value);
+  }
+  const q = searchQuery.value.trim().toLowerCase();
+  if (q) {
+    list = list.filter(
+      (r) =>
+        (r.name || '').toLowerCase().includes(q) ||
+        (r.rule_id || '').toLowerCase().includes(q) ||
+        (r.source_type || '').toLowerCase().includes(q) ||
+        (r.severity || '').toLowerCase().includes(q),
+    );
+  }
+  return list;
+});
+
+const filteredHistory = computed(() => {
+  const q = searchQuery.value.trim().toLowerCase();
+  if (!q) return history.value;
+  return history.value.filter(
+    (h) =>
+      (h.rule_name || '').toLowerCase().includes(q) ||
+      (h.rule_id || '').toLowerCase().includes(q) ||
+      (h.container || '').toLowerCase().includes(q) ||
+      (h.message || '').toLowerCase().includes(q),
+  );
+});
+
+const activeTotalCount = computed(() =>
+  tab.value === 'rules' ? filteredRules.value.length : filteredHistory.value.length,
+);
+
+const activeTotalPages = computed(() =>
+  Math.max(1, Math.ceil(activeTotalCount.value / pageSize.value)),
+);
+
+const paginatedRules = computed(() => {
+  const start = (currentPage.value - 1) * pageSize.value;
+  return filteredRules.value.slice(start, start + pageSize.value);
+});
+
+const paginatedHistory = computed(() => {
+  const start = (currentPage.value - 1) * pageSize.value;
+  return filteredHistory.value.slice(start, start + pageSize.value);
+});
+
+const activeRangeStart = computed(() =>
+  activeTotalCount.value === 0 ? 0 : (currentPage.value - 1) * pageSize.value + 1,
+);
+
+const activeRangeEnd = computed(() =>
+  Math.min(currentPage.value * pageSize.value, activeTotalCount.value),
+);
+
+const paginationItems = computed(() =>
+  buildPaginationPages(currentPage.value, activeTotalPages.value),
+);
+
+watch([tab, sourceFilter, searchQuery, pageSize], () => {
+  currentPage.value = 1;
+});
+
+watch(activeTotalPages, (tp) => {
+  if (currentPage.value > tp) currentPage.value = tp;
+});
 const channels = ref([]);
 const editorOpen = ref(false);
 const editingId = ref(0);
@@ -1008,6 +1190,460 @@ onMounted(load);
 </script>
 
 <style scoped>
+.alerts-view {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding-bottom: 0;
+}
+
+.alerts-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100vh - 108px);
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  overflow: hidden;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+.panel-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem 1rem;
+  padding: 0.75rem 1.1rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-card);
+}
+
+.toolbar-left {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.7rem;
+}
+
+.toolbar-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.monitoring-eyebrow {
+  padding: 0.16rem 0.48rem;
+  border-radius: 6px;
+  font-size: 0.65rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  background: rgba(var(--accent-rgb), 0.14);
+  color: var(--accent);
+  border: 1px solid rgba(var(--accent-rgb), 0.3);
+}
+
+.toolbar-title {
+  margin: 0;
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: var(--text-main);
+  letter-spacing: -0.01em;
+}
+
+.filter-pills {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  gap: 2px;
+}
+
+.filter-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.28rem 0.65rem;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-dim);
+  font-family: var(--font-main);
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.filter-pill:hover {
+  color: var(--text-main);
+}
+
+.filter-pill.active {
+  background: var(--accent);
+  color: #04131c;
+}
+
+.pill-count {
+  padding: 0.04rem 0.38rem;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.filter-pill.active .pill-count {
+  background: rgba(4, 19, 28, 0.18);
+}
+
+.status-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.24rem 0.6rem;
+  border-radius: 7px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  border: 1px solid var(--border);
+}
+
+.status-pill.enabled {
+  color: #34d399;
+  background: rgba(16, 185, 129, 0.08);
+  border-color: rgba(16, 185, 129, 0.25);
+}
+
+.status-pill.neutral {
+  color: var(--text-dim);
+  background: var(--bg-subtle);
+}
+
+.toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  flex-wrap: wrap;
+}
+
+.source-select {
+  padding: 0.36rem 0.65rem;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  color: var(--text-main);
+  font-family: var(--font-main);
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+  outline: none;
+}
+
+.search-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+  color: var(--text-mute);
+  padding: 0;
+  border: none;
+  background: transparent;
+  border-radius: 0;
+  min-width: 0;
+  box-shadow: none;
+}
+
+.search-box:focus-within {
+  border: none;
+  background: transparent;
+  box-shadow: none;
+}
+
+.search-box svg {
+  position: absolute;
+  left: 0.65rem;
+  pointer-events: none;
+}
+
+.search-input {
+  width: 185px;
+  padding: 0.38rem 1.75rem 0.38rem 2rem;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  color: var(--text-main);
+  font-family: var(--font-main);
+  font-size: 0.78rem;
+  font-weight: 500;
+  outline: none;
+}
+
+.search-input:focus {
+  border-color: var(--accent);
+}
+
+.search-clear {
+  position: absolute;
+  right: 0.45rem;
+  border: none;
+  background: transparent;
+  color: var(--text-mute);
+  cursor: pointer;
+  font-size: 0.95rem;
+  line-height: 1;
+}
+
+.view-switch {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+}
+
+.view-btn {
+  padding: 0.3rem 0.65rem;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-dim);
+  font-family: var(--font-main);
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.view-btn.active {
+  background: var(--bg-card);
+  color: var(--text-main);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.15);
+}
+
+.new-rule-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.4rem 0.85rem;
+  border-radius: 8px;
+  border: none;
+  background: var(--accent);
+  color: #04131c;
+  font-family: var(--font-main);
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.table-scroll {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.alerts-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.alerts-table thead th {
+  padding: 0.68rem 1.1rem;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--text-mute);
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.01);
+}
+
+.alerts-table thead th.col-actions {
+  text-align: right;
+}
+
+.rule-row td {
+  padding: 0.72rem 1.1rem;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+}
+
+.rule-row:last-child td {
+  border-bottom: none;
+}
+
+.rule-row:hover td {
+  background: var(--card-hover);
+}
+
+.compact-list-wrap {
+  display: flex;
+  flex-direction: column;
+}
+
+.compact-list-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.85rem;
+  padding: 0.65rem 1.1rem;
+  border-bottom: 1px solid var(--border);
+  transition: background 0.15s ease;
+}
+
+.compact-list-row:last-child {
+  border-bottom: none;
+}
+
+.compact-list-row:hover {
+  background: var(--card-hover);
+}
+
+.list-row-left {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-width: 0;
+  flex: 1;
+}
+
+.list-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.list-dot.is-on {
+  background: #34d399;
+}
+
+.list-dot.is-off {
+  background: var(--text-mute);
+}
+
+.list-rule-name {
+  font-size: 0.84rem;
+  color: var(--text-main);
+}
+
+.list-row-right {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  flex-shrink: 0;
+}
+
+.list-state-pill {
+  padding: 0.18rem 0.52rem;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  color: var(--text-mute);
+  font-size: 0.66rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.list-state-pill.is-on {
+  color: #34d399;
+  background: rgba(16, 185, 129, 0.1);
+  border-color: rgba(16, 185, 129, 0.3);
+}
+
+.panel-footer {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  padding: 0.68rem 1.1rem;
+  border-top: 1px solid var(--border);
+  background: var(--bg-card);
+}
+
+.footer-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.9rem;
+  flex-wrap: wrap;
+}
+
+.footer-count {
+  font-size: 0.72rem;
+  color: var(--text-mute);
+}
+
+.rows-select-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.72rem;
+  color: var(--text-mute);
+}
+
+.rows-select {
+  padding: 0.2rem 0.45rem;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  color: var(--text-main);
+  font-size: 0.72rem;
+}
+
+.pagination-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+}
+
+.page-ellipsis {
+  padding: 0 0.25rem;
+  font-size: 0.74rem;
+  color: var(--text-mute);
+}
+
+.page-btn {
+  padding: 0.28rem 0.62rem;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  color: var(--text-dim);
+  font-family: var(--font-main);
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.page-btn.page-num {
+  min-width: 28px;
+  text-align: center;
+  padding: 0.28rem 0.45rem;
+}
+
+.page-btn.active {
+  background: var(--accent);
+  color: #04131c;
+  border-color: var(--accent);
+  font-weight: 700;
+}
+
+.page-btn:hover:not(:disabled) {
+  color: var(--text-main);
+  border-color: var(--accent);
+}
+
+.page-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.mono {
+  font-family: var(--font-mono);
+}
 .alerts-body {
   display: grid;
   gap: 1rem;
@@ -2109,18 +2745,18 @@ onMounted(load);
     width: 100%;
   }
 
-  .premium-table.alerts-table thead {
+  .alerts-table thead {
     display: none;
   }
 
-  .premium-table.alerts-table tr {
+  .alerts-table tr {
     display: grid;
     gap: 0.5rem;
     padding: 1rem;
     border-bottom: 1px solid var(--border);
   }
 
-  .premium-table.alerts-table td {
+  .alerts-table td {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -2129,7 +2765,7 @@ onMounted(load);
     border: none;
   }
 
-  .premium-table.alerts-table td::before {
+  .alerts-table td::before {
     content: attr(data-label);
     font-size: 0.68rem;
     font-weight: 800;

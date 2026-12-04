@@ -22,8 +22,8 @@ func GetAuthorizedPatterns(userID int) []string {
 		return []string{".*"}
 	}
 
-	if pattern == "" {
-		return []string{""}
+	if strings.TrimSpace(pattern) == "" {
+		return []string{"^$"}
 	}
 
 	rawPatterns := strings.Split(pattern, ",")

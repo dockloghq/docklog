@@ -1,175 +1,349 @@
 <template>
   <div class="user-manager">
-    <div class="premium-table-container" :class="{ embedded }">
-      <table class="premium-table admin-table">
-        <thead>
-          <tr>
-            <th>User</th>
-            <th>Role</th>
-            <th>Permissions</th>
-            <th>Status</th>
-            <th class="text-right">Actions</th>
-          </tr>
-        </thead>
-        <tbody v-if="nonAdminUsers.length > 0">
-          <tr v-for="u in nonAdminUsers" :key="u.id">
-            <td data-label="User">
-              <div class="user-cell">
-                <div class="mini-avatar">{{ u.username[0]?.toUpperCase() }}</div>
-                <div class="user-info">
-                  <span class="user-name">{{ u.username }}</span>
-                </div>
-              </div>
-            </td>
-            <td data-label="Role">
-              <span
-                :class="['badge', u.is_admin ? 'badge-warning' : 'badge-dim']"
-              >
-                {{ u.is_admin ? "ADMIN" : "STAFF" }}
-              </span>
-            </td>
-            <td data-label="Permissions">
-              <div class="perm-tags">
-                <span v-if="u.is_admin" class="badge badge-success"
-                  >ALL ACCESS</span
-                >
-                <template v-else>
-                  <span v-if="u.can_start" class="badge badge-dim mini"
-                    >START</span
-                  >
-                  <span v-if="u.can_stop" class="badge badge-dim mini"
-                    >STOP</span
-                  >
-                  <span v-if="u.can_restart" class="badge badge-dim mini"
-                    >RESTART</span
-                  >
-                  <span
-                    v-if="envShellPermission && u.can_shell"
-                    class="badge badge-dim mini"
-                    >SHELL</span
-                  >
-                  <span
-                    v-if="!u.can_start && !u.can_stop && !u.can_restart && !(envShellPermission && u.can_shell)"
-                    class="badge badge-dim mini"
-                    >READ-ONLY</span
-                  >
-                </template>
-              </div>
-            </td>
-            <td data-label="Status">
-              <div
-                :class="[
-                  'premium-toggle',
-                  { active: u.is_active, disabled: u.is_admin },
-                ]"
-                @click="!u.is_admin && toggleUserStatus(u)"
-              >
-                <div class="toggle-rail">
-                  <div class="toggle-handle"></div>
-                </div>
-                <span class="status-label">{{
-                  u.is_active ? "Active" : "Disabled"
-                }}</span>
-              </div>
-            </td>
-            <td class="text-right" data-label="Actions">
-              <div class="action-group justify-end" v-if="!u.is_admin">
-                <button
-                  @click="openResetPassword(u)"
-                  class="icon-btn"
-                  data-tooltip="Reset Password"
-                >
-                  <svg
-                    viewBox="0 0 24 24"
-                    width="14"
-                    height="14"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="3"
-                  >
-                    <rect
-                      x="3"
-                      y="11"
-                      width="18"
-                      height="11"
-                      rx="2"
-                      ry="2"
-                    ></rect>
-                    <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
-                  </svg>
-                </button>
-                <button
-                  @click="openPermissions(u)"
-                  class="icon-btn"
-                  data-tooltip="Manage Permissions"
-                >
-                  <svg
-                    viewBox="0 0 24 24"
-                    width="14"
-                    height="14"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="3"
-                  >
-                    <path
-                      d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"
-                    ></path>
-                  </svg>
-                </button>
-                <button
-                  @click="openDeleteConfirm(u)"
-                  class="icon-btn stop"
-                  data-tooltip="Delete User"
-                >
-                  <svg
-                    viewBox="0 0 24 24"
-                    width="14"
-                    height="14"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="3"
-                  >
-                    <polyline points="3 6 5 6 21 6"></polyline>
-                    <path
-                      d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"
-                    ></path>
-                  </svg>
-                </button>
-              </div>
-            </td>
-          </tr>
-        </tbody>
-        <tbody v-else>
-          <tr>
-            <td colspan="5">
-              <div class="empty-state-wrapper">
-                <div class="empty-state-content">
-                  <div class="empty-icon-box">
-                    <svg
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="1.5"
-                    >
-                      <path
-                        d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"
-                      ></path>
-                      <circle cx="9" cy="7" r="4"></circle>
-                      <line x1="23" y1="11" x2="17" y2="11"></line>
-                    </svg>
+    <section class="users-panel">
+      <!-- Unified Toolbar -->
+      <div class="panel-toolbar">
+        <div class="toolbar-left">
+          <div class="toolbar-heading">
+            <span class="admin-eyebrow">ADMIN</span>
+            <h1 class="toolbar-title">Staff management</h1>
+          </div>
+
+          <span class="toolbar-divider" aria-hidden="true"></span>
+
+          <div class="filter-pills">
+            <button
+              type="button"
+              class="filter-pill"
+              :class="{ active: statusFilter === 'all' }"
+              @click="statusFilter = 'all'"
+            >
+              <span>All</span>
+              <span class="pill-count">{{ nonAdminUsers.length }}</span>
+            </button>
+            <button
+              type="button"
+              class="filter-pill"
+              :class="{ active: statusFilter === 'active' }"
+              @click="statusFilter = 'active'"
+            >
+              <span>Active</span>
+              <span class="pill-count">{{ activeStaffCount }}</span>
+            </button>
+            <button
+              type="button"
+              class="filter-pill"
+              :class="{ active: statusFilter === 'disabled' }"
+              @click="statusFilter = 'disabled'"
+            >
+              <span>Disabled</span>
+              <span class="pill-count">{{ disabledStaffCount }}</span>
+            </button>
+          </div>
+
+          <div class="status-pills">
+            <span class="status-pill" :class="isSystemOnline ? 'online' : 'neutral'">
+              <span class="status-dot-live" :class="{ offline: !isSystemOnline }"></span>
+              {{ isSystemOnline ? 'System Online' : 'Connecting...' }}
+            </span>
+            <router-link v-if="auditCount !== null" to="/audit" class="status-pill neutral mono">
+              Audit: {{ auditCount }} events
+            </router-link>
+            <router-link to="/alerts" class="status-pill warning mono">
+              {{ alertsCount }} Alerts
+            </router-link>
+          </div>
+        </div>
+
+        <div class="toolbar-right">
+          <div class="search-box">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="11" cy="11" r="8"></circle>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
+            <input
+              v-model="searchQuery"
+              type="text"
+              class="search-input"
+              placeholder="Filter users..."
+              aria-label="Filter users"
+            />
+            <button
+              v-if="searchQuery"
+              type="button"
+              class="search-clear"
+              @click="searchQuery = ''"
+              title="Clear filter"
+            >
+              ×
+            </button>
+          </div>
+
+          <div class="view-switch" role="group" aria-label="View mode">
+            <button
+              type="button"
+              class="view-btn"
+              :class="{ active: viewMode === 'table' }"
+              @click="viewMode = 'table'"
+            >
+              Table
+            </button>
+            <button
+              type="button"
+              class="view-btn"
+              :class="{ active: viewMode === 'list' }"
+              @click="viewMode = 'list'"
+            >
+              List
+            </button>
+          </div>
+
+          <button type="button" class="add-user-btn" @click="openCreateModal">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5">
+              <line x1="12" y1="5" x2="12" y2="19"></line>
+              <line x1="5" y1="12" x2="19" y2="12"></line>
+            </svg>
+            <span>Add user</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Table View -->
+      <div v-if="viewMode === 'table'" class="table-scroll">
+        <table class="users-table">
+          <thead>
+            <tr>
+              <th>USER</th>
+              <th>ROLE</th>
+              <th>PERMISSIONS</th>
+              <th>STATUS</th>
+              <th>SCOPE</th>
+              <th class="text-right">ACTIONS</th>
+            </tr>
+          </thead>
+          <tbody v-if="paginatedUsers.length > 0">
+            <tr v-for="u in paginatedUsers" :key="u.id" class="user-row">
+              <td data-label="User">
+                <div class="user-cell">
+                  <div class="user-avatar" :class="u.is_admin ? 'is-admin' : 'is-staff'">
+                    {{ u.username?.[0]?.toUpperCase() || '?' }}
                   </div>
-                  <h4 class="empty-title">No Staff Members</h4>
-                  <p class="empty-text">
-                    Click the 'Add User' button to create your first staff
-                    account.
-                  </p>
+                  <div class="user-meta">
+                    <div class="user-name-line">
+                      <span class="user-name">{{ u.username }}</span>
+                      <span v-if="isCurrentUser(u)" class="you-badge">YOU</span>
+                    </div>
+                    <span class="user-sub mono">{{ userSubtitle(u) }}</span>
+                  </div>
                 </div>
-              </div>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
+              </td>
+              <td data-label="Role">
+                <span class="role-badge" :class="u.is_admin ? 'is-admin' : 'is-staff'">
+                  {{ u.is_admin ? "ADMIN" : "STAFF" }}
+                </span>
+              </td>
+              <td data-label="Permissions">
+                <div class="perm-cell" :title="permissionTooltip(u)">
+                  <span class="perm-tier-badge" :class="permissionTier(u).cls">
+                    {{ permissionTier(u).label }}
+                  </span>
+                </div>
+              </td>
+              <td data-label="Status">
+                <div
+                  class="status-toggle"
+                  :class="{ active: u.is_active, disabled: u.is_admin }"
+                  @click="!u.is_admin && toggleUserStatus(u)"
+                  :title="u.is_admin ? 'Admin accounts remain active' : 'Toggle account active status'"
+                >
+                  <div class="toggle-rail">
+                    <div class="toggle-handle"></div>
+                  </div>
+                  <span class="status-label" :class="u.is_active ? 'is-active' : 'is-disabled'">
+                    {{ u.is_active ? "ACTIVE" : "DISABLED" }}
+                  </span>
+                </div>
+              </td>
+              <td data-label="Scope">
+                <span class="scope-text mono" :title="u.allowed_containers || 'All containers'">
+                  {{ scopeSummary(u) }}
+                </span>
+              </td>
+              <td class="text-right" data-label="Actions">
+                <div class="action-group justify-end">
+                  <button
+                    type="button"
+                    @click="openResetPassword(u)"
+                    class="row-action-btn"
+                    :disabled="u.is_admin"
+                    :title="u.is_admin ? 'Use Settings to change own password' : 'Reset Password'"
+                  >
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+                      <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+                      <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+                    </svg>
+                  </button>
+                  <button
+                    type="button"
+                    @click="openPermissions(u)"
+                    class="row-action-btn"
+                    :disabled="u.is_admin"
+                    :title="u.is_admin ? 'Admins have full permissions' : 'Manage Permissions'"
+                  >
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+                      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+                    </svg>
+                  </button>
+                  <span class="action-sep" aria-hidden="true"></span>
+                  <button
+                    type="button"
+                    @click="openDeleteConfirm(u)"
+                    class="row-action-btn danger"
+                    :disabled="u.is_admin"
+                    :title="u.is_admin ? 'Admin accounts cannot be deleted' : 'Delete User'"
+                  >
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+                      <polyline points="3 6 5 6 21 6"></polyline>
+                      <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                    </svg>
+                  </button>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+          <tbody v-else>
+            <tr>
+              <td colspan="6">
+                <div class="empty-state-wrapper">
+                  <div class="empty-state-content">
+                    <div class="empty-icon-box">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                        <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+                        <circle cx="9" cy="7" r="4"></circle>
+                        <line x1="23" y1="11" x2="17" y2="11"></line>
+                      </svg>
+                    </div>
+                    <h4 class="empty-title">{{ searchQuery || statusFilter !== 'all' ? 'No Matching Staff' : 'No Staff Members' }}</h4>
+                    <p class="empty-text">
+                      {{ searchQuery || statusFilter !== 'all' ? 'Try adjusting your status filter or search query.' : "Click 'Add user' to create your first staff account." }}
+                    </p>
+                  </div>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- Compact List View -->
+      <div v-else class="compact-list-wrap">
+        <div v-if="paginatedUsers.length === 0" class="empty-state-wrapper">
+          <div class="empty-state-content">
+            <h4 class="empty-title">{{ searchQuery || statusFilter !== 'all' ? 'No Matching Staff' : 'No Staff Members' }}</h4>
+            <p class="empty-text">
+              {{ searchQuery || statusFilter !== 'all' ? 'Try adjusting your status filter or search query.' : "Click 'Add user' to create your first staff account." }}
+            </p>
+          </div>
+        </div>
+        <div
+          v-else
+          v-for="u in paginatedUsers"
+          :key="'list-' + u.id"
+          class="compact-list-row"
+        >
+          <div class="list-row-left">
+            <span class="list-dot" :class="u.is_active ? 'is-active' : 'is-disabled'"></span>
+            <span class="list-username">{{ u.username }}</span>
+            <span v-if="isCurrentUser(u)" class="you-badge">YOU</span>
+            <span class="list-sub mono">{{ userSubtitle(u) }}</span>
+          </div>
+
+          <div class="list-row-right">
+            <span class="role-badge" :class="u.is_admin ? 'is-admin' : 'is-staff'">
+              {{ u.is_admin ? "ADMIN" : "STAFF" }}
+            </span>
+            <span class="perm-tier-badge" :class="permissionTier(u).cls" :title="permissionTooltip(u)">
+              {{ permissionTier(u).label }}
+            </span>
+            <span class="list-status-text" :class="u.is_active ? 'is-active' : 'is-disabled'">
+              {{ u.is_active ? "ACTIVE" : "DISABLED" }}
+            </span>
+            <div v-if="!u.is_admin" class="list-actions">
+              <button type="button" class="row-action-btn mini" @click="openResetPassword(u)" title="Reset Password">
+                <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
+                  <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+                  <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+                </svg>
+              </button>
+              <button type="button" class="row-action-btn mini" @click="openPermissions(u)" title="Manage Permissions">
+                <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+                </svg>
+              </button>
+              <button type="button" class="row-action-btn mini danger" @click="openDeleteConfirm(u)" title="Delete User">
+                <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
+                  <polyline points="3 6 5 6 21 6"></polyline>
+                  <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                </svg>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Footer Pagination -->
+      <div class="panel-footer">
+        <div class="footer-meta">
+          <span class="footer-count mono">
+            <template v-if="filteredUsers.length > 0">
+              Showing {{ pageStart }}–{{ pageEnd }} of {{ filteredUsers.length }} account{{ filteredUsers.length === 1 ? '' : 's' }}
+            </template>
+            <template v-else>
+              Showing 0 accounts
+            </template>
+          </span>
+          <label class="rows-select-wrap">
+            <span>Rows:</span>
+            <select v-model.number="pageSize" class="rows-select mono">
+              <option :value="10">10</option>
+              <option :value="25">25</option>
+              <option :value="50">50</option>
+              <option :value="100">100</option>
+            </select>
+          </label>
+        </div>
+        <div v-if="totalPages > 1" class="pagination-controls">
+          <button
+            type="button"
+            class="page-btn"
+            :disabled="currentPage <= 1"
+            @click="currentPage -= 1"
+          >
+            &lt; Prev
+          </button>
+          <template v-for="(p, idx) in paginationItems" :key="`up-${idx}-${p}`">
+            <span v-if="p === '...'" class="page-ellipsis">…</span>
+            <button
+              v-else
+              type="button"
+              class="page-btn page-num"
+              :class="{ active: p === currentPage }"
+              @click="currentPage = p"
+            >
+              {{ p }}
+            </button>
+          </template>
+          <button
+            type="button"
+            class="page-btn"
+            :disabled="currentPage >= totalPages"
+            @click="currentPage += 1"
+          >
+            Next &gt;
+          </button>
+        </div>
+      </div>
+    </section>
 
     <!-- IMPROVED CREATE/EDIT MODAL -->
     <Teleport to="body">
@@ -528,8 +702,8 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from "vue";
-import { showToast, dockerEnabled, kubernetesEnabled } from "../utils/sharedState";
+import { ref, computed, watch, onMounted } from "vue";
+import { showToast, dockerEnabled, kubernetesEnabled, buildPaginationPages } from "../utils/sharedState";
 import { sharedState } from "../utils/sharedState";
 import { apiFetch } from "../utils/apiFetch";
 import { apiErrorMessage, readApiError } from "../utils/authSession";
@@ -537,8 +711,16 @@ import { apiErrorMessage, readApiError } from "../utils/authSession";
 const props = defineProps({
   token: String,
   embedded: { type: Boolean, default: false },
+  auditCount: { type: Number, default: null },
+  alertsCount: { type: Number, default: 0 },
 });
 const emit = defineEmits(["update-count"]);
+
+const statusFilter = ref("all");
+const searchQuery = ref("");
+const viewMode = ref("table");
+const currentPage = ref(1);
+const pageSize = ref(10);
 
 const envShellPermission = computed(() => sharedState.envShellPermission === true);
 const showKubernetesVisibility = computed(() => kubernetesEnabled());
@@ -614,6 +796,113 @@ const activeUser = computed(() =>
 const nonAdminUsers = computed(() =>
   staffUsers.value.filter((u) => !u.is_admin),
 );
+const activeStaffCount = computed(() =>
+  nonAdminUsers.value.filter((u) => u.is_active).length,
+);
+const disabledStaffCount = computed(() =>
+  nonAdminUsers.value.filter((u) => !u.is_active).length,
+);
+
+const filteredUsers = computed(() => {
+  let list = nonAdminUsers.value;
+  if (statusFilter.value === "active") {
+    list = list.filter((u) => u.is_active);
+  } else if (statusFilter.value === "disabled") {
+    list = list.filter((u) => !u.is_active);
+  }
+  const q = searchQuery.value.trim().toLowerCase();
+  if (q) {
+    list = list.filter((u) => {
+      const scopeStr = (u.allowed_containers || "").toLowerCase();
+      return (
+        (u.username || "").toLowerCase().includes(q) ||
+        scopeStr.includes(q)
+      );
+    });
+  }
+  return list;
+});
+
+const totalPages = computed(() =>
+  Math.max(1, Math.ceil(filteredUsers.value.length / pageSize.value)),
+);
+
+const paginationItems = computed(() =>
+  buildPaginationPages(currentPage.value, totalPages.value),
+);
+
+const paginatedUsers = computed(() => {
+  const start = (currentPage.value - 1) * pageSize.value;
+  return filteredUsers.value.slice(start, start + pageSize.value);
+});
+
+const pageStart = computed(() =>
+  filteredUsers.value.length === 0 ? 0 : (currentPage.value - 1) * pageSize.value + 1,
+);
+
+const pageEnd = computed(() =>
+  Math.min(currentPage.value * pageSize.value, filteredUsers.value.length),
+);
+
+const isSystemOnline = computed(() =>
+  Number(sharedState.systemStats?.total_memory || 0) > 0 ||
+  Boolean(sharedState.dockerAvailable) ||
+  Boolean(sharedState.k8sAvailable),
+);
+
+watch([searchQuery, statusFilter, pageSize], () => {
+  currentPage.value = 1;
+});
+
+watch(totalPages, (tp) => {
+  if (currentPage.value > tp) currentPage.value = tp;
+});
+
+const isCurrentUser = (u) =>
+  Boolean(sharedState.currentUser?.username) &&
+  sharedState.currentUser.username === u.username;
+
+const userSubtitle = (u) => {
+  if (u.is_admin) return "Administrator • Full access";
+  if (u.is_restricted_access) return "Restricted container scope";
+  return "All containers";
+};
+
+const scopeSummary = (u) => {
+  if (u.is_admin || !u.is_restricted_access) return "All resources";
+  const raw = (u.allowed_containers || "").trim();
+  if (!raw || raw === "^$") return "None";
+  return raw;
+};
+
+const permissionTier = (u) => {
+  if (u.is_admin) {
+    return { label: "FULL ACCESS", cls: "tier-full" };
+  }
+  const hasStart = Boolean(u.can_start);
+  const hasStop = Boolean(u.can_stop);
+  const hasRestart = Boolean(u.can_restart);
+  const hasDelete = Boolean(u.can_delete);
+  const hasShell = Boolean(envShellPermission.value && u.can_shell);
+  if (hasStart && hasStop && hasRestart && hasDelete) {
+    return { label: "FULL ACCESS", cls: "tier-full" };
+  }
+  if (hasStart || hasStop || hasRestart || hasDelete || hasShell) {
+    return { label: "OPERATOR", cls: "tier-operator" };
+  }
+  return { label: "READ-ONLY", cls: "tier-readonly" };
+};
+
+const permissionTooltip = (u) => {
+  if (u.is_admin) return "All permissions granted";
+  const perms = [];
+  if (u.can_start) perms.push("START");
+  if (u.can_stop) perms.push("STOP");
+  if (u.can_restart) perms.push("RESTART");
+  if (u.can_delete) perms.push("DELETE");
+  if (envShellPermission.value && u.can_shell) perms.push("SHELL");
+  return perms.length ? perms.join(", ") : "Read-only access";
+};
 const isRestricted = computed(() =>
   showCreateModal.value
     ? newUser.value.is_restricted
@@ -1017,23 +1306,711 @@ onMounted(fetchStaff);
 </script>
 
 <style scoped>
-/* Table Container & Centered Empty State */
-.premium-table-container {
+.users-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100vh - 108px);
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  overflow: hidden;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+.panel-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem 1rem;
+  padding: 0.75rem 1.1rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-card);
+}
+
+.toolbar-left {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.7rem;
+  min-width: 0;
+}
+
+.toolbar-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.admin-eyebrow {
+  padding: 0.16rem 0.48rem;
+  border-radius: 6px;
+  font-size: 0.65rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  background: rgba(var(--accent-rgb), 0.14);
+  color: var(--accent);
+  border: 1px solid rgba(var(--accent-rgb), 0.3);
+}
+
+.toolbar-title {
+  margin: 0;
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: var(--text-main);
+  letter-spacing: -0.01em;
+}
+
+.toolbar-divider {
+  width: 1px;
+  height: 18px;
+  background: var(--border);
+}
+
+.filter-pills {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  gap: 2px;
+}
+
+.filter-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.28rem 0.65rem;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-dim);
+  font-family: var(--font-main);
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.filter-pill:hover {
+  color: var(--text-main);
+}
+
+.filter-pill.active {
+  background: var(--accent);
+  color: #04131c;
+}
+
+.pill-count {
+  padding: 0.04rem 0.38rem;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.filter-pill.active .pill-count {
+  background: rgba(4, 19, 28, 0.18);
+}
+
+.status-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+  padding: 0.24rem 0.6rem;
+  border-radius: 7px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  border: 1px solid var(--border);
+  text-decoration: none;
+}
+
+.status-pill.online {
+  color: #34d399;
+  background: rgba(16, 185, 129, 0.08);
+  border-color: rgba(16, 185, 129, 0.25);
+}
+
+.status-dot-live {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #34d399;
+  box-shadow: 0 0 6px rgba(52, 211, 153, 0.75);
+}
+
+.status-pill.neutral {
+  color: var(--text-dim);
+  background: var(--bg-subtle);
+}
+
+.status-pill.neutral:hover {
+  color: var(--text-main);
+  border-color: var(--accent);
+}
+
+.status-pill.warning {
+  color: #fbbf24;
+  background: rgba(245, 158, 11, 0.08);
+  border-color: rgba(245, 158, 11, 0.28);
+}
+
+.status-pill.warning:hover {
+  border-color: #fbbf24;
+}
+
+.toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  flex-wrap: wrap;
+}
+
+.search-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+  color: var(--text-mute);
+  padding: 0;
+  border: none;
+  background: transparent;
+  border-radius: 0;
+  min-width: 0;
+  box-shadow: none;
+}
+
+.search-box:focus-within {
+  border: none;
+  background: transparent;
+  box-shadow: none;
+}
+
+.search-box svg {
+  position: absolute;
+  left: 0.65rem;
+  pointer-events: none;
+}
+
+.search-input {
+  width: 195px;
+  padding: 0.38rem 1.75rem 0.38rem 2rem;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  color: var(--text-main);
+  font-family: var(--font-main);
+  font-size: 0.78rem;
+  font-weight: 500;
+  outline: none;
+  transition: border-color 0.15s ease;
+}
+
+.search-input:focus {
+  border-color: var(--accent);
+}
+
+.search-clear {
+  position: absolute;
+  right: 0.45rem;
+  border: none;
+  background: transparent;
+  color: var(--text-mute);
+  cursor: pointer;
+  font-size: 0.95rem;
+  line-height: 1;
+}
+
+.view-switch {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+}
+
+.view-btn {
+  padding: 0.3rem 0.65rem;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-dim);
+  font-family: var(--font-main);
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.view-btn.active {
+  background: var(--bg-card);
+  color: var(--text-main);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.15);
+}
+
+.add-user-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.4rem 0.85rem;
+  border-radius: 8px;
+  border: none;
+  background: var(--accent);
+  color: #04131c;
+  font-family: var(--font-main);
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: filter 0.15s ease;
+}
+
+.add-user-btn:hover {
+  filter: brightness(1.08);
+}
+
+.table-scroll {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.users-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.users-table thead th {
+  padding: 0.68rem 1.1rem;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--text-mute);
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.01);
+}
+
+.users-table thead th.text-right {
+  text-align: right;
+}
+
+.user-row td {
+  padding: 0.72rem 1.1rem;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+}
+
+.user-row:last-child td {
+  border-bottom: none;
+}
+
+.user-row:hover td {
+  background: var(--card-hover);
+}
+
+.user-cell {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.user-avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.82rem;
+  font-weight: 800;
+  flex-shrink: 0;
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  color: var(--text-main);
+}
+
+.user-avatar.is-admin {
+  background: rgba(var(--accent-rgb), 0.14);
+  color: var(--accent);
+  border-color: rgba(var(--accent-rgb), 0.28);
+}
+
+.user-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+  min-width: 0;
+}
+
+.user-name-line {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.user-name {
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.you-badge {
+  padding: 0.08rem 0.38rem;
+  border-radius: 4px;
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  background: rgba(var(--accent-rgb), 0.16);
+  color: var(--accent);
+}
+
+.user-sub {
+  font-size: 0.71rem;
+  color: var(--text-mute);
+}
+
+.role-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.18rem 0.52rem;
+  border-radius: 6px;
+  font-size: 0.67rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  border: 1px solid var(--border);
+}
+
+.role-badge.is-admin {
+  color: var(--accent);
+  background: rgba(var(--accent-rgb), 0.12);
+  border-color: rgba(var(--accent-rgb), 0.3);
+}
+
+.role-badge.is-staff {
+  color: var(--text-dim);
+  background: var(--bg-subtle);
+}
+
+.perm-tier-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.18rem 0.55rem;
+  border-radius: 6px;
+  font-size: 0.67rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  border: 1px solid var(--border);
+}
+
+.perm-tier-badge.tier-full {
+  color: #fbbf24;
+  background: rgba(245, 158, 11, 0.1);
+  border-color: rgba(245, 158, 11, 0.32);
+}
+
+.perm-tier-badge.tier-operator {
+  color: var(--accent);
+  background: rgba(var(--accent-rgb), 0.1);
+  border-color: rgba(var(--accent-rgb), 0.3);
+}
+
+.perm-tier-badge.tier-readonly {
+  color: var(--text-dim);
+  background: var(--bg-subtle);
+}
+
+.status-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  cursor: pointer;
+  user-select: none;
+}
+
+.status-toggle.disabled {
+  cursor: not-allowed;
+  opacity: 0.78;
+}
+
+.status-toggle .toggle-rail {
+  width: 34px;
+  height: 18px;
+  border-radius: 999px;
+  background: var(--border);
+  position: relative;
+  transition: background 0.2s ease;
+}
+
+.status-toggle.active .toggle-rail {
+  background: #10b981;
+}
+
+.status-toggle .toggle-handle {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  transition: transform 0.2s ease;
+}
+
+.status-toggle.active .toggle-handle {
+  transform: translateX(16px);
+}
+
+.status-label,
+.list-status-text {
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.status-label.is-active,
+.list-status-text.is-active {
+  color: #34d399;
+}
+
+.status-label.is-disabled,
+.list-status-text.is-disabled {
+  color: var(--text-mute);
+}
+
+.scope-text {
+  font-size: 0.74rem;
+  color: var(--text-dim);
+  max-width: 210px;
+  display: inline-block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.action-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.action-sep {
+  width: 1px;
+  height: 16px;
+  background: var(--border);
+  margin: 0 0.15rem;
+}
+
+.row-action-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  color: var(--text-dim);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.row-action-btn.mini {
+  width: 26px;
+  height: 26px;
+}
+
+.row-action-btn:hover:not(:disabled) {
+  color: var(--text-main);
+  border-color: var(--accent);
+}
+
+.row-action-btn.danger:hover:not(:disabled) {
+  color: #f87171;
+  border-color: rgba(248, 113, 113, 0.5);
+}
+
+.row-action-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+/* Compact List View */
+.compact-list-wrap {
   display: flex;
   flex-direction: column;
 }
 
-.premium-table {
-  width: 100%;
+.compact-list-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.85rem;
+  padding: 0.65rem 1.1rem;
+  border-bottom: 1px solid var(--border);
+  transition: background 0.15s ease;
+}
+
+.compact-list-row:last-child {
+  border-bottom: none;
+}
+
+.compact-list-row:hover {
+  background: var(--card-hover);
+}
+
+.list-row-left {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-width: 0;
   flex: 1;
+}
+
+.list-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.list-dot.is-active {
+  background: #34d399;
+}
+
+.list-dot.is-disabled {
+  background: var(--text-mute);
+}
+
+.list-username {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.list-sub {
+  font-size: 0.72rem;
+  color: var(--text-mute);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.list-row-right {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  flex-shrink: 0;
+}
+
+.list-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin-left: 0.25rem;
+}
+
+/* Footer */
+.panel-footer {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.68rem 1.1rem;
+  border-top: 1px solid var(--border);
+  background: var(--bg-card);
+}
+
+.footer-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.9rem;
+  flex-wrap: wrap;
+}
+
+.footer-count {
+  font-size: 0.72rem;
+  color: var(--text-mute);
+}
+
+.rows-select-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.72rem;
+  color: var(--text-mute);
+}
+
+.rows-select {
+  padding: 0.2rem 0.45rem;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  color: var(--text-main);
+  font-size: 0.72rem;
+}
+
+.pagination-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+}
+
+.page-ellipsis {
+  padding: 0 0.25rem;
+  font-size: 0.74rem;
+  color: var(--text-mute);
+}
+
+.page-btn {
+  padding: 0.28rem 0.62rem;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  color: var(--text-dim);
+  font-family: var(--font-main);
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.page-btn.page-num {
+  min-width: 28px;
+  text-align: center;
+  padding: 0.28rem 0.45rem;
+}
+
+.page-btn.active {
+  background: var(--accent);
+  color: #04131c;
+  border-color: var(--accent);
+  font-weight: 700;
+}
+
+.page-btn:hover:not(:disabled) {
+  color: var(--text-main);
+  border-color: var(--accent);
+}
+
+.page-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.mono {
+  font-family: var(--font-mono);
 }
 
 .empty-state-wrapper {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 5rem 0;
-  min-height: 350px;
+  padding: 4rem 1rem;
+  min-height: 260px;
 }
 
 .empty-state-content {
@@ -1683,36 +2660,29 @@ onMounted(fetchStaff);
 }
 
 @media (max-width: 850px) {
-  .premium-table thead {
+  .users-table thead {
     display: none;
   }
-  .premium-table, .premium-table tbody, .premium-table tr, .premium-table td {
+  .users-table, .users-table tbody, .users-table tr, .users-table td {
     display: block;
     width: 100%;
   }
-  .premium-table-container {
-    background: transparent;
-    border: none;
-    box-shadow: none;
-    min-height: auto;
-  }
-  .premium-table tbody tr {
-    margin-bottom: 1.25rem;
-    padding: 1.25rem;
+  .users-table tbody tr {
+    margin-bottom: 1rem;
+    padding: 1rem;
     background: var(--bg-card);
     border: 1px solid var(--border);
-    border-radius: 20px;
-    box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1);
+    border-radius: 14px;
   }
-  .premium-table tbody tr td {
-    padding: 0.6rem 0;
+  .users-table tbody tr td {
+    padding: 0.45rem 0;
     border: none;
     text-align: left !important;
     display: flex;
     flex-direction: column;
-    gap: 0.35rem;
+    gap: 0.3rem;
   }
-  .premium-table tbody tr td::before {
+  .users-table tbody tr td::before {
     content: attr(data-label);
     display: block;
     font-size: 0.65rem;
@@ -1723,8 +2693,8 @@ onMounted(fetchStaff);
   }
   .action-group {
     justify-content: flex-start !important;
-    margin-top: 0.5rem;
-    gap: 0.75rem;
+    margin-top: 0.35rem;
+    gap: 0.5rem;
     flex-direction: row !important;
   }
   .perm-tags {
@@ -1733,10 +2703,10 @@ onMounted(fetchStaff);
 }
 
 @media (max-width: 480px) {
-  .premium-table tbody tr {
-    padding: 1rem;
-    margin-bottom: 1rem;
-    border-radius: 16px;
+  .users-table tbody tr {
+    padding: 0.85rem;
+    margin-bottom: 0.85rem;
+    border-radius: 12px;
   }
   .modal-card {
     padding: 1.25rem;
