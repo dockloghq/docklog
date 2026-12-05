@@ -106,10 +106,11 @@
       </div>
     </div>
 
-    <!-- Bottom Actions Toolbar (Hidden when metricsOnly is true) -->
-    <div v-if="!metricsOnly" class="hover-card-actions">
+    <!-- Bottom Actions Toolbar -->
+    <div class="hover-card-actions">
       <!-- Logs View Button (Logs stream) -->
       <button
+        v-if="!metricsOnly"
         type="button"
         class="card-action-btn"
         @click.stop="goToLogs"
@@ -123,8 +124,22 @@
         </svg>
       </button>
 
+      <!-- Container Metrics Button -->
+      <button
+        type="button"
+        class="card-action-btn"
+        @click.stop="goToMetrics"
+        title="View container metrics"
+        aria-label="View container metrics"
+      >
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+          <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
+        </svg>
+      </button>
+
       <!-- Terminal / Shell Button -->
       <button
+        v-if="canShell"
         type="button"
         class="card-action-btn"
         @click.stop="goToShell"
@@ -158,7 +173,7 @@
 <script setup>
 import { computed } from 'vue';
 import { useRouter } from 'vue-router';
-import { sharedState, formatBytes, formatShortUptime } from '../utils/sharedState';
+import { sharedState, formatBytes, formatShortUptime, userCanShell } from '../utils/sharedState';
 import { logsRouteForContainer } from '../utils/logRoutes';
 
 const props = defineProps({
@@ -326,9 +341,19 @@ const cardPositionStyle = computed(() => {
   };
 });
 
+const canShell = computed(
+  () => userCanShell(sharedState.currentUser) && props.container?.state === 'running'
+);
+
 function goToLogs() {
   if (props.container?.id) {
     router.push(logsRouteForContainer(props.container));
+  }
+}
+
+function goToMetrics() {
+  if (props.container?.id) {
+    router.push({ path: `/containers/${props.container.id}/metrics` });
   }
 }
 

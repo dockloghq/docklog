@@ -157,6 +157,21 @@ func (h *liveStatsHub) latestFresh(longID string, maxAge time.Duration) (float64
 	return stream.last.CPU, stream.last.Memory, true
 }
 
+func (h *liveStatsHub) latestFullFresh(longID string, maxAge time.Duration) (liveContainerStat, bool) {
+	h.mu.Lock()
+	stream := h.streams[longID]
+	h.mu.Unlock()
+	if stream == nil {
+		return liveContainerStat{}, false
+	}
+	stream.mu.Lock()
+	defer stream.mu.Unlock()
+	if stream.last == nil || time.Since(stream.lastAt) > maxAge {
+		return liveContainerStat{}, false
+	}
+	return *stream.last, true
+}
+
 func (s *containerStatsStream) broadcast(stat liveContainerStat) {
 	s.mu.Lock()
 	copyVal := stat

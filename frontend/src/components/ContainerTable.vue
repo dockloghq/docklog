@@ -6,16 +6,21 @@
         <thead>
           <tr>
             <th>Container</th>
-            <th>Image</th>
-            <th>Resources</th>
-            <th>Created</th>
-            <th>Status</th>
+            <th v-if="isColVisible('image')">Image</th>
+            <th v-if="isColVisible('cpu')">CPU</th>
+            <th v-if="isColVisible('memory')">Memory</th>
+            <th v-if="isColVisible('uptime')">Uptime</th>
+            <th v-if="isColVisible('network')">Network</th>
+            <th v-if="isColVisible('disk')">Disk I/O</th>
+            <th v-if="isColVisible('ports')">Ports</th>
+            <th v-if="isColVisible('created')">Created</th>
+            <th v-if="isColVisible('status')">Status</th>
             <th class="text-right">Actions</th>
           </tr>
         </thead>
         <tbody v-if="loading">
           <tr>
-            <td colspan="6">
+            <td :colspan="visibleColCount">
               <div class="table-loading">
                 <div class="shimmer"></div>
               </div>
@@ -28,8 +33,6 @@
             :key="c.id"
             class="container-row"
             :class="{ 'is-running': c.state === 'running', 'is-hovered': showInlineStats && activeLiveId === c.id }"
-            @mouseenter="handleRowMouseEnter(c, $event)"
-            @mouseleave="handleRowMouseLeave"
           >
             <td data-label="Container">
               <div class="name-cell clickable" @click="goToDetail(c.id)">
@@ -43,6 +46,8 @@
                     :to="`/containers/${encodeURIComponent(c.id)}`"
                     class="row-detail-link"
                     @click.stop
+                    @mouseenter="handleRowMouseEnter(c, $event)"
+                    @mouseleave="handleRowMouseLeave"
                   >
                     <span class="container-title">{{ c.name }}</span>
                   </router-link>
@@ -51,7 +56,7 @@
               </div>
             </td>
 
-            <td data-label="Image">
+            <td v-if="isColVisible('image')" data-label="Image">
               <div class="image-cell">
                 <span class="image-name" :title="c.image">{{ splitImageRef(c.image).repo }}</span>
                 <span v-if="splitImageRef(c.image).tag" class="image-tag-pill mono">
@@ -60,28 +65,88 @@
               </div>
             </td>
 
-            <td data-label="Resources">
-              <div v-if="c.state === 'running'" class="resource-cell">
+            <td v-if="isColVisible('cpu')" data-label="CPU">
+              <div
+                v-if="c.state === 'running'"
+                class="resource-cell"
+                :title="`CPU now: ${formatCpuMetric(c.cpu)} · 1m avg: ${formatCpuMetric(getOneMinStats(c).cpuAvg)}`"
+              >
                 <div class="resource-nums mono">
                   <span class="res-cpu" :class="{ 'is-hot': isHighCpu(c.cpu) }">{{ formatCpuMetric(c.cpu) }}</span>
-                  <span class="res-mem">{{ formatCompactBytesSpace(c.memory) }}</span>
+                  <span class="res-1m">1m {{ formatCpuMetric(getOneMinStats(c).cpuAvg) }}</span>
                 </div>
                 <div class="resource-track">
                   <div
-                    class="resource-fill"
+                    class="resource-fill cpu"
                     :class="{ 'is-hot': isHighCpu(c.cpu) }"
-                    :style="{ width: `${resourceBarPct(c)}%` }"
+                    :style="{ width: `${cpuBarPct(c)}%` }"
                   ></div>
                 </div>
               </div>
               <span v-else class="text-mute mono">—</span>
             </td>
 
-            <td data-label="Created">
+            <td v-if="isColVisible('memory')" data-label="Memory">
+              <div
+                v-if="c.state === 'running'"
+                class="resource-cell"
+                :title="`MEM now: ${formatCompactBytesSpace(c.memory)} · 1m avg: ${formatCompactBytesSpace(getOneMinStats(c).memAvg)}`"
+              >
+                <div class="resource-nums mono">
+                  <span class="res-mem">{{ formatCompactBytesSpace(c.memory) }}</span>
+                  <span class="res-1m">1m {{ formatCompactBytesSpace(getOneMinStats(c).memAvg) }}</span>
+                </div>
+                <div class="resource-track">
+                  <div
+                    class="resource-fill mem"
+                    :style="{ width: `${memBarPct(c)}%` }"
+                  ></div>
+                </div>
+              </div>
+              <span v-else class="text-mute mono">—</span>
+            </td>
+
+            <td v-if="isColVisible('uptime')" data-label="Uptime">
+              <span v-if="c.state === 'running'" class="uptime-pill mono" :title="c.status">
+                {{ formatShortUptime(c.status, c.state) || 'Running' }}
+              </span>
+              <span v-else class="text-mute mono">—</span>
+            </td>
+
+            <td v-if="isColVisible('network')" data-label="Network">
+              <div v-if="c.state === 'running'" class="io-cell mono">
+                <div class="io-row">
+                  <span class="io-badge io-down">↓ {{ formatRateShort(getNetRxRate(c)) }}</span>
+                  <span class="io-badge io-up">↑ {{ formatRateShort(getNetTxRate(c)) }}</span>
+                </div>
+                <div class="io-sub">Total {{ formatCompactBytesSpace(getNetRx(c)) }} / {{ formatCompactBytesSpace(getNetTx(c)) }}</div>
+              </div>
+              <span v-else class="text-mute mono">—</span>
+            </td>
+
+            <td v-if="isColVisible('disk')" data-label="Disk I/O">
+              <div v-if="c.state === 'running'" class="io-cell mono">
+                <div class="io-row">
+                  <span class="io-badge io-read">R {{ formatCompactBytesSpace(getBlkRead(c)) }}</span>
+                  <span class="io-badge io-write">W {{ formatCompactBytesSpace(getBlkWrite(c)) }}</span>
+                </div>
+                <div class="io-sub">{{ formatRateShort(getBlkReadRate(c)) }} / {{ formatRateShort(getBlkWriteRate(c)) }}</div>
+              </div>
+              <span v-else class="text-mute mono">—</span>
+            </td>
+
+            <td v-if="isColVisible('ports')" data-label="Ports">
+              <span v-if="formatPortsBrief(c.ports)" class="ports-cell mono" :title="(c.ports || []).join(', ')">
+                {{ formatPortsBrief(c.ports) }}
+              </span>
+              <span v-else class="text-mute mono">—</span>
+            </td>
+
+            <td v-if="isColVisible('created')" data-label="Created">
               <span class="date-label">{{ formatDate(c.created) }}</span>
             </td>
 
-            <td data-label="Status">
+            <td v-if="isColVisible('status')" data-label="Status">
               <div
                 class="status-pill"
                 :class="c.state === 'running' ? 'is-running' : 'is-stopped'"
@@ -133,7 +198,7 @@
         </tbody>
         <tbody v-else>
           <tr>
-            <td colspan="6">
+            <td :colspan="visibleColCount">
               <div class="empty-state-wrapper">
                 <div class="empty-state-content">
                   <div class="empty-icon-box">
@@ -174,8 +239,6 @@
           class="compact-list-row"
           :class="{ 'is-running': c.state === 'running' }"
           @click="goToDetail(c.id)"
-          @mouseenter="handleRowMouseEnter(c, $event)"
-          @mouseleave="handleRowMouseLeave"
         >
           <div class="list-row-left">
             <span class="list-dot" :class="c.state === 'running' ? 'running' : 'stopped'"></span>
@@ -183,6 +246,8 @@
               :to="`/containers/${encodeURIComponent(c.id)}`"
               class="row-detail-link"
               @click.stop
+              @mouseenter="handleRowMouseEnter(c, $event)"
+              @mouseleave="handleRowMouseLeave"
             >
               <span class="list-name">{{ c.name }}</span>
             </router-link>
@@ -386,7 +451,7 @@
 </template>
 
 <script setup>
-import { ref, computed, watch } from 'vue';
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import { useContainers } from '../composables/useContainers';
 import AppIcon from './AppIcon.vue';
 import ContainerHoverCard from './ContainerHoverCard.vue';
@@ -413,6 +478,10 @@ const props = defineProps({
   showInlineStats: {
     type: Boolean,
     default: false,
+  },
+  visibleColumns: {
+    type: Object,
+    default: null,
   },
   embedded: {
     type: Boolean,
@@ -490,15 +559,187 @@ const showViewAllLink = computed(
   () => props.maxRows > 0 && totalCount.value > props.maxRows && !!props.viewAllTo,
 );
 
+const COLUMN_STORAGE_KEY = 'docklog_container_table_columns_v1';
+const COLUMN_OPTIONS = [
+  { key: 'image', label: 'Image' },
+  { key: 'cpu', label: 'CPU' },
+  { key: 'memory', label: 'Memory' },
+  { key: 'uptime', label: 'Uptime' },
+  { key: 'network', label: 'Network' },
+  { key: 'disk', label: 'Disk I/O' },
+  { key: 'ports', label: 'Ports' },
+  { key: 'created', label: 'Created' },
+  { key: 'status', label: 'Status' },
+];
+const DEFAULT_COLUMNS = {
+  image: true,
+  cpu: false,
+  memory: false,
+  uptime: false,
+  network: false,
+  disk: false,
+  ports: false,
+  created: true,
+  status: true,
+};
+
+function loadSavedColumns() {
+  try {
+    const raw = localStorage.getItem(COLUMN_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_COLUMNS };
+    const parsed = JSON.parse(raw);
+    return { ...DEFAULT_COLUMNS, ...parsed };
+  } catch {
+    return { ...DEFAULT_COLUMNS };
+  }
+}
+
+const visibleColumns = ref(loadSavedColumns());
+const showColumnMenu = ref(false);
+
+function isColVisible(key) {
+  if (props.visibleColumns) {
+    return !!props.visibleColumns[key];
+  }
+  return !!visibleColumns.value[key];
+}
+
+function toggleColumn(key) {
+  visibleColumns.value = {
+    ...visibleColumns.value,
+    [key]: !visibleColumns.value[key],
+  };
+  try {
+    localStorage.setItem(COLUMN_STORAGE_KEY, JSON.stringify(visibleColumns.value));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function resetColumns() {
+  visibleColumns.value = { ...DEFAULT_COLUMNS };
+  try {
+    localStorage.removeItem(COLUMN_STORAGE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+const visibleColCount = computed(() => {
+  return 2 + COLUMN_OPTIONS.filter((col) => isColVisible(col.key)).length;
+});
+
+function handleDocClickForColMenu() {
+  if (showColumnMenu.value) showColumnMenu.value = false;
+}
+
+onMounted(() => {
+  document.addEventListener('click', handleDocClickForColMenu);
+});
+
+onUnmounted(() => {
+  document.removeEventListener('click', handleDocClickForColMenu);
+});
+
+function formatRateShort(bytesPerSec) {
+  const b = Number(bytesPerSec) || 0;
+  if (b <= 0) return '0 B/s';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  const idx = Math.min(units.length - 1, Math.floor(Math.log(b) / Math.log(1024)));
+  const val = b / Math.pow(1024, idx);
+  return `${idx === 0 ? Math.round(val) : val.toFixed(1)} ${units[idx]}/s`;
+}
+
+function liveFor(c) {
+  return activeLiveId.value === c.id && liveStats.value ? liveStats.value : null;
+}
+function getNetRx(c) {
+  const l = liveFor(c);
+  return Number(l?.netRx ?? l?.net_rx ?? c.net_rx ?? 0);
+}
+function getNetTx(c) {
+  const l = liveFor(c);
+  return Number(l?.netTx ?? l?.net_tx ?? c.net_tx ?? 0);
+}
+function getNetRxRate(c) {
+  const l = liveFor(c);
+  return Number(l?.netRxRate ?? l?.net_rx_rate ?? c.net_rx_rate ?? 0);
+}
+function getNetTxRate(c) {
+  const l = liveFor(c);
+  return Number(l?.netTxRate ?? l?.net_tx_rate ?? c.net_tx_rate ?? 0);
+}
+function getBlkRead(c) {
+  const l = liveFor(c);
+  return Number(l?.blkRead ?? l?.blk_read ?? c.blk_read ?? 0);
+}
+function getBlkWrite(c) {
+  const l = liveFor(c);
+  return Number(l?.blkWrite ?? l?.blk_write ?? c.blk_write ?? 0);
+}
+function getBlkReadRate(c) {
+  const l = liveFor(c);
+  return Number(l?.blkReadRate ?? l?.blk_read_rate ?? c.blk_read_rate ?? 0);
+}
+function getBlkWriteRate(c) {
+  const l = liveFor(c);
+  return Number(l?.blkWriteRate ?? l?.blk_write_rate ?? c.blk_write_rate ?? 0);
+}
+
+const stats1mHistory = ref({});
+
+watch(
+  () => props.containers,
+  (list) => {
+    if (!Array.isArray(list) || list.length === 0) return;
+    const now = Date.now();
+    const cutoff = now - 60000;
+    const next = { ...stats1mHistory.value };
+    for (const c of list) {
+      if (!c?.id || c.state !== 'running') continue;
+      const arr = (next[c.id] || []).filter((p) => p.ts >= cutoff);
+      arr.push({
+        ts: now,
+        cpu: Number(c.cpu || 0),
+        mem: Number(c.memory || 0),
+      });
+      next[c.id] = arr;
+    }
+    stats1mHistory.value = next;
+  },
+  { immediate: true, deep: true },
+);
+
+function getOneMinStats(c) {
+  const arr = stats1mHistory.value[c.id];
+  if (!arr || arr.length === 0) {
+    return { cpuAvg: Number(c.cpu || 0), memAvg: Number(c.memory || 0) };
+  }
+  let cpuSum = 0;
+  let memSum = 0;
+  for (const p of arr) {
+    cpuSum += p.cpu;
+    memSum += p.mem;
+  }
+  return {
+    cpuAvg: cpuSum / arr.length,
+    memAvg: memSum / arr.length,
+  };
+}
+
 function isHighCpu(cpuVal) {
   return Number(cpuVal || 0) >= 25;
 }
 
-function resourceBarPct(c) {
-  const cpuPct = Math.min(100, Math.max(0, Number(c.cpu || 0) * 1.6));
+function cpuBarPct(c) {
+  const cpuPct = Math.min(100, Math.max(0, Number(c.cpu || 0)));
+  return Math.max(3, Math.round(cpuPct));
+}
+
+function memBarPct(c) {
   const limit = Number(c.mem_limit || sharedState.systemStats?.total_memory || 0);
   const memPct = limit > 0 ? Math.min(100, (Number(c.memory || 0) / limit) * 100) : 0;
-  return Math.max(3, Math.round(Math.max(cpuPct, memPct)));
+  return Math.max(3, Math.round(memPct));
 }
 
 function formatMergedStatus(c) {
@@ -858,22 +1099,195 @@ const handleCardMouseLeave = () => {
 }
 
 /* RESOURCES CELL */
+.premium-table-container {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
 .resource-cell {
   display: flex;
   flex-direction: column;
-  gap: 0.32rem;
-  min-width: 120px;
+  gap: 0.28rem;
+  min-width: 118px;
   max-width: 150px;
+}
+
+.actions-header-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.4rem;
+}
+
+.col-picker-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.col-picker-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-mute);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.col-picker-btn:hover,
+.col-picker-btn.active {
+  background: var(--bg-input);
+  border-color: var(--border);
+  color: var(--text-main);
+}
+
+.col-picker-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 50;
+  min-width: 170px;
+  background: var(--bg-card, #11151c);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.45rem;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+  text-align: left;
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+.col-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.2rem 0.35rem 0.4rem;
+  margin-bottom: 0.25rem;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--text-mute);
+}
+
+.col-reset-btn {
+  background: transparent;
+  border: none;
+  color: var(--accent, #38bdf8);
+  font-size: 0.68rem;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0;
+}
+
+.col-picker-item {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.32rem 0.35rem;
+  border-radius: 6px;
+  font-size: 0.76rem;
+  font-weight: 500;
+  color: var(--text-main);
+  cursor: pointer;
+}
+
+.col-picker-item:hover {
+  background: var(--bg-input);
+}
+
+.col-picker-item input[type='checkbox'] {
+  accent-color: var(--accent, #38bdf8);
+  cursor: pointer;
+}
+
+.uptime-pill {
+  font-size: 0.74rem;
+  color: var(--text-main);
+}
+
+.io-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.io-row {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.io-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.12rem 0.38rem;
+  border-radius: 5px;
+  background: rgba(148, 163, 184, 0.08);
+  font-size: 0.69rem;
+  font-weight: 600;
+}
+
+.io-down {
+  color: #38bdf8;
+}
+
+.io-up {
+  color: #a78bfa;
+}
+
+.io-read {
+  color: #fbbf24;
+}
+
+.io-write {
+  color: #34d399;
+}
+
+.io-sub {
+  font-size: 0.64rem;
+  color: var(--text-mute);
+}
+
+.ports-cell {
+  font-size: 0.72rem;
+  color: var(--text-mute);
+}
+
+.res-metric-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
 }
 
 .resource-nums {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.65rem;
-  font-size: 0.75rem;
+  gap: 0.5rem;
+  font-size: 0.72rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
+}
+
+.res-label {
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  color: var(--text-mute);
+}
+
+.res-val-group {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.42rem;
 }
 
 .res-cpu {
@@ -885,8 +1299,14 @@ const handleCardMouseLeave = () => {
 }
 
 .res-mem {
-  color: var(--text-dim);
+  color: #34d399;
   font-size: 0.72rem;
+}
+
+.res-1m {
+  font-size: 0.65rem;
+  font-weight: 600;
+  color: var(--text-mute);
 }
 
 .resource-track {
@@ -901,6 +1321,14 @@ const handleCardMouseLeave = () => {
   border-radius: 999px;
   background: #38bdf8;
   transition: width 0.25s ease, background 0.2s ease;
+}
+
+.resource-fill.cpu.is-hot {
+  background: #f43f5e;
+}
+
+.resource-fill.mem {
+  background: #10b981;
 }
 
 .resource-fill.is-hot {

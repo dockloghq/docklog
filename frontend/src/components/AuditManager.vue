@@ -16,28 +16,28 @@
               type="button"
               class="filter-pill"
               :class="{ active: initiatorFilter === 'all' }"
-              @click="initiatorFilter = 'all'"
+              @click="setInitiatorFilter('all')"
             >
               <span>All</span>
-              <span class="pill-count">{{ totalLogs }}</span>
+              <span class="pill-count">{{ allCount }}</span>
             </button>
             <button
               type="button"
               class="filter-pill"
               :class="{ active: initiatorFilter === 'docker' }"
-              @click="initiatorFilter = 'docker'"
+              @click="setInitiatorFilter('docker')"
             >
               <span>Docker</span>
-              <span class="pill-count">{{ dockerEventCount }}</span>
+              <span class="pill-count">{{ dockerCount }}</span>
             </button>
             <button
               type="button"
               class="filter-pill"
               :class="{ active: initiatorFilter === 'users' }"
-              @click="initiatorFilter = 'users'"
+              @click="setInitiatorFilter('users')"
             >
               <span>Admin</span>
-              <span class="pill-count">{{ userEventCount }}</span>
+              <span class="pill-count">{{ adminCount }}</span>
             </button>
           </div>
         </div>
@@ -425,6 +425,9 @@ const page = ref(1);
 const pageSize = ref(DEFAULT_PAGE_SIZE);
 const pageSizeOptions = PAGE_SIZE_OPTIONS;
 const totalLogs = ref(0);
+const allCount = ref(0);
+const dockerCount = ref(0);
+const adminCount = ref(0);
 const totalPages = ref(0);
 const viewMode = ref("table");
 const initiatorFilter = ref("all");
@@ -433,23 +436,15 @@ const datePreset = ref("all");
 const isDockerInitiator = (log) =>
   (log.username || "").toLowerCase() === "docker";
 
-const dockerEventCount = computed(() =>
-  auditLogs.value.filter(isDockerInitiator).length,
-);
+const filteredAuditLogs = computed(() => auditLogs.value);
 
-const userEventCount = computed(() =>
-  auditLogs.value.filter((l) => !isDockerInitiator(l)).length,
-);
-
-const filteredAuditLogs = computed(() => {
-  if (initiatorFilter.value === "docker") {
-    return auditLogs.value.filter(isDockerInitiator);
-  }
-  if (initiatorFilter.value === "users") {
-    return auditLogs.value.filter((l) => !isDockerInitiator(l));
-  }
-  return auditLogs.value;
-});
+const setInitiatorFilter = async (next) => {
+  if (initiatorFilter.value === next) return;
+  initiatorFilter.value = next;
+  page.value = 1;
+  await updateUrl();
+  fetchAuditLogs();
+};
 
 const paginationItems = computed(() =>
   buildPaginationPages(page.value, Math.max(1, totalPages.value)),
@@ -537,6 +532,9 @@ const buildAuditUrl = () => {
   if (auditSearch.value.trim()) {
     params.set("q", auditSearch.value.trim());
   }
+  if (initiatorFilter.value && initiatorFilter.value !== "all") {
+    params.set("initiator", initiatorFilter.value);
+  }
   return `/api/admin/audit?${params.toString()}`;
 };
 
@@ -545,6 +543,8 @@ const syncStateFromUrl = () => {
   page.value = Math.max(1, Number.parseInt(String(query.page || "1"), 10) || 1);
   pageSize.value = normalizePageSize(query.limit ?? query.size);
   auditSearch.value = typeof query.q === "string" ? query.q : "";
+  const initQ = typeof query.initiator === "string" ? query.initiator.toLowerCase() : "all";
+  initiatorFilter.value = initQ === "docker" || initQ === "users" ? initQ : "all";
   dateRange.value = {
     from: typeof query.from === "string" ? query.from : "",
     to: typeof query.to === "string" ? query.to : "",
@@ -561,6 +561,12 @@ const updateUrl = async () => {
     query.q = auditSearch.value.trim();
   } else {
     delete query.q;
+  }
+
+  if (initiatorFilter.value && initiatorFilter.value !== "all") {
+    query.initiator = initiatorFilter.value;
+  } else {
+    delete query.initiator;
   }
 
   if (dateRange.value.from && dateRange.value.to) {
@@ -603,6 +609,9 @@ const fetchAuditLogs = async () => {
       const data = await res.json();
       auditLogs.value = data.logs || [];
       totalLogs.value = data.total || 0;
+      allCount.value = typeof data.all_count === "number" ? data.all_count : totalLogs.value;
+      dockerCount.value = typeof data.docker_count === "number" ? data.docker_count : 0;
+      adminCount.value = typeof data.admin_count === "number" ? data.admin_count : 0;
       totalPages.value = data.pages || 0;
       page.value = data.page || 1;
       if (totalPages.value > 0 && page.value > totalPages.value) {

@@ -15,9 +15,12 @@ import (
 	"docklog/cli"
 	"docklog/config"
 	"docklog/db"
+	"docklog/middleware"
+	"docklog/models"
 	"docklog/services"
 	"docklog/stats"
 
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/labstack/echo/v4"
 	"github.com/moby/moby/client"
 	"gopkg.in/yaml.v3"
@@ -345,6 +348,189 @@ func (s *Server) registerSystemRoutes(r *echo.Group) {
 		return c.JSON(http.StatusOK, data)
 	})
 
+	var dockerDFMu sync.Mutex
+	var dockerDFCached map[string]interface{}
+	var dockerDFCachedAt time.Time
+
+	r.GET("/system/docker-df", func(c echo.Context) error {
+		dockerCli := s.deps.Docker
+		if dockerCli == nil {
+			return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "Docker daemon is not available."})
+		}
+		forceRefresh := c.QueryParam("refresh") == "1" || c.QueryParam("refresh") == "true"
+
+		dockerDFMu.Lock()
+		if !forceRefresh && dockerDFCached != nil && time.Since(dockerDFCachedAt) < 30*time.Second {
+			cached := dockerDFCached
+			dockerDFMu.Unlock()
+			return c.JSON(http.StatusOK, cached)
+		}
+		dockerDFMu.Unlock()
+
+		ctx, cancel := context.WithTimeout(c.Request().Context(), 10*time.Second)
+		defer cancel()
+
+		du, err := dockerCli.DiskUsage(ctx, client.DiskUsageOptions{
+			Containers: true,
+			Images:     true,
+			Volumes:    true,
+			BuildCache: true,
+		})
+		if err != nil {
+			return c.JSON(http.StatusBadGateway, map[string]string{"error": "Failed to query Docker disk usage: " + err.Error()})
+		}
+
+		totalSize := du.Images.TotalSize + du.Containers.TotalSize + du.Volumes.TotalSize + du.BuildCache.TotalSize
+		totalReclaimable := du.Images.Reclaimable + du.Containers.Reclaimable + du.Volumes.Reclaimable + du.BuildCache.Reclaimable
+
+		payload := map[string]interface{}{
+			"total_size":  totalSize,
+			"reclaimable": totalReclaimable,
+			"images": map[string]interface{}{
+				"total":       du.Images.TotalCount,
+				"active":      du.Images.ActiveCount,
+				"size":        du.Images.TotalSize,
+				"reclaimable": du.Images.Reclaimable,
+			},
+			"containers": map[string]interface{}{
+				"total":       du.Containers.TotalCount,
+				"active":      du.Containers.ActiveCount,
+				"size":        du.Containers.TotalSize,
+				"reclaimable": du.Containers.Reclaimable,
+			},
+			"volumes": map[string]interface{}{
+				"total":       du.Volumes.TotalCount,
+				"active":      du.Volumes.ActiveCount,
+				"size":        du.Volumes.TotalSize,
+				"reclaimable": du.Volumes.Reclaimable,
+			},
+			"build_cache": map[string]interface{}{
+				"total":       du.BuildCache.TotalCount,
+				"active":      du.BuildCache.ActiveCount,
+				"size":        du.BuildCache.TotalSize,
+				"reclaimable": du.BuildCache.Reclaimable,
+			},
+		}
+
+		dockerDFMu.Lock()
+		dockerDFCached = payload
+		dockerDFCachedAt = time.Now()
+		dockerDFMu.Unlock()
+
+		return c.JSON(http.StatusOK, payload)
+	})
+
+	r.POST("/system/docker-prune", func(c echo.Context) error {
+		dockerCli := s.deps.Docker
+		if dockerCli == nil {
+			return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "Docker daemon is not available."})
+		}
+
+		userClaims := &models.UserClaims{IsAdmin: true, Username: "admin"}
+		if !config.AuthDisabled {
+			userToken, ok := c.Get("user").(*jwt.Token)
+			if !ok || userToken == nil {
+				return c.JSON(http.StatusUnauthorized, map[string]string{"error": "Authentication required."})
+			}
+			claims, ok := userToken.Claims.(*models.UserClaims)
+			if !ok {
+				return c.JSON(http.StatusUnauthorized, map[string]string{"error": "Invalid token claims."})
+			}
+			userClaims = claims
+		}
+
+		if !userClaims.IsAdmin {
+			if !middleware.ContainerActionEnvAllowed("delete") {
+				return c.JSON(http.StatusForbidden, map[string]string{"error": "Delete/prune actions are disabled by server policy."})
+			}
+			var canDelete bool
+			if err := db.DB.QueryRow("SELECT COALESCE(can_delete, 0) FROM users WHERE id = ? AND is_active = 1", userClaims.ID).Scan(&canDelete); err != nil || !canDelete {
+				return c.JSON(http.StatusForbidden, map[string]string{"error": "Insufficient permissions to prune Docker storage."})
+			}
+		}
+
+		var req struct {
+			Target              string `json:"target"`
+			IncludeUnusedImages bool   `json:"include_unused_images"`
+		}
+		if err := c.Bind(&req); err != nil {
+			return c.JSON(http.StatusBadRequest, map[string]string{"error": "Invalid request payload."})
+		}
+		target := strings.ToLower(strings.TrimSpace(req.Target))
+		if target == "" {
+			target = "all"
+		}
+
+		ctx, cancel := context.WithTimeout(c.Request().Context(), 60*time.Second)
+		defer cancel()
+
+		var reclaimed uint64
+		switch target {
+		case "containers":
+			res, err := dockerCli.ContainerPrune(ctx, client.ContainerPruneOptions{})
+			if err != nil {
+				return c.JSON(http.StatusBadGateway, map[string]string{"error": "Failed to prune containers: " + err.Error()})
+			}
+			reclaimed += res.Report.SpaceReclaimed
+		case "images":
+			imgOpts := client.ImagePruneOptions{}
+			if req.IncludeUnusedImages {
+				imgOpts.Filters = make(client.Filters).Add("dangling", "false")
+			}
+			res, err := dockerCli.ImagePrune(ctx, imgOpts)
+			if err != nil {
+				return c.JSON(http.StatusBadGateway, map[string]string{"error": "Failed to prune images: " + err.Error()})
+			}
+			reclaimed += res.Report.SpaceReclaimed
+		case "networks":
+			if _, err := dockerCli.NetworkPrune(ctx, client.NetworkPruneOptions{}); err != nil {
+				return c.JSON(http.StatusBadGateway, map[string]string{"error": "Failed to prune networks: " + err.Error()})
+			}
+		case "volumes":
+			res, err := dockerCli.VolumePrune(ctx, client.VolumePruneOptions{})
+			if err != nil {
+				return c.JSON(http.StatusBadGateway, map[string]string{"error": "Failed to prune volumes: " + err.Error()})
+			}
+			reclaimed += res.Report.SpaceReclaimed
+		case "build_cache":
+			res, err := dockerCli.BuildCachePrune(ctx, client.BuildCachePruneOptions{})
+			if err != nil {
+				return c.JSON(http.StatusBadGateway, map[string]string{"error": "Failed to prune build cache: " + err.Error()})
+			}
+			reclaimed += res.Report.SpaceReclaimed
+		case "all":
+			if res, err := dockerCli.ContainerPrune(ctx, client.ContainerPruneOptions{}); err == nil {
+				reclaimed += res.Report.SpaceReclaimed
+			}
+			if res, err := dockerCli.ImagePrune(ctx, client.ImagePruneOptions{}); err == nil {
+				reclaimed += res.Report.SpaceReclaimed
+			}
+			if res, err := dockerCli.BuildCachePrune(ctx, client.BuildCachePruneOptions{}); err == nil {
+				reclaimed += res.Report.SpaceReclaimed
+			}
+		default:
+			return c.JSON(http.StatusBadRequest, map[string]string{"error": "Invalid prune target."})
+		}
+
+		dockerDFMu.Lock()
+		dockerDFCached = nil
+		dockerDFMu.Unlock()
+
+		actor := userClaims.Username
+		if actor == "" {
+			actor = "admin"
+		}
+		s.audit(userClaims.ID, actor, "docker_prune", "docker:"+target, "Success", fmt.Sprintf("Pruned Docker %s and reclaimed %s", target, formatByteSize(reclaimed)))
+
+		return c.JSON(http.StatusOK, map[string]interface{}{
+			"success":         true,
+			"target":          target,
+			"reclaimed_bytes": reclaimed,
+			"reclaimed_human": formatByteSize(reclaimed),
+			"message":         fmt.Sprintf("Reclaimed %s from Docker %s.", formatByteSize(reclaimed), strings.ReplaceAll(target, "_", " ")),
+		})
+	})
+
 	r.GET("/system/version", func(c echo.Context) error {
 		current, latest, updateAvailable, _ := services.CheckVersionStatus(cli.Version)
 		return c.JSON(http.StatusOK, map[string]interface{}{
@@ -410,6 +596,155 @@ func (s *Server) registerSystemRoutes(r *echo.Group) {
 			"db_size_human": fmt.Sprintf("%.2f MB", float64(newSize)/(1024*1024)),
 		})
 	})
+
+	r.GET("/system/docker-resources", func(c echo.Context) error {
+		dockerCli := s.deps.Docker
+		if dockerCli == nil {
+			return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "Docker daemon is not available."})
+		}
+		ctx, cancel := context.WithTimeout(c.Request().Context(), 15*time.Second)
+		defer cancel()
+
+		type imgItem struct {
+			ID         string   `json:"id"`
+			ShortID    string   `json:"short_id"`
+			Tags       []string `json:"tags"`
+			Size       int64    `json:"size"`
+			Created    int64    `json:"created"`
+			Containers int64    `json:"containers"`
+		}
+		type volItem struct {
+			Name       string `json:"name"`
+			Driver     string `json:"driver"`
+			Mountpoint string `json:"mountpoint"`
+			CreatedAt  string `json:"created_at"`
+			Scope      string `json:"scope"`
+		}
+		type netItem struct {
+			ID       string `json:"id"`
+			ShortID  string `json:"short_id"`
+			Name     string `json:"name"`
+			Driver   string `json:"driver"`
+			Scope    string `json:"scope"`
+			Internal bool   `json:"internal"`
+		}
+
+		images := []imgItem{}
+		if imgList, err := dockerCli.ImageList(ctx, client.ImageListOptions{All: true}); err == nil {
+			for _, img := range imgList.Items {
+				shortID := strings.TrimPrefix(img.ID, "sha256:")
+				if len(shortID) > 12 {
+					shortID = shortID[:12]
+				}
+				tags := img.RepoTags
+				if len(tags) == 0 {
+					tags = []string{"<none>:<none>"}
+				}
+				images = append(images, imgItem{
+					ID:         img.ID,
+					ShortID:    shortID,
+					Tags:       tags,
+					Size:       img.Size,
+					Created:    img.Created,
+					Containers: img.Containers,
+				})
+			}
+		}
+
+		volumes := []volItem{}
+		if volList, err := dockerCli.VolumeList(ctx, client.VolumeListOptions{}); err == nil {
+			for _, v := range volList.Items {
+				volumes = append(volumes, volItem{
+					Name:       v.Name,
+					Driver:     v.Driver,
+					Mountpoint: v.Mountpoint,
+					CreatedAt:  v.CreatedAt,
+					Scope:      v.Scope,
+				})
+			}
+		}
+
+		networks := []netItem{}
+		if netList, err := dockerCli.NetworkList(ctx, client.NetworkListOptions{}); err == nil {
+			for _, n := range netList.Items {
+				shortID := n.ID
+				if len(shortID) > 12 {
+					shortID = shortID[:12]
+				}
+				networks = append(networks, netItem{
+					ID:       n.ID,
+					ShortID:  shortID,
+					Name:     n.Name,
+					Driver:   n.Driver,
+					Scope:    n.Scope,
+					Internal: n.Internal,
+				})
+			}
+		}
+
+		return c.JSON(http.StatusOK, map[string]interface{}{
+			"images":   images,
+			"volumes":  volumes,
+			"networks": networks,
+		})
+	})
+
+	r.DELETE("/system/docker-resources/:type/:id", func(c echo.Context) error {
+		dockerCli := s.deps.Docker
+		if dockerCli == nil {
+			return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "Docker daemon is not available."})
+		}
+
+		userClaims := &models.UserClaims{IsAdmin: true, Username: "admin"}
+		if !config.AuthDisabled {
+			userToken, ok := c.Get("user").(*jwt.Token)
+			if !ok || userToken == nil {
+				return c.JSON(http.StatusUnauthorized, map[string]string{"error": "Authentication required."})
+			}
+			claims, ok := userToken.Claims.(*models.UserClaims)
+			if !ok {
+				return c.JSON(http.StatusUnauthorized, map[string]string{"error": "Invalid token claims."})
+			}
+			userClaims = claims
+		}
+		if !userClaims.IsAdmin {
+			if !middleware.ContainerActionEnvAllowed("delete") {
+				return c.JSON(http.StatusForbidden, map[string]string{"error": "Delete actions are disabled by server policy."})
+			}
+			var canDelete bool
+			if err := db.DB.QueryRow("SELECT COALESCE(can_delete, 0) FROM users WHERE id = ? AND is_active = 1", userClaims.ID).Scan(&canDelete); err != nil || !canDelete {
+				return c.JSON(http.StatusForbidden, map[string]string{"error": "Insufficient permissions to delete Docker resources."})
+			}
+		}
+
+		resType := strings.ToLower(strings.TrimSpace(c.Param("type")))
+		resID := strings.TrimSpace(c.Param("id"))
+		if resID == "" {
+			return c.JSON(http.StatusBadRequest, map[string]string{"error": "Resource ID is required."})
+		}
+
+		ctx, cancel := context.WithTimeout(c.Request().Context(), 30*time.Second)
+		defer cancel()
+
+		switch resType {
+		case "image", "images":
+			if _, err := dockerCli.ImageRemove(ctx, resID, client.ImageRemoveOptions{PruneChildren: true}); err != nil {
+				return c.JSON(http.StatusBadGateway, map[string]string{"error": err.Error()})
+			}
+		case "volume", "volumes":
+			if _, err := dockerCli.VolumeRemove(ctx, resID, client.VolumeRemoveOptions{}); err != nil {
+				return c.JSON(http.StatusBadGateway, map[string]string{"error": err.Error()})
+			}
+		case "network", "networks":
+			if _, err := dockerCli.NetworkRemove(ctx, resID, client.NetworkRemoveOptions{}); err != nil {
+				return c.JSON(http.StatusBadGateway, map[string]string{"error": err.Error()})
+			}
+		default:
+			return c.JSON(http.StatusBadRequest, map[string]string{"error": "Unsupported resource type."})
+		}
+
+		return c.JSON(http.StatusOK, map[string]string{"status": "deleted"})
+	})
 }
 
 func normalizeSQLiteTimestamp(raw string, endOfDay bool) string {
@@ -429,4 +764,17 @@ func normalizeSQLiteTimestamp(raw string, endOfDay bool) string {
 		return t.UTC().Format("2006-01-02 15:04:05")
 	}
 	return trimmed
+}
+
+func formatByteSize(b uint64) string {
+	const unit = 1024
+	if b < unit {
+		return fmt.Sprintf("%d B", b)
+	}
+	div, exp := uint64(unit), 0
+	for n := b / unit; n >= unit; n /= unit {
+		div *= unit
+		exp++
+	}
+	return fmt.Sprintf("%.2f %cB", float64(b)/float64(div), "KMGTPE"[exp])
 }

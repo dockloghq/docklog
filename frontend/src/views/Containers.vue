@@ -90,10 +90,46 @@
             </svg>
             <span>Refresh</span>
           </button>
+
+          <div class="col-picker-wrap" @click.stop>
+            <button
+              type="button"
+              class="btn-toolbar col-picker-trigger"
+              :class="{ active: showColumnMenu }"
+              @click="showColumnMenu = !showColumnMenu"
+              title="Customize columns"
+              aria-label="Customize columns"
+            >
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+                <line x1="9" y1="3" x2="9" y2="21"></line>
+                <line x1="15" y1="3" x2="15" y2="21"></line>
+              </svg>
+            </button>
+            <div v-if="showColumnMenu" class="col-picker-menu">
+              <div class="col-picker-head">
+                <span>Columns</span>
+                <button type="button" class="col-reset-btn" @click="resetColumns">Reset</button>
+              </div>
+              <label
+                v-for="col in COLUMN_OPTIONS"
+                :key="col.key"
+                class="col-picker-item"
+              >
+                <input
+                  type="checkbox"
+                  :checked="!!visibleColumns[col.key]"
+                  @change="toggleColumn(col.key)"
+                />
+                <span>{{ col.label }}</span>
+              </label>
+            </div>
+          </div>
         </div>
       </div>
 
       <ContainerTable
+        :visible-columns="visibleColumns"
         :state-filter="stateFilter"
         :view-mode="viewMode"
         paginated
@@ -105,13 +141,83 @@
 </template>
 
 <script setup>
-import { ref, computed } from "vue";
+import { ref, computed, onMounted, onUnmounted } from "vue";
 import ContainerTable from "../components/ContainerTable.vue";
 import { useContainers } from "../composables/useContainers";
 import { sharedState, formatCompactBytesSpace } from "../utils/sharedState";
 
 const stateFilter = ref("all");
 const viewMode = ref("table");
+
+const COLUMN_STORAGE_KEY = "docklog_container_table_columns_v1";
+const COLUMN_OPTIONS = [
+  { key: "image", label: "Image" },
+  { key: "cpu", label: "CPU" },
+  { key: "memory", label: "Memory" },
+  { key: "uptime", label: "Uptime" },
+  { key: "network", label: "Network" },
+  { key: "disk", label: "Disk I/O" },
+  { key: "ports", label: "Ports" },
+  { key: "created", label: "Created" },
+  { key: "status", label: "Status" },
+];
+const DEFAULT_COLUMNS = {
+  image: true,
+  cpu: false,
+  memory: false,
+  uptime: false,
+  network: false,
+  disk: false,
+  ports: false,
+  created: true,
+  status: true,
+};
+
+function loadSavedColumns() {
+  try {
+    const raw = localStorage.getItem(COLUMN_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_COLUMNS };
+    return { ...DEFAULT_COLUMNS, ...JSON.parse(raw) };
+  } catch {
+    return { ...DEFAULT_COLUMNS };
+  }
+}
+
+const visibleColumns = ref(loadSavedColumns());
+const showColumnMenu = ref(false);
+
+function toggleColumn(key) {
+  visibleColumns.value = {
+    ...visibleColumns.value,
+    [key]: !visibleColumns.value[key],
+  };
+  try {
+    localStorage.setItem(COLUMN_STORAGE_KEY, JSON.stringify(visibleColumns.value));
+  } catch {
+    // ignore
+  }
+}
+
+function resetColumns() {
+  visibleColumns.value = { ...DEFAULT_COLUMNS };
+  try {
+    localStorage.removeItem(COLUMN_STORAGE_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+function closeColumnMenu() {
+  if (showColumnMenu.value) showColumnMenu.value = false;
+}
+
+onMounted(() => {
+  document.addEventListener("click", closeColumnMenu);
+});
+
+onUnmounted(() => {
+  document.removeEventListener("click", closeColumnMenu);
+});
 
 const { containers, loading, runningCount, stoppedCount, fetchContainers } =
   useContainers();
@@ -390,5 +496,76 @@ const filters = computed(() => [
     flex: 1;
     min-width: 0;
   }
+}
+.col-picker-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.col-picker-trigger {
+  padding: 0.45rem 0.55rem !important;
+  min-width: 34px;
+  justify-content: center;
+}
+
+.col-picker-trigger.active {
+  border-color: var(--accent, #38bdf8);
+  color: var(--text-main);
+}
+
+.col-picker-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 60;
+  min-width: 175px;
+  background: var(--bg-card, #11151c);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.45rem;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+}
+
+.col-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.2rem 0.35rem 0.4rem;
+  margin-bottom: 0.25rem;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--text-mute);
+}
+
+.col-reset-btn {
+  background: transparent;
+  border: none;
+  color: var(--accent, #38bdf8);
+  font-size: 0.68rem;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0;
+}
+
+.col-picker-item {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.32rem 0.35rem;
+  border-radius: 6px;
+  font-size: 0.76rem;
+  font-weight: 500;
+  color: var(--text-main);
+  cursor: pointer;
+}
+
+.col-picker-item:hover {
+  background: var(--bg-input);
+}
+
+.col-picker-item input[type="checkbox"] {
+  accent-color: var(--accent, #38bdf8);
+  cursor: pointer;
 }
 </style>

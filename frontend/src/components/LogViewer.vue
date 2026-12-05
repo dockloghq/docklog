@@ -103,6 +103,42 @@
         </div>
 
         <div class="action-buttons">
+          <template v-if="!isPod && !isService && container?.id">
+            <router-link
+              :to="`/containers/${container.id}`"
+              class="icon-btn"
+              data-tooltip="Container Details"
+              aria-label="Container Details"
+            >
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="12" cy="12" r="10"></circle>
+                <line x1="12" y1="16" x2="12" y2="12"></line>
+                <line x1="12" y1="8" x2="12.01" y2="8"></line>
+              </svg>
+            </router-link>
+            <router-link
+              :to="`/containers/${container.id}/metrics`"
+              class="icon-btn"
+              data-tooltip="Container Metrics"
+              aria-label="Container Metrics"
+            >
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+                <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
+              </svg>
+            </router-link>
+            <router-link
+              v-if="userCanShell(sharedState.currentUser) && container.state === 'running'"
+              :to="{ path: '/shell', query: { c: container.id } }"
+              class="icon-btn"
+              data-tooltip="Attach Shell"
+              aria-label="Attach Shell"
+            >
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+                <polyline points="4 17 10 11 4 5"></polyline>
+                <line x1="12" y1="19" x2="20" y2="19"></line>
+              </svg>
+            </router-link>
+          </template>
           <button
             @click="isFullScreen = !isFullScreen"
             class="icon-btn"
@@ -425,7 +461,7 @@
 
 <script setup>
 import { ref, onMounted, onUnmounted, nextTick, watch, computed } from "vue";
-import { sharedState } from "../utils/sharedState";
+import { sharedState, userCanShell } from "../utils/sharedState";
 import { secureStorage } from "../utils/storage";
 import { createAuthenticatedWebSocket } from "../utils/wsAuth";
 import { apiFetch } from "../utils/apiFetch";
@@ -1570,6 +1606,7 @@ watch(
   display: flex;
   align-items: center;
   justify-content: center;
+  text-decoration: none;
   cursor: pointer;
   transition: all 0.2s cubic-bezier(0.23, 1, 0.32, 1);
 }

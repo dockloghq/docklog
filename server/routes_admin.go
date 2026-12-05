@@ -177,6 +177,7 @@ func (s *Server) registerAdminRoutes(r *echo.Group) {
 		from := strings.TrimSpace(c.QueryParam("from"))
 		to := strings.TrimSpace(c.QueryParam("to"))
 		search := strings.TrimSpace(c.QueryParam("q"))
+		initiator := strings.ToLower(strings.TrimSpace(c.QueryParam("initiator")))
 
 		page, _ := strconv.Atoi(c.QueryParam("page"))
 		if page < 1 {
@@ -189,16 +190,36 @@ func (s *Server) registerAdminRoutes(r *echo.Group) {
 		limit = normalizeAuditPageSize(limit)
 		offset := (page - 1) * limit
 
-		conditions := make([]string, 0, 3)
-		args := make([]interface{}, 0, 6)
+		baseConditions := make([]string, 0, 2)
+		baseArgs := make([]interface{}, 0, 6)
 		if from != "" && to != "" {
-			conditions = append(conditions, "timestamp BETWEEN ? AND ?")
-			args = append(args, normalizeSQLiteTimestamp(from, false), normalizeSQLiteTimestamp(to, true))
+			baseConditions = append(baseConditions, "timestamp BETWEEN ? AND ?")
+			baseArgs = append(baseArgs, normalizeSQLiteTimestamp(from, false), normalizeSQLiteTimestamp(to, true))
 		}
 		if search != "" {
 			like := "%" + search + "%"
-			conditions = append(conditions, "(username LIKE ? OR action LIKE ? OR resource LIKE ? OR message LIKE ?)")
-			args = append(args, like, like, like, like)
+			baseConditions = append(baseConditions, "(username LIKE ? OR action LIKE ? OR resource LIKE ? OR message LIKE ?)")
+			baseArgs = append(baseArgs, like, like, like, like)
+		}
+
+		baseWhereClause := ""
+		if len(baseConditions) > 0 {
+			baseWhereClause = " WHERE " + strings.Join(baseConditions, " AND ")
+		}
+
+		var allCount, dockerCount, adminCount int
+		summaryQuery := "SELECT COUNT(*), COALESCE(SUM(CASE WHEN LOWER(COALESCE(username, '')) = 'docker' THEN 1 ELSE 0 END), 0), COALESCE(SUM(CASE WHEN LOWER(COALESCE(username, '')) != 'docker' THEN 1 ELSE 0 END), 0) FROM audit_logs" + baseWhereClause
+		if err := db.DB.QueryRow(summaryQuery, baseArgs...).Scan(&allCount, &dockerCount, &adminCount); err != nil {
+			return c.JSON(http.StatusInternalServerError, map[string]string{"error": "Failed to count audit logs: " + err.Error()})
+		}
+
+		conditions := append([]string{}, baseConditions...)
+		args := append([]interface{}{}, baseArgs...)
+		switch initiator {
+		case "docker":
+			conditions = append(conditions, "LOWER(COALESCE(username, '')) = 'docker'")
+		case "users", "admin":
+			conditions = append(conditions, "LOWER(COALESCE(username, '')) != 'docker'")
 		}
 
 		whereClause := ""
@@ -207,9 +228,13 @@ func (s *Server) registerAdminRoutes(r *echo.Group) {
 		}
 
 		var total int
-		countQuery := "SELECT COUNT(*) FROM audit_logs" + whereClause
-		if err := db.DB.QueryRow(countQuery, args...).Scan(&total); err != nil {
-			return c.JSON(http.StatusInternalServerError, map[string]string{"error": "Failed to count audit logs: " + err.Error()})
+		switch initiator {
+		case "docker":
+			total = dockerCount
+		case "users", "admin":
+			total = adminCount
+		default:
+			total = allCount
 		}
 
 		query := "SELECT id, user_id, username, action, resource, status, message, timestamp FROM audit_logs" +
@@ -246,11 +271,14 @@ func (s *Server) registerAdminRoutes(r *echo.Group) {
 		}
 
 		return c.JSON(http.StatusOK, map[string]interface{}{
-			"logs":  logs,
-			"total": total,
-			"page":  page,
-			"pages": pages,
-			"limit": limit,
+			"logs":         logs,
+			"total":        total,
+			"all_count":    allCount,
+			"docker_count": dockerCount,
+			"admin_count":  adminCount,
+			"page":         page,
+			"pages":        pages,
+			"limit":        limit,
 		})
 	})
 

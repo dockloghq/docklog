@@ -90,9 +90,40 @@ function applyFleetStatsMap(statsMap) {
     if (!stat) return c;
     const nextCpu = Number(stat.cpu) || 0;
     const nextMem = Number(stat.memory) || 0;
-    if (c.cpu === nextCpu && c.memory === nextMem) return c;
+    const nextNetRx = Number(stat.net_rx ?? stat.netRx ?? c.net_rx ?? 0);
+    const nextNetTx = Number(stat.net_tx ?? stat.netTx ?? c.net_tx ?? 0);
+    const nextNetRxRate = Number(stat.net_rx_rate ?? stat.netRxRate ?? c.net_rx_rate ?? 0);
+    const nextNetTxRate = Number(stat.net_tx_rate ?? stat.netTxRate ?? c.net_tx_rate ?? 0);
+    const nextBlkRead = Number(stat.blk_read ?? stat.blkRead ?? c.blk_read ?? 0);
+    const nextBlkWrite = Number(stat.blk_write ?? stat.blkWrite ?? c.blk_write ?? 0);
+    const nextBlkReadRate = Number(stat.blk_read_rate ?? stat.blkReadRate ?? c.blk_read_rate ?? 0);
+    const nextBlkWriteRate = Number(stat.blk_write_rate ?? stat.blkWriteRate ?? c.blk_write_rate ?? 0);
+    if (
+      c.cpu === nextCpu &&
+      c.memory === nextMem &&
+      c.net_rx === nextNetRx &&
+      c.net_tx === nextNetTx &&
+      c.net_rx_rate === nextNetRxRate &&
+      c.net_tx_rate === nextNetTxRate &&
+      c.blk_read === nextBlkRead &&
+      c.blk_write === nextBlkWrite &&
+      c.blk_read_rate === nextBlkReadRate &&
+      c.blk_write_rate === nextBlkWriteRate
+    ) return c;
     changed = true;
-    return { ...c, cpu: nextCpu, memory: nextMem };
+    return {
+      ...c,
+      cpu: nextCpu,
+      memory: nextMem,
+      net_rx: nextNetRx,
+      net_tx: nextNetTx,
+      net_rx_rate: nextNetRxRate,
+      net_tx_rate: nextNetTxRate,
+      blk_read: nextBlkRead,
+      blk_write: nextBlkWrite,
+      blk_read_rate: nextBlkReadRate,
+      blk_write_rate: nextBlkWriteRate,
+    };
   });
   if (changed) {
     containers.value = next;

@@ -287,8 +287,57 @@
             <span>Environment</span>
             <span class="tab-count">{{ envItems.length }}</span>
           </button>
+          <button
+            type="button"
+            class="inspect-tab"
+            :class="{ active: activeTab === 'processes' }"
+            @click="activeTab = 'processes'; loadContainerTop()"
+          >
+            <span>Processes</span>
+            <span v-if="topProcesses.length" class="tab-count">{{ topProcesses.length }}</span>
+          </button>
         </nav>
       </header>
+
+      <!-- SECTION: PROCESSES (docker top) -->
+      <section v-if="activeTab === 'all' || activeTab === 'processes'" class="inspect-section">
+        <div class="card section-card">
+          <div class="section-card-header">
+            <h3>Running Processes</h3>
+            <button
+              type="button"
+              class="btn-secondary-sm"
+              :disabled="topLoading || !isRunning"
+              @click="loadContainerTop"
+            >
+              {{ topLoading ? 'Refreshing...' : 'Refresh' }}
+            </button>
+          </div>
+          <div v-if="!isRunning" class="text-mute" style="padding: 0.75rem 0;">
+            Container is not running. Start the container to inspect live processes.
+          </div>
+          <div v-else-if="topError" class="text-mute" style="color: #fca5a5; padding: 0.75rem 0;">
+            {{ topError }}
+          </div>
+          <div v-else-if="topProcesses.length === 0 && !topLoading" class="text-mute" style="padding: 0.75rem 0;">
+            No process data available.
+          </div>
+          <div v-else class="top-table-wrap">
+            <table class="top-table mono">
+              <thead>
+                <tr>
+                  <th v-for="(t, i) in topTitles" :key="i">{{ t }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="(row, rIdx) in topProcesses" :key="rIdx">
+                  <td v-for="(cell, cIdx) in row" :key="cIdx">{{ cell }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
 
       <!-- SECTION: OVERVIEW -->
       <section v-if="activeTab === 'all' || activeTab === 'overview'" class="inspect-section">
@@ -969,6 +1018,32 @@ const rawNetworks = ref([]);
 const updateStatus = ref(null);
 const checkingUpdate = ref(false);
 const activeTab = ref("all");
+const topTitles = ref([]);
+const topProcesses = ref([]);
+const topLoading = ref(false);
+const topError = ref("");
+
+async function loadContainerTop() {
+  if (!isRunning.value) return;
+  const id = route.params.id;
+  if (!id) return;
+  topLoading.value = true;
+  topError.value = "";
+  try {
+    const res = await apiFetch(`/api/containers/${encodeURIComponent(id)}/top`);
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || `Failed to load processes (${res.status})`);
+    }
+    const data = await res.json();
+    topTitles.value = Array.isArray(data.titles) ? data.titles : [];
+    topProcesses.value = Array.isArray(data.processes) ? data.processes : [];
+  } catch (e) {
+    topError.value = e?.message || "Failed to load processes.";
+  } finally {
+    topLoading.value = false;
+  }
+}
 const labelSearch = ref("");
 const envSearch = ref("");
 const maskHashes = ref(false);
@@ -2778,5 +2853,35 @@ onUnmounted(() => {
   .digest-compare-grid {
     grid-template-columns: 1fr;
   }
+}
+.top-table-wrap {
+  overflow-x: auto;
+}
+
+.top-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.76rem;
+}
+
+.top-table th,
+.top-table td {
+  padding: 0.45rem 0.6rem;
+  text-align: left;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+  white-space: nowrap;
+}
+
+.top-table th {
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--text-mute);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.top-table td:last-child {
+  white-space: normal;
+  word-break: break-all;
 }
 </style>

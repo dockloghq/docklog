@@ -153,6 +153,98 @@
       </div>
     </section>
 
+    <!-- Docker Disk Usage (docker system df) -->
+    <section v-if="dockerEnabled() && sharedState.dockerAvailable && dockerDf" class="docker-df-card">
+      <div class="df-head">
+        <div class="df-title-group">
+          <span class="df-eyebrow">DOCKER STORAGE</span>
+          <code class="df-cmd mono">docker system df</code>
+          <span class="df-summary-pill mono">Total {{ formatBytes(dockerDf.total_size) }}</span>
+          <span class="df-summary-pill reclaim mono" :class="{ zero: !dockerDf.reclaimable }">
+            Reclaimable {{ formatBytes(dockerDf.reclaimable) }}
+          </span>
+        </div>
+        <div class="df-actions">
+          <button
+            type="button"
+            class="df-btn"
+            :disabled="dfLoading || Boolean(pruningTarget)"
+            @click="fetchDockerDf(true)"
+            title="Refresh Docker disk usage"
+          >
+            {{ dfLoading ? 'Refreshing...' : 'Refresh' }}
+          </button>
+          <button
+            v-if="canPruneDocker && dockerDf.reclaimable > 0"
+            type="button"
+            class="df-btn danger"
+            :disabled="Boolean(pruningTarget)"
+            @click="requestPrune('all')"
+          >
+            {{ pruningTarget === 'all' ? 'Cleaning...' : 'Clear Reclaimable' }}
+          </button>
+        </div>
+      </div>
+
+      <div class="df-grid">
+        <div v-for="item in dockerDfItems" :key="item.key" class="df-item">
+          <div class="df-item-top">
+            <span class="df-item-label">{{ item.label }}</span>
+            <span class="df-item-size mono">{{ formatBytes(item.size) }}</span>
+          </div>
+          <div class="df-track">
+            <div class="df-fill" :style="{ width: `${item.pct}%` }"></div>
+          </div>
+          <div class="df-item-foot">
+            <span class="df-item-meta mono">{{ item.meta }}</span>
+            <button
+              v-if="canPruneDocker && item.reclaimable > 0"
+              type="button"
+              class="df-prune-link"
+              :disabled="Boolean(pruningTarget)"
+              @click="requestPrune(item.key)"
+            >
+              {{ pruningTarget === item.key ? 'Cleaning...' : `Clear ${formatBytes(item.reclaimable)}` }}
+            </button>
+            <span v-else class="df-item-clean mono">0B reclaimable</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Prune Confirmation Modal -->
+    <Teleport to="body">
+      <Transition name="fade">
+        <div v-if="pendingPruneTarget" class="modal-overlay" @click.self="!pruningTarget && (pendingPruneTarget = null)">
+          <div class="modal-content shadow-2xl" style="max-width: 440px;">
+            <div class="modal-header-clean">
+              <h3>Clear Docker Storage</h3>
+            </div>
+            <div class="modal-body-clean">
+              <p style="font-size: 0.9rem; color: var(--text-dim); line-height: 1.5; margin: 0;">
+                <template v-if="pendingPruneTarget === 'volumes'">
+                  Remove all <strong>unused local volumes</strong>? This permanently deletes unattached volume data and cannot be undone.
+                </template>
+                <template v-else-if="pendingPruneTarget === 'all'">
+                  Prune <strong>stopped containers, dangling images, and unused build cache</strong>? Running containers and active volumes will not be touched.
+                </template>
+                <template v-else>
+                  Prune unused <strong>{{ pendingPruneTarget.replace('_', ' ') }}</strong> to reclaim disk space?
+                </template>
+              </p>
+            </div>
+            <div class="modal-divider"></div>
+            <div class="modal-actions">
+              <button type="button" class="modal-btn cancel" :disabled="Boolean(pruningTarget)" @click="pendingPruneTarget = null">Cancel</button>
+              <button type="button" class="modal-btn confirm danger" :disabled="Boolean(pruningTarget)" @click="executePrune">
+                {{ pruningTarget ? 'Cleaning...' : 'Clear Storage' }}
+              </button>
+            </div>
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
+
     <!-- Workload Controls: Tabs + Platform Filter + Search -->
     <div class="fleet-controls">
       <div class="category-tabs">
@@ -351,7 +443,11 @@ import {
   swarmEnabled,
   kubernetesEnabled,
   normalizeContainerStats,
+  formatBytes,
+  showToast,
+  userCanDelete,
 } from '../../utils/sharedState';
+import { apiFetch } from '../../utils/apiFetch';
 import { useContainers, fetchContainers } from '../../composables/useContainers';
 import {
   swarmOverview,
@@ -793,6 +889,84 @@ function handleCardMouseLeave() {
 
 let refreshTimer = null;
 
+const dockerDf = ref(null);
+const dfLoading = ref(false);
+const pruningTarget = ref(null);
+const pendingPruneTarget = ref(null);
+
+const canPruneDocker = computed(() =>
+  Boolean(sharedState.currentUser?.is_admin) || userCanDelete(sharedState.currentUser),
+);
+
+const dockerDfItems = computed(() => {
+  const df = dockerDf.value;
+  if (!df) return [];
+  const total = Math.max(1, Number(df.total_size || 0));
+  const row = (key, label, obj, metaFn) => {
+    const size = Number(obj?.size || 0);
+    const reclaimable = Number(obj?.reclaimable || 0);
+    return {
+      key,
+      label,
+      size,
+      reclaimable,
+      pct: size > 0 ? Math.max(4, Math.min(100, Math.round((size / total) * 100))) : 0,
+      meta: metaFn(obj || {}),
+    };
+  };
+  return [
+    row('images', 'Images', df.images, (o) => `${o.active || 0}/${o.total || 0} active`),
+    row('containers', 'Containers', df.containers, (o) => `${o.active || 0}/${o.total || 0} active`),
+    row('volumes', 'Volumes', df.volumes, (o) => `${o.active || 0}/${o.total || 0} active`),
+    row('build_cache', 'Build Cache', df.build_cache, (o) => `${o.total || 0} entries`),
+  ];
+});
+
+async function fetchDockerDf(force = false) {
+  if (!dockerEnabled() || !sharedState.dockerAvailable) return;
+  dfLoading.value = true;
+  try {
+    const res = await apiFetch(force ? '/api/system/docker-df?refresh=1' : '/api/system/docker-df');
+    if (res.ok) {
+      dockerDf.value = await res.json();
+    }
+  } catch {
+    // Non-critical widget
+  } finally {
+    dfLoading.value = false;
+  }
+}
+
+function requestPrune(target) {
+  pendingPruneTarget.value = target;
+}
+
+async function executePrune() {
+  const target = pendingPruneTarget.value;
+  if (!target || pruningTarget.value) return;
+  pruningTarget.value = target;
+  try {
+    const res = await apiFetch('/api/system/docker-prune', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ target }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.success) {
+      showToast('Storage Cleaned', data.message || 'Docker storage pruned.', 'success');
+      pendingPruneTarget.value = null;
+      await fetchDockerDf(true);
+      await fetchContainers();
+    } else {
+      showToast('Prune Failed', data.error || 'Could not prune Docker storage.', 'error');
+    }
+  } catch {
+    showToast('Error', 'Failed to prune Docker storage.', 'error');
+  } finally {
+    pruningTarget.value = null;
+  }
+}
+
 onMounted(async () => {
   document.addEventListener('click', closeMenuOnClickOutside);
   ageTickTimer = setInterval(() => {
@@ -800,6 +974,7 @@ onMounted(async () => {
   }, 30000);
   fetchContainers();
   fetchSwarmData();
+  fetchDockerDf();
   if (kubernetesEnabled() && sharedState.k8sAvailable) {
     fetchNamespaces();
     fetchKubernetesData();

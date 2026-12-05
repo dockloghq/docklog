@@ -101,7 +101,20 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 
 				var lastCPU float64
 				var lastMem int64
-				if cpu, mem, ok := stats.GetLiveOrFleetContainerStat(id); ok {
+				var netRx, netTx, blkRead, blkWrite uint64
+				var netRxRate, netTxRate, blkReadRate, blkWriteRate float64
+				if full, ok := containerLiveStatsHub.latestFullFresh(id, 5*time.Second); ok {
+					lastCPU = full.CPU
+					lastMem = full.Memory
+					netRx = full.NetRx
+					netTx = full.NetTx
+					netRxRate = full.NetRxRate
+					netTxRate = full.NetTxRate
+					blkRead = full.BlkRead
+					blkWrite = full.BlkWrite
+					blkReadRate = full.BlkReadRate
+					blkWriteRate = full.BlkWriteRate
+				} else if cpu, mem, ok := stats.GetLiveOrFleetContainerStat(id); ok {
 					lastCPU = cpu
 					lastMem = mem
 				} else if pt, ok := stats.Registry.GetContainerLast(id); ok {
@@ -122,6 +135,14 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 					MemLimit:     specs.MemLimit,
 					CPU:          lastCPU,
 					Memory:       lastMem,
+					NetRx:        netRx,
+					NetTx:        netTx,
+					NetRxRate:    netRxRate,
+					NetTxRate:    netTxRate,
+					BlkRead:      blkRead,
+					BlkWrite:     blkWrite,
+					BlkReadRate:  blkReadRate,
+					BlkWriteRate: blkWriteRate,
 					IsSwarm:      specs.IsSwarm,
 					SwarmService: specs.SwarmService,
 					Ports:        specs.PortList,
@@ -614,6 +635,52 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 		return c.JSON(http.StatusOK, map[string]interface{}{
 			"cpu":    cpuPercent,
 			"memory": memUsed,
+		})
+	})
+
+	r.GET("/containers/:id/top", func(c echo.Context) error {
+		id := c.Param("id")
+		token := c.Get("user").(*jwt.Token)
+		userClaims := token.Claims.(*models.UserClaims)
+
+		container, err := cli.ContainerInspect(context.Background(), id, client.ContainerInspectOptions{})
+		if err != nil {
+			return c.JSON(http.StatusNotFound, map[string]string{"error": "Container not found"})
+		}
+		topImage := ""
+		if container.Container.Config != nil {
+			topImage = container.Container.Config.Image
+		}
+		if containers.InspectContainerExcluded(container.Container.Name, topImage) {
+			return c.JSON(http.StatusNotFound, map[string]string{"error": "Container not found"})
+		}
+		if !userClaims.IsAdmin {
+			containerName := strings.TrimPrefix(container.Container.Name, "/")
+			patterns := access.GetAuthorizedPatterns(userClaims.ID)
+			authorized := false
+			for _, p := range patterns {
+				if matched, _ := regexp.MatchString(p, containerName); matched {
+					authorized = true
+					break
+				}
+			}
+			if !authorized {
+				return c.JSON(http.StatusForbidden, map[string]string{"error": "Unauthorized resource access."})
+			}
+		}
+		if container.Container.State == nil || !container.Container.State.Running {
+			return c.JSON(http.StatusBadRequest, map[string]string{"error": "Container is not running."})
+		}
+
+		ctx, cancel := context.WithTimeout(c.Request().Context(), 10*time.Second)
+		defer cancel()
+		topRes, err := cli.ContainerTop(ctx, id, client.ContainerTopOptions{})
+		if err != nil {
+			return c.JSON(http.StatusBadGateway, map[string]string{"error": "Failed to inspect processes: " + err.Error()})
+		}
+		return c.JSON(http.StatusOK, map[string]interface{}{
+			"titles":    topRes.Titles,
+			"processes": topRes.Processes,
 		})
 	})
 
