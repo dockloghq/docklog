@@ -102,6 +102,10 @@ func UnregisterSystemStatsSubscriber() {
 type FleetContainerStat struct {
 	CPU       float64   `json:"cpu"`
 	Memory    int64     `json:"memory"`
+	NetRx     uint64    `json:"net_rx"`
+	NetTx     uint64    `json:"net_tx"`
+	BlkRead   uint64    `json:"blk_read"`
+	BlkWrite  uint64    `json:"blk_write"`
 	UpdatedAt time.Time `json:"-"`
 }
 
@@ -534,6 +538,16 @@ type dockerContainerStatPayload struct {
 			Cache uint64 `json:"cache"`
 		} `json:"stats"`
 	} `json:"memory_stats"`
+	Networks map[string]struct {
+		RxBytes uint64 `json:"rx_bytes"`
+		TxBytes uint64 `json:"tx_bytes"`
+	} `json:"networks"`
+	BlkioStats struct {
+		IoServiceBytesRecursive []struct {
+			Op    string `json:"op"`
+			Value uint64 `json:"value"`
+		} `json:"io_service_bytes_recursive"`
+	} `json:"blkio_stats"`
 }
 
 func computeCPUPercentFromPayload(s dockerContainerStatPayload, prevTotal uint64, prevSystem uint64, hasPrev bool) float64 {
@@ -702,14 +716,9 @@ func collectLiveFleetStats(cli *client.Client) {
 			go func() {
 				defer wg.Done()
 				for id := range jobs {
-					cpuPercent, memUsed, ok := sampleLiveFleetContainer(ctx, cli, id)
+					entry, ok := sampleLiveFleetContainerFull(ctx, cli, id, now)
 					if !ok {
 						continue
-					}
-					entry := FleetContainerStat{
-						CPU:       cpuPercent,
-						Memory:    memUsed,
-						UpdatedAt: now,
 					}
 					mapMu.Lock()
 					nextMap[id] = entry
@@ -760,4 +769,51 @@ func sampleLiveFleetContainer(ctx context.Context, cli *client.Client, id string
 	fleetPrevStatsMu.Unlock()
 
 	return cpuPercent, int64(extractMemoryUsed(s)), true
+}
+
+func sampleLiveFleetContainerFull(ctx context.Context, cli *client.Client, id string, now time.Time) (FleetContainerStat, bool) {
+	s, ok := fetchRawContainerStat(ctx, cli, id)
+	if !ok {
+		if cpu, mem, okLive := getLiveContainerStat(id); okLive {
+			return FleetContainerStat{CPU: cpu, Memory: mem, UpdatedAt: now}, true
+		}
+		return FleetContainerStat{}, false
+	}
+
+	fleetPrevStatsMu.Lock()
+	prev, hasPrev := fleetPrevStats[id]
+	cpuPercent := computeCPUPercentFromPayload(s, prev.TotalUsage, prev.SystemUsage, hasPrev)
+	fleetPrevStats[id] = struct {
+		TotalUsage  uint64
+		SystemUsage uint64
+	}{
+		TotalUsage:  s.CPUStats.CPUUsage.TotalUsage,
+		SystemUsage: s.CPUStats.SystemUsage,
+	}
+	fleetPrevStatsMu.Unlock()
+
+	var netRx, netTx uint64
+	for _, n := range s.Networks {
+		netRx += n.RxBytes
+		netTx += n.TxBytes
+	}
+	var blkRead, blkWrite uint64
+	for _, io := range s.BlkioStats.IoServiceBytesRecursive {
+		switch io.Op {
+		case "Read", "read":
+			blkRead += io.Value
+		case "Write", "write":
+			blkWrite += io.Value
+		}
+	}
+
+	return FleetContainerStat{
+		CPU:       cpuPercent,
+		Memory:    int64(extractMemoryUsed(s)),
+		NetRx:     netRx,
+		NetTx:     netTx,
+		BlkRead:   blkRead,
+		BlkWrite:  blkWrite,
+		UpdatedAt: now,
+	}, true
 }

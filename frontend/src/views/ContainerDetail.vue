@@ -479,7 +479,27 @@
                     }}
                   </span>
                 </button>
+                <button
+                  v-if="updateStatus && updateStatus.update_available"
+                  type="button"
+                  class="btn-pull-update"
+                  :disabled="pullingImage || recreatingContainer"
+                  @click="pullContainerUpdate"
+                >
+                  {{ pullingImage ? 'Pulling...' : 'Pull Image' }}
+                </button>
+                <button
+                  v-if="imagePulled"
+                  type="button"
+                  class="btn-recreate"
+                  :disabled="pullingImage || recreatingContainer"
+                  @click="recreateContainer"
+                >
+                  {{ recreatingContainer ? 'Recreating...' : 'Recreate' }}
+                </button>
               </div>
+              <div v-if="pullImageMsg" class="pull-msg success">{{ pullImageMsg }}</div>
+              <div v-if="pullImageError" class="pull-msg error">{{ pullImageError }}</div>
             </div>
 
             <p v-if="updateStatus?.error" class="update-message is-error">
@@ -1022,6 +1042,61 @@ const topTitles = ref([]);
 const topProcesses = ref([]);
 const topLoading = ref(false);
 const topError = ref("");
+const pullingImage = ref(false);
+const recreatingContainer = ref(false);
+const imagePulled = ref(false);
+const pullImageMsg = ref("");
+const pullImageError = ref("");
+
+async function recreateContainer() {
+  const id = route.params.id;
+  if (!id) return;
+  recreatingContainer.value = true;
+  pullImageMsg.value = "";
+  pullImageError.value = "";
+  try {
+    const res = await apiFetch(`/api/containers/${encodeURIComponent(id)}/recreate`, {
+      method: "POST",
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || `Recreate failed (${res.status})`);
+    }
+    const data = await res.json();
+    if (data.new_id) {
+      router.replace(`/containers/${encodeURIComponent(data.new_id)}`);
+    }
+    pullImageMsg.value = `Container ${data.name || ""} recreated successfully.`;
+  } catch (e) {
+    pullImageError.value = e?.message || "Failed to recreate container.";
+  } finally {
+    recreatingContainer.value = false;
+  }
+}
+
+async function pullContainerUpdate() {
+  const id = route.params.id;
+  if (!id) return;
+  pullingImage.value = true;
+  pullImageMsg.value = "";
+  pullImageError.value = "";
+  try {
+    const res = await apiFetch(`/api/containers/${encodeURIComponent(id)}/pull-update`, {
+      method: "POST",
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || `Pull failed (${res.status})`);
+    }
+    const data = await res.json();
+    imagePulled.value = true;
+    pullImageMsg.value = `Pulled latest ${data.image || "image"}. Click Recreate to apply it.`;
+  } catch (e) {
+    pullImageError.value = e?.message || "Failed to pull image.";
+  } finally {
+    pullingImage.value = false;
+  }
+}
 
 async function loadContainerTop() {
   if (!isRunning.value) return;
@@ -2883,5 +2958,68 @@ onUnmounted(() => {
 .top-table td:last-child {
   white-space: normal;
   word-break: break-all;
+}
+
+.btn-pull-update {
+  padding: 0.4rem 0.85rem;
+  border-radius: 8px;
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  background: rgba(245, 158, 11, 0.14);
+  color: #fbbf24;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  margin-left: 0.5rem;
+  transition: all 0.15s ease;
+}
+
+.btn-recreate {
+  padding: 0.4rem 0.85rem;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  color: var(--text-main);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  margin-left: 0.5rem;
+  transition: all 0.15s ease;
+}
+
+.btn-recreate:hover:not(:disabled) {
+  border-color: var(--accent, #38bdf8);
+}
+
+.btn-recreate:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.btn-pull-update:hover:not(:disabled) {
+  background: rgba(245, 158, 11, 0.24);
+}
+
+.btn-pull-update:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.pull-msg {
+  margin-top: 0.65rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 8px;
+  font-size: 0.78rem;
+}
+
+.pull-msg.success {
+  background: rgba(16, 185, 129, 0.12);
+  border: 1px solid rgba(16, 185, 129, 0.3);
+  color: #34d399;
+}
+
+.pull-msg.error {
+  background: rgba(239, 68, 68, 0.12);
+  border: 1px solid rgba(239, 68, 68, 0.3);
+  color: #f87171;
 }
 </style>

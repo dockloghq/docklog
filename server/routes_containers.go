@@ -684,6 +684,111 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 		})
 	})
 
+	r.POST("/containers/:id/pull-update", func(c echo.Context) error {
+		id := c.Param("id")
+		token := c.Get("user").(*jwt.Token)
+		userClaims := token.Claims.(*models.UserClaims)
+
+		if !userClaims.IsAdmin {
+			var canStart bool
+			if err := db.DB.QueryRow("SELECT COALESCE(can_start, 0) FROM users WHERE id = ? AND is_active = 1", userClaims.ID).Scan(&canStart); err != nil || !canStart {
+				return c.JSON(http.StatusForbidden, map[string]string{"error": "Insufficient permissions to pull container images."})
+			}
+		}
+
+		container, err := cli.ContainerInspect(context.Background(), id, client.ContainerInspectOptions{})
+		if err != nil {
+			return c.JSON(http.StatusNotFound, map[string]string{"error": "Container not found"})
+		}
+		image := ""
+		if container.Container.Config != nil {
+			image = strings.TrimSpace(container.Container.Config.Image)
+		}
+		if image == "" || containers.InspectContainerExcluded(container.Container.Name, image) {
+			return c.JSON(http.StatusBadRequest, map[string]string{"error": "Container image cannot be pulled."})
+		}
+
+		ctx, cancel := context.WithTimeout(c.Request().Context(), 2*time.Minute)
+		defer cancel()
+		reader, err := cli.ImagePull(ctx, image, client.ImagePullOptions{})
+		if err != nil {
+			return c.JSON(http.StatusBadGateway, map[string]string{"error": "Failed to pull image: " + err.Error()})
+		}
+		defer reader.Close()
+		_, _ = io.Copy(io.Discard, reader)
+
+		return c.JSON(http.StatusOK, map[string]string{
+			"status": "pulled",
+			"image":  image,
+		})
+	})
+
+	r.POST("/containers/:id/recreate", func(c echo.Context) error {
+		id := c.Param("id")
+		token := c.Get("user").(*jwt.Token)
+		userClaims := token.Claims.(*models.UserClaims)
+
+		if !userClaims.IsAdmin {
+			var canStart, canDelete bool
+			err := db.DB.QueryRow("SELECT COALESCE(can_start, 0), COALESCE(can_delete, 0) FROM users WHERE id = ? AND is_active = 1", userClaims.ID).Scan(&canStart, &canDelete)
+			if err != nil || !canStart || !canDelete {
+				return c.JSON(http.StatusForbidden, map[string]string{"error": "Insufficient permissions to recreate containers."})
+			}
+		}
+
+		ctx, cancel := context.WithTimeout(c.Request().Context(), 2*time.Minute)
+		defer cancel()
+
+		insp, err := cli.ContainerInspect(ctx, id, client.ContainerInspectOptions{})
+		if err != nil {
+			return c.JSON(http.StatusNotFound, map[string]string{"error": "Container not found"})
+		}
+		ctr := insp.Container
+		image := ""
+		if ctr.Config != nil {
+			image = strings.TrimSpace(ctr.Config.Image)
+			if _, isSwarm := ctr.Config.Labels["com.docker.swarm.service.id"]; isSwarm {
+				return c.JSON(http.StatusBadRequest, map[string]string{"error": "Swarm service containers should be updated via Swarm, not standalone recreate."})
+			}
+		}
+		if containers.InspectContainerExcluded(ctr.Name, image) {
+			return c.JSON(http.StatusNotFound, map[string]string{"error": "Container not found"})
+		}
+
+		name := strings.TrimPrefix(ctr.Name, "/")
+		wasRunning := ctr.State != nil && ctr.State.Running
+
+		if wasRunning {
+			if _, err := cli.ContainerStop(ctx, id, client.ContainerStopOptions{}); err != nil {
+				return c.JSON(http.StatusBadGateway, map[string]string{"error": "Failed to stop container: " + err.Error()})
+			}
+		}
+		if _, err := cli.ContainerRemove(ctx, id, client.ContainerRemoveOptions{}); err != nil {
+			return c.JSON(http.StatusBadGateway, map[string]string{"error": "Failed to remove old container: " + err.Error()})
+		}
+
+		created, err := cli.ContainerCreate(ctx, client.ContainerCreateOptions{
+			Name:       name,
+			Config:     ctr.Config,
+			HostConfig: ctr.HostConfig,
+		})
+		if err != nil {
+			return c.JSON(http.StatusBadGateway, map[string]string{"error": "Failed to create container: " + err.Error()})
+		}
+
+		if wasRunning {
+			if _, err := cli.ContainerStart(ctx, created.ID, client.ContainerStartOptions{}); err != nil {
+				return c.JSON(http.StatusBadGateway, map[string]string{"error": "Container recreated but failed to start: " + err.Error()})
+			}
+		}
+
+		return c.JSON(http.StatusOK, map[string]string{
+			"status": "recreated",
+			"new_id": created.ID,
+			"name":   name,
+		})
+	})
+
 	r.GET("/containers/:id/history", func(c echo.Context) error {
 		id := c.Param("id")
 		token := c.Get("user").(*jwt.Token)
