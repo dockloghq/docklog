@@ -42,6 +42,14 @@
                   {{ (container.state || 'stopped').toUpperCase() }}
                 </span>
                 <span
+                  v-if="healthStatus"
+                  class="hero-pill"
+                  :class="`health-${healthStatus}`"
+                >
+                  <span class="pill-dot"></span>
+                  {{ healthStatus.toUpperCase() }}
+                </span>
+                <span
                   v-if="updateStatus && updateStatus.status !== 'unchecked'"
                   class="hero-pill clickable-pill"
                   :class="updateBadgeClass"
@@ -306,20 +314,20 @@
             <h3>Running Processes</h3>
             <button
               type="button"
-              class="btn-secondary-sm"
-              :disabled="topLoading || !isRunning"
+              class="btn-recreate"
+              :disabled="topLoading || container.state !== 'running'"
               @click="loadContainerTop"
             >
               {{ topLoading ? 'Refreshing...' : 'Refresh' }}
             </button>
           </div>
-          <div v-if="!isRunning" class="text-mute" style="padding: 0.75rem 0;">
+          <div v-if="container.state !== 'running'" class="text-mute" style="padding: 1rem 1.25rem;">
             Container is not running. Start the container to inspect live processes.
           </div>
-          <div v-else-if="topError" class="text-mute" style="color: #fca5a5; padding: 0.75rem 0;">
+          <div v-else-if="topError" class="text-mute" style="color: #fca5a5; padding: 1rem 1.25rem;">
             {{ topError }}
           </div>
-          <div v-else-if="topProcesses.length === 0 && !topLoading" class="text-mute" style="padding: 0.75rem 0;">
+          <div v-else-if="topProcesses.length === 0 && !topLoading" class="text-mute" style="padding: 1rem 1.25rem;">
             No process data available.
           </div>
           <div v-else class="top-table-wrap">
@@ -1041,6 +1049,10 @@ const activeTab = ref("all");
 const topTitles = ref([]);
 const topProcesses = ref([]);
 const topLoading = ref(false);
+const healthStatus = computed(() => {
+  const s = inspectData.value?.State?.Health?.Status || container.value?.health || "";
+  return String(s).trim().toLowerCase();
+});
 const topError = ref("");
 const pullingImage = ref(false);
 const recreatingContainer = ref(false);
@@ -1099,7 +1111,7 @@ async function pullContainerUpdate() {
 }
 
 async function loadContainerTop() {
-  if (!isRunning.value) return;
+  if (container.value?.state !== "running") return;
   const id = route.params.id;
   if (!id) return;
   topLoading.value = true;
@@ -3021,5 +3033,22 @@ onUnmounted(() => {
   background: rgba(239, 68, 68, 0.12);
   border: 1px solid rgba(239, 68, 68, 0.3);
   color: #f87171;
+}
+.hero-pill.health-healthy {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(16, 185, 129, 0.35);
+  color: #34d399;
+}
+
+.hero-pill.health-unhealthy {
+  background: rgba(239, 68, 68, 0.14);
+  border-color: rgba(239, 68, 68, 0.35);
+  color: #f87171;
+}
+
+.hero-pill.health-starting {
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(245, 158, 11, 0.35);
+  color: #fbbf24;
 }
 </style>
