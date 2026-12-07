@@ -6,7 +6,7 @@
         <span class="platform-badge">PLATFORM</span>
         <span class="breadcrumb-separator">/</span>
         <h1 class="top-bar-title">Workspace &amp; System Settings</h1>
-        <span class="top-bar-sub">— {{ headerSubtitle }}</span>
+        <span class="top-bar-sub"> {{ headerSubtitle }}</span>
       </div>
 
       <div class="top-bar-actions">
@@ -142,7 +142,7 @@
       <main class="settings-content">
         <!-- ================= TAB: GENERAL ================= -->
         <section v-if="currentTab === 'general'" class="settings-panel animate-fade-in">
-          <div class="panel-header">
+          <div class="panel-header storage-panel-header">
             <div>
               <h2 class="panel-title">General Preferences</h2>
               <p class="panel-subtitle">Personalize your visual theme and workspace interaction habits.</p>
@@ -598,7 +598,7 @@
 
         <!-- ================= TAB: SECURITY ================= -->
         <section v-else-if="currentTab === 'security'" class="settings-panel animate-fade-in">
-          <div class="panel-header">
+          <div class="panel-header storage-panel-header">
             <div>
               <h2 class="panel-title">Security &amp; Access Controls</h2>
               <p class="panel-subtitle">Instance authentication status, container execution permissions, and account password updates.</p>
@@ -735,7 +735,7 @@
 
         <!-- ================= TAB: AUDIT ================= -->
         <section v-else-if="currentTab === 'audit'" class="settings-panel animate-fade-in">
-          <div class="panel-header">
+          <div class="panel-header storage-panel-header">
             <div>
               <h2 class="panel-title">Security &amp; Audit Logs</h2>
               <p class="panel-subtitle">Chronological record of administrative operations, container lifecycle actions, and security events.</p>
@@ -764,32 +764,8 @@
         <!-- ================= TAB: ABOUT ================= -->
         <section v-else-if="currentTab === 'storage'" class="settings-panel animate-fade-in">
           <div class="panel-header">
-            <div>
-              <h2>Docker Storage</h2>
-              <p class="panel-subtitle">Inspect Docker disk usage across images, containers, volumes, and build cache, and reclaim unused space.</p>
-            </div>
-            <div class="storage-header-actions">
-              <button type="button" class="btn-secondary-sm" :disabled="dockerDfLoading" @click="loadDockerDf(true)">
-                {{ dockerDfLoading ? 'Refreshing...' : 'Refresh' }}
-              </button>
-              <button
-                v-if="selectedPruneTargets.length > 0"
-                type="button"
-                class="btn-secondary-sm"
-                :disabled="!!dockerPruneBusy"
-                @click="requestPrune('selected')"
-              >
-                Prune Selected ({{ selectedPruneTargets.length }})
-              </button>
-              <button
-                type="button"
-                class="btn-danger-sm"
-                :disabled="!!dockerPruneBusy || !dockerDf || (dockerDf.reclaimable_bytes || 0) <= 0"
-                @click="requestPrune('all')"
-              >
-                {{ dockerPruneBusy === 'all' ? 'Pruning...' : 'Prune All Unused' }}
-              </button>
-            </div>
+            <h2>Docker Storage</h2>
+            <p class="panel-subtitle">Inspect Docker disk usage across images, containers, volumes, and build cache, and reclaim unused space.</p>
           </div>
 
           <div v-if="dockerDfError" class="storage-alert error">
@@ -811,8 +787,31 @@
               </div>
               <div class="storage-stat-card">
                 <span class="storage-stat-label">RECLAIMABLE</span>
-                <span class="storage-stat-val mono accent">{{ formatStorageBytes(dockerDf.reclaimable_bytes) }}</span>
+                <span class="storage-stat-val mono accent">{{ formatStorageBytes(totalReclaimableBytes) }}</span>
               </div>
+            </div>
+
+            <div class="storage-header-actions" style="margin-bottom: 0.85rem; justify-content: flex-end;">
+              <button type="button" class="btn-secondary-sm" :disabled="dockerDfLoading" @click="loadDockerDf(true)">
+                {{ dockerDfLoading ? 'Refreshing...' : 'Refresh' }}
+              </button>
+              <button
+                v-if="selectedPruneTargets.length > 0"
+                type="button"
+                class="btn-secondary-sm"
+                :disabled="!!dockerPruneBusy"
+                @click="requestPrune('selected')"
+              >
+                Prune Selected ({{ selectedPruneTargets.length }})
+              </button>
+              <button
+                type="button"
+                class="btn-danger-sm"
+                :disabled="!!dockerPruneBusy || !dockerDf || totalReclaimableBytes <= 0"
+                @click="requestPrune('all')"
+              >
+                {{ dockerPruneBusy === 'all' ? 'Pruning...' : 'Prune All Unused' }}
+              </button>
             </div>
 
             <div v-if="(dockerDf.total_size || 0) > 0" class="storage-breakdown-bar" title="Storage breakdown by category">
@@ -940,13 +939,30 @@
                     type="button"
                     class="btn-danger-sm"
                     :disabled="item.locked || deletingResourceId === item.deleteId"
-                    @click="deleteDockerResource(explorerTab, item.deleteId)"
+                    @click="requestDeleteResource(explorerTab, item.deleteId, item.title)"
                   >
                     {{ deletingResourceId === item.deleteId ? 'Deleting...' : 'Delete' }}
                   </button>
                 </div>
               </div>
             </div>
+
+            <!-- Delete Resource Confirmation Modal -->
+            <Teleport to="body">
+              <div v-if="pendingDeleteResource" class="storage-modal-backdrop" @click.self="pendingDeleteResource = null">
+                <div class="storage-modal">
+                  <h3>Confirm Delete</h3>
+                  <p class="storage-modal-desc">
+                    Permanently delete {{ pendingDeleteResource.typeLabel }}
+                    <strong class="mono">{{ pendingDeleteResource.title }}</strong>?
+                  </p>
+                  <div class="storage-modal-actions">
+                    <button type="button" class="btn-secondary-sm" @click="pendingDeleteResource = null">Cancel</button>
+                    <button type="button" class="btn-danger-sm" @click="confirmDeleteResource">Confirm Delete</button>
+                  </div>
+                </div>
+              </div>
+            </Teleport>
 
             <!-- Prune Confirmation Modal -->
             <Teleport to="body">
@@ -993,6 +1009,19 @@
                     <path d="M21.5 2v6h-6M2.5 22v-6h6M2 11.5a10 10 0 0 1 18.8-4.3M22 12.5a10 10 0 0 1-18.8 4.2"/>
                   </svg>
                   <span>{{ versionStatusText }}</span>
+                </button>
+                <span v-if="updateAvailable && appVersionClean" class="ver-pill mono">V{{ appVersionClean }}</span>
+                <span v-if="updateAvailable && latestVersionClean" class="ver-pill-update mono">
+                  V{{ latestVersionClean }} AVAILABLE
+                </span>
+                <button
+                  v-if="updateAvailable"
+                  type="button"
+                  class="btn-self-update"
+                  :disabled="selfUpdating"
+                  @click="runSelfUpdate"
+                >
+                  {{ selfUpdating ? 'Updating...' : 'Update Latest' }}
                 </button>
                 <a href="https://github.com/dockloghq/docklog" target="_blank" rel="noopener noreferrer" class="link-btn">
                   <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
@@ -1148,7 +1177,14 @@ const displayVersion = computed(() => {
 });
 
 const checkingUpdate = ref(false);
+const selfUpdating = ref(false);
 const versionStatusText = ref("Check for Updates");
+const updateAvailable = ref(false);
+const latestVersion = ref("");
+const latestVersionClean = computed(() => {
+  const v = latestVersion.value || "";
+  return v.startsWith("v") ? v.slice(1) : v;
+});
 const dbStats = ref({
   db_size_human: "",
   db_size_bytes: 0,
@@ -1179,31 +1215,54 @@ function formatServerUptime(secs) {
   return `${Math.max(1, m)}m`;
 }
 
-async function checkVersionUpdate() {
+async function checkVersionUpdate(silent = false) {
   checkingUpdate.value = true;
-  versionStatusText.value = "Checking...";
+  if (!silent) versionStatusText.value = "Checking...";
   try {
     const res = await apiFetch("/api/system/version");
     if (res.ok) {
       const data = await res.json();
+      updateAvailable.value = !!data.update_available;
+      latestVersion.value = data.latest || "";
       if (data.update_available) {
         versionStatusText.value = `Update Available (${data.latest})`;
-        showToast("Update Available", `New version ${data.latest} is available on Docker Hub!`, "info", 5000);
+        if (!silent) showToast("Update Available", `New version ${data.latest} is available on Docker Hub!`, "info", 5000);
       } else {
         versionStatusText.value = "Up to date";
-        showToast("Up to date", "DockLog is running the latest available build.", "success", 3000);
+        if (!silent) showToast("Up to date", "DockLog is running the latest available build.", "success", 3000);
       }
     } else {
       versionStatusText.value = "Check for Updates";
-      showToast("Error", `Failed to check for updates (${res.status}).`, "error", 4000);
+      if (!silent) showToast("Error", `Failed to check for updates (${res.status}).`, "error", 4000);
     }
   } catch (err) {
     versionStatusText.value = "Check for Updates";
-    showToast("Error", "Failed to check Docker Hub for updates.", "error", 4000);
+    if (!silent) showToast("Error", "Failed to check Docker Hub for updates.", "error", 4000);
   } finally {
     checkingUpdate.value = false;
   }
 }
+
+async function runSelfUpdate() {
+  selfUpdating.value = true;
+  try {
+    const res = await apiFetch("/api/system/self-update", { method: "POST" });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      showToast("Update Failed", data.error || `Failed (${res.status})`, "error", 5000);
+      return;
+    }
+    showToast("Image Pulled", data.message || "Latest DockLog image pulled.", "success", 5000);
+  } catch (err) {
+    showToast("Update Failed", "Failed to pull latest DockLog image.", "error", 4000);
+  } finally {
+    selfUpdating.value = false;
+  }
+}
+
+onMounted(() => {
+  checkVersionUpdate(true);
+});
 
 async function fetchDbStats() {
   try {
@@ -1253,9 +1312,14 @@ watch(
     if (tab === 'storage' && !dockerDf.value && !dockerDfLoading.value) {
       loadDockerDf();
     }
-  },
-  { immediate: true }
+  }
 );
+
+onMounted(() => {
+  if (currentTab.value === 'storage' && !dockerDf.value && !dockerDfLoading.value) {
+    loadDockerDf();
+  }
+});
 
 const dockerDf = ref(null);
 const dockerDfLoading = ref(false);
@@ -1318,8 +1382,14 @@ const pendingPruneLabel = computed(() => {
   return found ? found.label : pendingPruneTarget.value;
 });
 
+const totalReclaimableBytes = computed(() => {
+  const raw = Number(dockerDf.value?.reclaimable_bytes || 0);
+  if (raw > 0) return raw;
+  return dockerStorageItems.value.reduce((sum, i) => sum + i.reclaimable, 0);
+});
+
 const pendingPruneReclaimable = computed(() => {
-  if (pendingPruneTarget.value === 'all') return Number(dockerDf.value?.reclaimable_bytes || 0);
+  if (pendingPruneTarget.value === 'all') return totalReclaimableBytes.value;
   if (pendingPruneTarget.value === 'safe') {
     return dockerStorageItems.value
       .filter((i) => ['containers', 'images', 'build_cache'].includes(i.key))
@@ -1409,6 +1479,19 @@ const explorerTab = ref('images');
 const explorerQuery = ref('');
 const explorerLoading = ref(false);
 const deletingResourceId = ref('');
+const pendingDeleteResource = ref(null);
+
+function requestDeleteResource(type, id, title) {
+  const typeLabel = type === 'images' ? 'image' : type === 'volumes' ? 'volume' : 'network';
+  pendingDeleteResource.value = { type, id, title, typeLabel };
+}
+
+async function confirmDeleteResource() {
+  const target = pendingDeleteResource.value;
+  pendingDeleteResource.value = null;
+  if (!target) return;
+  await deleteDockerResource(target.type, target.id);
+}
 
 const filteredExplorerItems = computed(() => {
   const q = explorerQuery.value.trim().toLowerCase();
@@ -1540,30 +1623,33 @@ watch(
 
 const headerSubtitle = computed(() => {
   if (currentTab.value === "general") {
-    return "Browser preferences and user interface defaults. Saved locally.";
+    return "Theme, shortcuts, and UI defaults.";
   }
   if (currentTab.value === "logs") {
-    return "Tailored formatting and rendering rules for live log streams.";
+    return "Log viewer font, wrapping, and timestamp format.";
   }
   if (currentTab.value === "security") {
-    return "Platform permissions, session controls, and credentials.";
+    return "Permissions, shell access, and password.";
   }
   if (currentTab.value === "users") {
-    return "Staff accounts, role assignments, and container access scopes.";
+    return "User accounts, roles, and container access.";
   }
   if (currentTab.value === "audit") {
-    return "Security logs, administrative trails, and login events.";
+    return "Activity logs and login events.";
   }
   if (currentTab.value === "notifications") {
-    return "Outbound alert webhooks (Slack, Teams, Discord, custom HTTP).";
+    return "Alert webhooks (Slack, Teams, Discord, HTTP).";
   }
   if (currentTab.value === "alerts") {
-    return "Rule-based cluster triggers, pattern monitors, and threshold alerts.";
+    return "Log pattern and resource threshold alerts.";
+  }
+  if (currentTab.value === "storage") {
+    return "Docker disk usage, prune, and resource cleanup.";
   }
   if (currentTab.value === "about") {
-    return "DockLog build distribution and orchestration engine status.";
+    return "Version info, updates, and engine status.";
   }
-  return "Manage your display preferences and platform configuration.";
+  return "Display and system settings.";
 });
 
 // General preferences (stored in secureStorage)
@@ -3157,10 +3243,19 @@ function openChangePasswordModal() {
   transition: width 0.3s ease;
 }
 
+.storage-panel-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
 .storage-header-actions {
   display: flex;
   align-items: center;
   gap: 0.5rem;
+  flex-shrink: 0;
 }
 
 .btn-secondary-sm,
@@ -3201,7 +3296,9 @@ function openChangePasswordModal() {
 
 .btn-secondary-sm:disabled,
 .btn-danger-sm:disabled {
-  opacity: 0.45;
+  opacity: 0.32;
+  filter: grayscale(1);
+  border-style: dashed;
   cursor: not-allowed;
 }
 
@@ -3350,9 +3447,9 @@ function openChangePasswordModal() {
   cursor: pointer;
 }
 
-.storage-check-wrap input[type='checkbox'] {
-  accent-color: var(--accent, #38bdf8);
-  cursor: pointer;
+.storage-check-wrap input[type='checkbox']:disabled {
+  opacity: 0.28;
+  cursor: not-allowed;
 }
 
 .storage-dot {
@@ -3531,7 +3628,7 @@ function openChangePasswordModal() {
   display: flex;
   flex-direction: column;
   gap: 0.45rem;
-  max-height: 320px;
+  height: 290px;
   overflow-y: auto;
 }
 
@@ -3573,5 +3670,49 @@ function openChangePasswordModal() {
   font-weight: 600;
   color: var(--text-main);
   flex-shrink: 0;
+}
+
+.ver-pill,
+.ver-pill-update {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.28rem 0.65rem;
+  border-radius: 6px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.ver-pill {
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  color: var(--text-mute);
+}
+
+.ver-pill-update {
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  color: #fb923c;
+}
+
+.btn-self-update {
+  padding: 0.32rem 0.75rem;
+  border-radius: 7px;
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  background: rgba(245, 158, 11, 0.18);
+  color: #fbbf24;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.btn-self-update:hover:not(:disabled) {
+  background: rgba(245, 158, 11, 0.28);
+}
+
+.btn-self-update:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 </style>

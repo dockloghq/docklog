@@ -10,6 +10,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [1.1.0] - 2026-11-19
 
 ### 🐝 New Features
+- **Docker Storage & Prune (Settings)**: Added a dedicated **Docker Storage** tab in Settings (`/settings?tab=storage`) showing `docker system df` usage (Images, Containers, Volumes, Build Cache), breakdown bar, multi-select & preset prune (`Safe Cleanup`, `Images Only`, `Volumes Only`, `Unused Networks`, `Prune All`), confirmation modals, recent cleanup history, and an **Images / Volumes / Networks Explorer** with individual delete.
+- **Dynamic Container Table Columns**: Added a column picker in the Containers toolbar (`Image`, `CPU`, `Memory`, `Uptime`, `Network`, `Disk I/O`, `Ports`, `Created`, `Status`) persisted in `localStorage`, with real-time WebSocket stats (`/ws/containers-stats`) including Network & Disk I/O totals and 1-minute averages.
+- **Live Container Processes (`docker top`)**: Added a **Processes** tab in Container Details (`GET /api/containers/:id/top`) to inspect running processes inside a container.
+- **Image Pull & Container Recreate**: Added **Pull Image** (`POST /api/containers/:id/pull-update`) and **Recreate** (`POST /api/containers/:id/recreate`) actions in Container Details when a registry update is available.
+- **DockLog Self-Update (Settings)**: Added version/update badges and an **Update Latest** action (`POST /api/system/self-update`) in **Settings → About DockLog** with automatic rollback on failure.
+- **Logs Quick Navigation**: Added Container Details, Metrics, and Shell shortcuts to `ContainerHoverCard` and `LogViewer`.
+- **Smart Resume Auto-Scroll & Settings UX**: Fixed `LogViewer` auto-scroll race when switching containers, tab-switch scroll-to-top, light-theme contrast in Docker Storage, and full-viewport modal teleports.
 - **Docker Swarm Orchestration**: Added cluster detection and management for Swarm mode with dedicated views (`/swarm` and `/swarm/services/:id`).
 - **Swarm Services & Task Management**: Added service inspection, replica count scaling with RBAC checks, node assignment tracking, and task status monitoring.
 - **Aggregated Swarm Service Logs**: Implemented real-time WebSocket log streaming aggregated across all running task replicas of a Swarm service.

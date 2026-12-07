@@ -833,12 +833,18 @@ const logLineKey = (log, index) => {
   return `${index}-${log.length}-${log.slice(0, 24)}-${log.slice(-12)}`;
 };
 
+let isProgrammaticScroll = false;
+
 const scrollToBottom = () => {
   if (logContainer.value) {
     nextTick(() => {
       if (logContainer.value) {
+        isProgrammaticScroll = true;
         logContainer.value.scrollTop = logContainer.value.scrollHeight;
         autoScroll.value = true;
+        requestAnimationFrame(() => {
+          isProgrammaticScroll = false;
+        });
       }
     });
   }
@@ -971,7 +977,7 @@ const fetchHistoricalLogs = async () => {
 };
 
 const handleScroll = () => {
-  if (!logContainer.value) return;
+  if (!logContainer.value || isProgrammaticScroll) return;
   const { scrollTop, scrollHeight, clientHeight } = logContainer.value;
 
   const mode = sharedState.logSettings?.autoScrollMode || 'always';

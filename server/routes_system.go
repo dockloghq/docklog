@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -537,6 +538,86 @@ func (s *Server) registerSystemRoutes(r *echo.Group) {
 			"current":          current,
 			"latest":           latest,
 			"update_available": updateAvailable,
+		})
+	})
+
+	r.POST("/system/self-update", func(c echo.Context) error {
+		dockerCli := s.deps.Docker
+		if dockerCli == nil {
+			return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "Docker daemon is not available."})
+		}
+
+		userClaims := &models.UserClaims{IsAdmin: true, Username: "admin"}
+		if !config.AuthDisabled {
+			userToken, ok := c.Get("user").(*jwt.Token)
+			if !ok || userToken == nil {
+				return c.JSON(http.StatusUnauthorized, map[string]string{"error": "Authentication required."})
+			}
+			claims, ok := userToken.Claims.(*models.UserClaims)
+			if !ok || !claims.IsAdmin {
+				return c.JSON(http.StatusForbidden, map[string]string{"error": "Admin privileges required to update DockLog."})
+			}
+			userClaims = claims
+		}
+		_ = userClaims
+
+		ctx, cancel := context.WithTimeout(c.Request().Context(), 2*time.Minute)
+		defer cancel()
+
+		hostname, _ := os.Hostname()
+		insp, err := dockerCli.ContainerInspect(ctx, hostname, client.ContainerInspectOptions{})
+		if err != nil {
+			return c.JSON(http.StatusBadRequest, map[string]string{"error": "DockLog is not running inside a Docker container; update manually via git/build."})
+		}
+
+		image := ""
+		if insp.Container.Config != nil {
+			image = strings.TrimSpace(insp.Container.Config.Image)
+		}
+		if image == "" {
+			return c.JSON(http.StatusBadRequest, map[string]string{"error": "Unable to determine DockLog container image."})
+		}
+
+		reader, err := dockerCli.ImagePull(ctx, image, client.ImagePullOptions{})
+		if err != nil {
+			return c.JSON(http.StatusBadGateway, map[string]string{"error": "Failed to pull latest DockLog image: " + err.Error()})
+		}
+		defer reader.Close()
+		_, _ = io.Copy(io.Discard, reader)
+
+		name := strings.TrimPrefix(insp.Container.Name, "/")
+		backupName := name + "-backup-" + fmt.Sprintf("%d", time.Now().Unix())
+		if _, err := dockerCli.ContainerRename(ctx, insp.Container.ID, client.ContainerRenameOptions{NewName: backupName}); err != nil {
+			return c.JSON(http.StatusBadGateway, map[string]string{"error": "Pulled image, but failed to prepare backup container: " + err.Error()})
+		}
+
+		rollback := func(reason string) error {
+			_, _ = dockerCli.ContainerRename(ctx, insp.Container.ID, client.ContainerRenameOptions{NewName: name})
+			_, _ = dockerCli.ContainerStart(ctx, insp.Container.ID, client.ContainerStartOptions{})
+			return c.JSON(http.StatusBadGateway, map[string]string{"error": reason + " (rolled back to previous container)"})
+		}
+
+		created, err := dockerCli.ContainerCreate(ctx, client.ContainerCreateOptions{
+			Name:       name,
+			Config:     insp.Container.Config,
+			HostConfig: insp.Container.HostConfig,
+		})
+		if err != nil {
+			return rollback("Failed to create updated container: " + err.Error())
+		}
+
+		_, _ = dockerCli.ContainerStop(ctx, insp.Container.ID, client.ContainerStopOptions{})
+		if _, err := dockerCli.ContainerStart(ctx, created.ID, client.ContainerStartOptions{}); err != nil {
+			_, _ = dockerCli.ContainerRemove(ctx, created.ID, client.ContainerRemoveOptions{Force: true})
+			return rollback("Failed to start updated container: " + err.Error())
+		}
+
+		_, _ = dockerCli.ContainerRemove(ctx, insp.Container.ID, client.ContainerRemoveOptions{Force: true})
+
+		return c.JSON(http.StatusOK, map[string]string{
+			"status":  "updated",
+			"image":   image,
+			"message": "DockLog updated and recreated with the latest image.",
 		})
 	})
 
