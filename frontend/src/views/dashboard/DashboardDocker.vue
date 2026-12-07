@@ -240,7 +240,7 @@
       <ContainerTable
         :state-filter="stateFilter"
         embedded
-        :max-rows="5"
+        paginated
         view-all-to="/containers"
       />
     </section>

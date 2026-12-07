@@ -17,6 +17,12 @@
       </div>
 
       <div class="header-right">
+        <!-- Stopped Badge -->
+        <div v-if="resourceState !== 'running'" class="stopped-badge">
+          <span class="stopped-dot"></span>
+          <span>{{ (resourceState || 'stopped').toUpperCase() }}</span>
+        </div>
+
         <!-- Reconnection Badge if disconnected -->
         <div v-if="isReconnecting" class="reconnect-badge">
           <span class="pulse-dot"></span>
@@ -1311,6 +1317,10 @@ const connect = (immediate = false) => {
   socket.onclose = () => {
     socket = null;
     if (!viewerMounted) return;
+    if (resourceState.value !== "running") {
+      isReconnecting.value = false;
+      return;
+    }
     isReconnecting.value = true;
     reconnectAttempts++;
     // Exponential backoff with jitter: 1.5s -> 3s -> 6s -> max 10s
@@ -2148,5 +2158,25 @@ watch(
 .calendar-trigger-btn:hover {
   color: var(--accent);
   background: var(--bg-subtle);
+}
+.stopped-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.25rem 0.65rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  background: rgba(148, 163, 184, 0.14);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  color: var(--text-mute);
+}
+
+.stopped-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #94a3b8;
 }
 </style>

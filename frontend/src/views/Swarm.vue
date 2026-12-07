@@ -216,30 +216,30 @@
                 </td>
                 <td data-label="Replicas" @click.stop>
                   <div class="replicas-cell-flex">
+                    <button
+                      v-if="svc.mode === 'replicated' && canRestart"
+                      type="button"
+                      class="step-mini-btn"
+                      :disabled="svc.replicas <= 0 || quickScaleLoadingId === svc.id"
+                      @click="quickScale(svc, -1)"
+                      title="Scale down by 1"
+                    >
+                      −
+                    </button>
                     <span class="replica-inline">
                       <span class="replica-dot" :class="serviceHealthClass(svc)"></span>
                       <strong class="mono">{{ svc.running }} / {{ svc.mode === 'global' ? svc.running : svc.replicas }}</strong>
                     </span>
-                    <div v-if="svc.mode === 'replicated' && canRestart" class="scale-steppers">
-                      <button
-                        type="button"
-                        class="step-mini-btn"
-                        :disabled="svc.replicas <= 0 || quickScaleLoadingId === svc.id"
-                        @click="quickScale(svc, -1)"
-                        title="Scale down by 1"
-                      >
-                        −
-                      </button>
-                      <button
-                        type="button"
-                        class="step-mini-btn"
-                        :disabled="quickScaleLoadingId === svc.id"
-                        @click="quickScale(svc, 1)"
-                        title="Scale up by 1"
-                      >
-                        +
-                      </button>
-                    </div>
+                    <button
+                      v-if="svc.mode === 'replicated' && canRestart"
+                      type="button"
+                      class="step-mini-btn"
+                      :disabled="quickScaleLoadingId === svc.id"
+                      @click="quickScale(svc, 1)"
+                      title="Scale up by 1"
+                    >
+                      +
+                    </button>
                   </div>
                 </td>
                 <td data-label="Ports">
@@ -1448,7 +1448,37 @@ onUnmounted(() => {
 .replicas-cell-flex {
   display: inline-flex;
   align-items: center;
-  gap: 0.6rem;
+  gap: 0.35rem;
+  padding: 0.15rem;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+}
+
+.step-mini-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--text-mute);
+  font-size: 0.9rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.step-mini-btn:hover:not(:disabled) {
+  background: var(--bg-card);
+  color: var(--text-main);
+}
+
+.step-mini-btn:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
 }
 
 .replica-inline {

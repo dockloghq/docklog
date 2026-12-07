@@ -179,6 +179,13 @@ When connected to a Docker Engine in Swarm mode:
 - Track desired vs. current execution states and failure messages for tasks across nodes
 - Stream live logs aggregated across Swarm service replicas
 
+## 🧹 Docker Storage, Live Processes & Updates
+
+- **Docker Storage & Prune** (`Settings → Docker Storage`): Inspect `docker system df` (Images, Containers, Volumes, Build Cache), run **Safe Cleanup (No Volumes)**, **Images Only**, **Volumes Only**, **Unused Networks**, or **Prune All Unused**, and delete individual images, volumes, or networks in the Resource Explorer.
+- **Dynamic Container Columns & Live I/O**: Customize visible columns (`CPU`, `Memory`, `Uptime`, `Network`, `Disk I/O`, `Ports`, `Created`, `Status`) with real-time WebSocket stats, limits, and 1-minute averages.
+- **Live Processes (`docker top`), Pull & Recreate**: Inspect running container processes, check registry digests, pull newer images, and recreate containers directly from Container Details.
+- **In-App Self-Update** (`Settings → About DockLog`): Update DockLog to the latest image with automatic container rollback on failure.
+
 ## ☸️ Kubernetes (optional)
 
 When `RUNTIME_MODE` is `kubernetes` or `both`:

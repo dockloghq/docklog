@@ -72,8 +72,10 @@
                 :title="`CPU now: ${formatCpuMetric(c.cpu)} · 1m avg: ${formatCpuMetric(getOneMinStats(c).cpuAvg)}`"
               >
                 <div class="resource-nums mono">
-                  <span class="res-cpu" :class="{ 'is-hot': isHighCpu(c.cpu) }">{{ formatCpuMetric(c.cpu) }}</span>
-                  <span class="res-1m">1m {{ formatCpuMetric(getOneMinStats(c).cpuAvg) }}</span>
+                  <span class="res-cpu" :class="{ 'is-hot': isHighCpu(c.cpu) }">
+                    {{ formatCpuMetric(c.cpu) }}
+                    <span v-if="c.cpu_limit > 0" class="res-limit">/ {{ Number(c.cpu_limit).toFixed(c.cpu_limit % 1 === 0 ? 0 : 1) }}c</span>
+                  </span>
                 </div>
                 <div class="resource-track">
                   <div
@@ -93,8 +95,10 @@
                 :title="`MEM now: ${formatCompactBytesSpace(c.memory)} · 1m avg: ${formatCompactBytesSpace(getOneMinStats(c).memAvg)}`"
               >
                 <div class="resource-nums mono">
-                  <span class="res-mem">{{ formatCompactBytesSpace(c.memory) }}</span>
-                  <span class="res-1m">1m {{ formatCompactBytesSpace(getOneMinStats(c).memAvg) }}</span>
+                  <span class="res-mem">
+                    {{ formatCompactBytesSpace(c.memory) }}
+                    <span v-if="c.mem_limit > 0" class="res-limit">/ {{ formatCompactBytesSpace(c.mem_limit) }}</span>
+                  </span>
                 </div>
                 <div class="resource-track">
                   <div
@@ -1299,14 +1303,26 @@ const handleCardMouseLeave = () => {
 }
 
 .res-mem {
-  color: #34d399;
+  color: var(--text-main);
   font-size: 0.72rem;
+}
+
+.res-limit {
+  color: var(--text-mute);
+  font-weight: 500;
 }
 
 .res-1m {
   font-size: 0.65rem;
   font-weight: 600;
   color: var(--text-mute);
+}
+
+.res-limit {
+  font-size: 0.64rem;
+  font-weight: 500;
+  color: var(--text-mute);
+  margin-left: 0.15rem;
 }
 
 .resource-track {

@@ -106,30 +106,6 @@
 
           <div class="hero-actions-col">
             <div class="actions-cluster-row">
-              <button
-                type="button"
-                class="action-btn update-btn"
-                :class="{ 'has-update': updateStatus?.update_available }"
-                :disabled="checkingUpdate"
-                @click="checkImageUpdate(false)"
-                title="Check if a newer image digest is available in the registry"
-              >
-                <svg
-                  viewBox="0 0 24 24"
-                  width="14"
-                  height="14"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2.2"
-                  :class="{ 'spin-icon': checkingUpdate }"
-                >
-                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-                  <polyline points="7 10 12 15 17 10"></polyline>
-                  <line x1="12" y1="15" x2="12" y2="3"></line>
-                </svg>
-                <span>{{ checkingUpdate ? 'Checking...' : 'Check Update' }}</span>
-              </button>
-
               <div class="action-segment-group">
                 <button
                   type="button"
@@ -306,46 +282,6 @@
           </button>
         </nav>
       </header>
-
-      <!-- SECTION: PROCESSES (docker top) -->
-      <section v-if="activeTab === 'all' || activeTab === 'processes'" class="inspect-section">
-        <div class="card section-card">
-          <div class="section-card-header">
-            <h3>Running Processes</h3>
-            <button
-              type="button"
-              class="btn-recreate"
-              :disabled="topLoading || container.state !== 'running'"
-              @click="loadContainerTop"
-            >
-              {{ topLoading ? 'Refreshing...' : 'Refresh' }}
-            </button>
-          </div>
-          <div v-if="container.state !== 'running'" class="text-mute" style="padding: 1rem 1.25rem;">
-            Container is not running. Start the container to inspect live processes.
-          </div>
-          <div v-else-if="topError" class="text-mute" style="color: #fca5a5; padding: 1rem 1.25rem;">
-            {{ topError }}
-          </div>
-          <div v-else-if="topProcesses.length === 0 && !topLoading" class="text-mute" style="padding: 1rem 1.25rem;">
-            No process data available.
-          </div>
-          <div v-else class="top-table-wrap">
-            <table class="top-table mono">
-              <thead>
-                <tr>
-                  <th v-for="(t, i) in topTitles" :key="i">{{ t }}</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="(row, rIdx) in topProcesses" :key="rIdx">
-                  <td v-for="(cell, cIdx) in row" :key="cIdx">{{ cell }}</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </section>
 
       <!-- SECTION: OVERVIEW -->
       <section v-if="activeTab === 'all' || activeTab === 'overview'" class="inspect-section">
@@ -935,6 +871,46 @@
           Environment variables are hidden. Reading them requires shell access.
         </p>
       </section>
+
+      <!-- SECTION: PROCESSES (docker top) -->
+      <section v-if="activeTab === 'all' || activeTab === 'processes'" class="inspect-section">
+        <div class="card section-card">
+          <div class="section-card-header">
+            <h3>Running Processes</h3>
+            <button
+              type="button"
+              class="btn-recreate"
+              :disabled="topLoading || container.state !== 'running'"
+              @click="loadContainerTop"
+            >
+              {{ topLoading ? 'Refreshing...' : 'Refresh' }}
+            </button>
+          </div>
+          <div v-if="container.state !== 'running'" class="text-mute" style="padding: 1rem 1.25rem;">
+            Container is not running. Start the container to inspect live processes.
+          </div>
+          <div v-else-if="topError" class="text-mute" style="color: #fca5a5; padding: 1rem 1.25rem;">
+            {{ topError }}
+          </div>
+          <div v-else-if="topProcesses.length === 0 && !topLoading" class="text-mute" style="padding: 1rem 1.25rem;">
+            No process data available.
+          </div>
+          <div v-else class="top-table-wrap">
+            <table class="top-table mono">
+              <thead>
+                <tr>
+                  <th v-for="(t, i) in topTitles" :key="i">{{ t }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="(row, rIdx) in topProcesses" :key="rIdx">
+                  <td v-for="(cell, cIdx) in row" :key="cIdx">{{ cell }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
     </template>
 
     <div v-else class="inspect-empty">
@@ -1131,6 +1107,16 @@ async function loadContainerTop() {
     topLoading.value = false;
   }
 }
+
+watch(
+  () => container.value?.state,
+  (st) => {
+    if (st === "running" && topProcesses.value.length === 0 && !topLoading.value) {
+      loadContainerTop();
+    }
+  },
+  { immediate: true }
+);
 const labelSearch = ref("");
 const envSearch = ref("");
 const maskHashes = ref(false);
@@ -1576,6 +1562,7 @@ watch(containerId, async (newId) => {
   expandedNetworks.value = {};
   await fetchContainers();
   await Promise.all([fetchInspect(), fetchCachedUpdateStatus()]);
+  loadContainerTop();
 });
 
 onMounted(async () => {
@@ -1585,6 +1572,7 @@ onMounted(async () => {
   }, 30000);
   await fetchContainers();
   await Promise.all([fetchInspect(), fetchCachedUpdateStatus()]);
+  loadContainerTop();
 });
 
 onUnmounted(() => {
@@ -2943,6 +2931,7 @@ onUnmounted(() => {
 }
 .top-table-wrap {
   overflow-x: auto;
+  padding: 0.75rem 1.25rem 1.1rem;
 }
 
 .top-table {
