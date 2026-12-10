@@ -8,7 +8,7 @@ COPY frontend/ ./
 RUN pnpm run build
 
 # Stage 2: Build the Go backend (build entire package, not main.go alone)
-FROM golang:1.26.4-alpine AS backend-builder
+FROM golang:1.27-alpine AS backend-builder
 WORKDIR /app
 COPY go.mod go.sum ./
 RUN go mod download
