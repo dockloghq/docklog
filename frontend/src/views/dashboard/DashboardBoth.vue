@@ -376,7 +376,7 @@ import { swarmEnabled } from '../../utils/sharedState';
 
 const dockerStateFilter = ref('all');
 const swarmSearchQuery = ref('');
-const { containers, standaloneCount, loading, runningCount, stoppedCount, fetchContainers } = useContainers();
+const { containers, standaloneCount, loading, runningCount, stoppedCount, fetchContainers } = useContainers({ liveStats: true });
 const {
   swarmOverview,
   swarmServices,

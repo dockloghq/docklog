@@ -57,8 +57,11 @@ function connectEventsWebSocket() {
     eventsWs.onmessage = (event) => {
       try {
         const msg = JSON.parse(event.data);
-        // If event is container lifecycle (start, die, stop, destroy, pause, unpause, restart)
-        if (msg.Type === 'container' || msg.status || msg.Action) {
+        const action = String(msg.Action || msg.status || '').toLowerCase();
+        const lifecycleActions = new Set([
+          'create', 'start', 'restart', 'stop', 'kill', 'die', 'destroy', 'rename', 'pause', 'unpause', 'oom',
+        ]);
+        if (msg.Type === 'container' && lifecycleActions.has(action)) {
           scheduleRefresh(300);
         }
       } catch (e) {
@@ -164,10 +167,12 @@ function connectFleetStatsWebSocket() {
   }
 }
 
-function startRealtimeSync() {
+function startRealtimeSync(liveStats = false) {
   fetchContainers();
   connectEventsWebSocket();
-  connectFleetStatsWebSocket();
+  if (liveStats) {
+    connectFleetStatsWebSocket();
+  }
 }
 
 function stopRealtimeSync() {
@@ -350,7 +355,8 @@ export function useContainers(options = {}) {
   onMounted(() => {
     if (!autoPoll) return;
     subscriberCount += 1;
-    if (subscriberCount === 1) startRealtimeSync();
+    if (subscriberCount === 1) startRealtimeSync(!!options?.liveStats);
+    else if (options?.liveStats) connectFleetStatsWebSocket();
   });
 
   onUnmounted(() => {

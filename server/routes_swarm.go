@@ -50,6 +50,8 @@ func (s *Server) registerSwarmRoutes(r *echo.Group) {
 	r.GET("/swarm/nodes", s.handleSwarmListNodes)
 	r.POST("/swarm/nodes/:id/availability", s.handleSwarmUpdateNodeAvailability)
 	r.GET("/swarm/tasks", s.handleSwarmListTasks)
+	r.GET("/swarm/secrets", s.handleSwarmListSecrets)
+	r.GET("/swarm/configs", s.handleSwarmListConfigs)
 }
 
 func (s *Server) checkSwarmActive(ctx context.Context) (bool, string, bool, string, error) {
@@ -846,6 +848,72 @@ func formatSwarmLogLine(raw string, slotMap map[string]int, shortSvc string) str
 	}
 
 	return line
+}
+
+func (s *Server) handleSwarmListSecrets(c echo.Context) error {
+	cli := s.deps.Docker
+	if cli == nil {
+		return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "Docker daemon not connected"})
+	}
+	ctx, cancel := context.WithTimeout(c.Request().Context(), 10*time.Second)
+	defer cancel()
+
+	res, err := cli.SecretList(ctx, client.SecretListOptions{})
+	if err != nil {
+		return c.JSON(http.StatusBadGateway, map[string]string{"error": err.Error()})
+	}
+
+	type secretItem struct {
+		ID        string            `json:"id"`
+		Name      string            `json:"name"`
+		CreatedAt time.Time         `json:"created_at"`
+		UpdatedAt time.Time         `json:"updated_at"`
+		Labels    map[string]string `json:"labels,omitempty"`
+	}
+	items := make([]secretItem, 0, len(res.Items))
+	for _, sec := range res.Items {
+		items = append(items, secretItem{
+			ID:        sec.ID,
+			Name:      sec.Spec.Name,
+			CreatedAt: sec.CreatedAt,
+			UpdatedAt: sec.UpdatedAt,
+			Labels:    sec.Spec.Labels,
+		})
+	}
+	return c.JSON(http.StatusOK, items)
+}
+
+func (s *Server) handleSwarmListConfigs(c echo.Context) error {
+	cli := s.deps.Docker
+	if cli == nil {
+		return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "Docker daemon not connected"})
+	}
+	ctx, cancel := context.WithTimeout(c.Request().Context(), 10*time.Second)
+	defer cancel()
+
+	res, err := cli.ConfigList(ctx, client.ConfigListOptions{})
+	if err != nil {
+		return c.JSON(http.StatusBadGateway, map[string]string{"error": err.Error()})
+	}
+
+	type configItem struct {
+		ID        string            `json:"id"`
+		Name      string            `json:"name"`
+		CreatedAt time.Time         `json:"created_at"`
+		UpdatedAt time.Time         `json:"updated_at"`
+		Labels    map[string]string `json:"labels,omitempty"`
+	}
+	items := make([]configItem, 0, len(res.Items))
+	for _, cfg := range res.Items {
+		items = append(items, configItem{
+			ID:        cfg.ID,
+			Name:      cfg.Spec.Name,
+			CreatedAt: cfg.CreatedAt,
+			UpdatedAt: cfg.UpdatedAt,
+			Labels:    cfg.Spec.Labels,
+		})
+	}
+	return c.JSON(http.StatusOK, items)
 }
 
 

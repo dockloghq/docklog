@@ -660,7 +660,7 @@ func fleetStatsBroadcaster(cli *client.Client) {
 
 		collectLiveFleetStats(cli)
 
-		timer := time.NewTimer(2 * time.Second)
+		timer := time.NewTimer(5 * time.Second)
 		<-timer.C
 	}
 }

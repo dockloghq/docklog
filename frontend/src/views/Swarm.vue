@@ -66,6 +66,24 @@
               <span>Tasks</span>
               <span class="pill-count">{{ swarmTasks.length }}</span>
             </button>
+            <button
+              type="button"
+              class="filter-pill"
+              :class="{ active: activeTab === 'secrets' }"
+              @click="switchTab('secrets')"
+            >
+              <span>Secrets</span>
+              <span class="pill-count">{{ swarmSecrets.length }}</span>
+            </button>
+            <button
+              type="button"
+              class="filter-pill"
+              :class="{ active: activeTab === 'configs' }"
+              @click="switchTab('configs')"
+            >
+              <span>Configs</span>
+              <span class="pill-count">{{ swarmConfigs.length }}</span>
+            </button>
           </div>
 
           <div v-if="swarmOverview && swarmOverview.active" class="cluster-summary-pill mono">
@@ -574,6 +592,62 @@
         </div>
       </div>
 
+      <div v-if="activeTab === 'secrets'" class="swarm-content-area">
+        <div class="premium-table-container">
+          <table class="premium-table swarm-table">
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>ID</th>
+                <th>Created</th>
+                <th>Updated</th>
+              </tr>
+            </thead>
+            <tbody v-if="filteredSecrets.length > 0">
+              <tr v-for="sec in filteredSecrets" :key="sec.id">
+                <td><strong class="mono">{{ sec.name }}</strong></td>
+                <td><span class="mono text-muted">{{ sec.id.slice(0, 12) }}</span></td>
+                <td><span class="mono text-muted">{{ sec.created_at ? new Date(sec.created_at).toLocaleString() : '—' }}</span></td>
+                <td><span class="mono text-muted">{{ sec.updated_at ? new Date(sec.updated_at).toLocaleString() : '—' }}</span></td>
+              </tr>
+            </tbody>
+            <tbody v-else>
+              <tr>
+                <td colspan="4" class="empty-table-cell">No Swarm secrets found.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div v-if="activeTab === 'configs'" class="swarm-content-area">
+        <div class="premium-table-container">
+          <table class="premium-table swarm-table">
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>ID</th>
+                <th>Created</th>
+                <th>Updated</th>
+              </tr>
+            </thead>
+            <tbody v-if="filteredConfigs.length > 0">
+              <tr v-for="cfg in filteredConfigs" :key="cfg.id">
+                <td><strong class="mono">{{ cfg.name }}</strong></td>
+                <td><span class="mono text-muted">{{ cfg.id.slice(0, 12) }}</span></td>
+                <td><span class="mono text-muted">{{ cfg.created_at ? new Date(cfg.created_at).toLocaleString() : '—' }}</span></td>
+                <td><span class="mono text-muted">{{ cfg.updated_at ? new Date(cfg.updated_at).toLocaleString() : '—' }}</span></td>
+              </tr>
+            </tbody>
+            <tbody v-else>
+              <tr>
+                <td colspan="4" class="empty-table-cell">No Swarm configs found.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
       <!-- Pagination Footer -->
       <div v-if="activeListLength > 0" class="table-footer">
         <div class="footer-left-meta">
@@ -766,6 +840,41 @@ const {
 const router = useRouter();
 
 const activeTab = ref('services');
+const swarmSecrets = ref([]);
+const swarmConfigs = ref([]);
+
+async function fetchSwarmSecretsAndConfigs() {
+  try {
+    const [secRes, cfgRes] = await Promise.all([
+      apiFetch('/api/swarm/secrets'),
+      apiFetch('/api/swarm/configs'),
+    ]);
+    if (secRes.ok) {
+      const secData = await secRes.json();
+      swarmSecrets.value = Array.isArray(secData) ? secData : [];
+    }
+    if (cfgRes.ok) {
+      const cfgData = await cfgRes.json();
+      swarmConfigs.value = Array.isArray(cfgData) ? cfgData : [];
+    }
+  } catch {
+    // ignore
+  }
+}
+
+const filteredSecrets = computed(() => {
+  const list = Array.isArray(swarmSecrets.value) ? swarmSecrets.value : [];
+  const q = searchFilter.value.trim().toLowerCase();
+  if (!q) return list;
+  return list.filter((s) => s.name?.toLowerCase().includes(q) || s.id?.toLowerCase().includes(q));
+});
+
+const filteredConfigs = computed(() => {
+  const list = Array.isArray(swarmConfigs.value) ? swarmConfigs.value : [];
+  const q = searchFilter.value.trim().toLowerCase();
+  if (!q) return list;
+  return list.filter((c) => c.name?.toLowerCase().includes(q) || c.id?.toLowerCase().includes(q));
+});
 const viewMode = ref('table');
 const searchFilter = ref('');
 const currentPage = ref(1);
@@ -805,6 +914,8 @@ const canDelete = computed(() => {
 const searchPlaceholder = computed(() => {
   if (activeTab.value === 'nodes') return 'Filter nodes...';
   if (activeTab.value === 'tasks') return 'Filter tasks...';
+  if (activeTab.value === 'secrets') return 'Filter secrets...';
+  if (activeTab.value === 'configs') return 'Filter configs...';
   return 'Filter services...';
 });
 
@@ -893,6 +1004,8 @@ const filteredTasks = computed(() => {
 const activeListLength = computed(() => {
   if (activeTab.value === 'nodes') return filteredNodes.value.length;
   if (activeTab.value === 'tasks') return filteredTasks.value.length;
+  if (activeTab.value === 'secrets') return filteredSecrets.value.length;
+  if (activeTab.value === 'configs') return filteredConfigs.value.length;
   return filteredServices.value.length;
 });
 
@@ -1002,6 +1115,7 @@ function closeServiceLogs() {
 }
 
 onMounted(() => {
+  fetchSwarmSecretsAndConfigs();
   startSwarmPolling();
 });
 
