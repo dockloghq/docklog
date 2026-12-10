@@ -7,6 +7,7 @@
 # Docker / compose (build uses Dockerfile from context metadata, not COPY)
 Dockerfile
 docker-compose.yaml
+docker-compose*.yml
 .dockerignore
 
 # Local env and secrets
@@ -53,6 +54,7 @@ proto
 CHANGELOG.md
 
 # Frontend: dependencies and build output are produced inside the image
+.pnpm-store
 node_modules
 frontend/node_modules
 frontend/dist
@@ -63,6 +65,7 @@ frontend/.env.*
 # Frontend dev-only files (source + lockfile are still copied for pnpm build)
 frontend/README.md
 frontend/.gitignore
+*.log
 frontend/*.log
 frontend/npm-debug.log*
 frontend/yarn-debug.log*
