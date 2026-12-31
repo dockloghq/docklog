@@ -76,12 +76,13 @@ func (r *NotificationRepository) ListChannels() ([]models.NotificationChannel, e
 	return channels, rows.Err()
 }
 
-func (r *NotificationRepository) UpsertChannel(channelType, name string, enabled bool, config map[string]string) error {
-	return db.UpsertNotificationChannel(channelType, name, enabled, config)
+// SaveChannel updates the channel with this id, or adds one when id is 0.
+func (r *NotificationRepository) SaveChannel(id int64, channelType, name string, enabled bool, config map[string]string) error {
+	return db.SaveNotificationChannel(id, channelType, name, enabled, config)
 }
 
-func (r *NotificationRepository) DeleteChannel(channelType string) error {
-	_, err := db.DB.Exec(`DELETE FROM notification_channels WHERE channel_type = ?`, channelType)
+func (r *NotificationRepository) DeleteChannel(id int64) error {
+	_, err := db.DB.Exec(`DELETE FROM notification_channels WHERE id = ?`, id)
 	return err
 }
 

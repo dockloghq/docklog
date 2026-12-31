@@ -212,32 +212,29 @@ func (s *NotificationService) UpdateSettings(req models.NotificationsUpdateReque
 	if err != nil {
 		return models.NotificationsPublicResponse{}, fmt.Errorf("load channels: %w", err)
 	}
-	existingByType := map[string]models.NotificationChannel{}
-	for _, channel := range existingChannels {
-		existingByType[channel.ChannelType] = channel
-	}
-
 	for _, channelUpdate := range req.Channels {
-		var existing *models.NotificationChannel
-		if record, ok := existingByType[channelUpdate.Type]; ok {
-			copy := record
-			existing = &copy
+		existing, err := findChannel(existingChannels, channelUpdate)
+		if err != nil {
+			return models.NotificationsPublicResponse{}, err
 		}
 		config, shouldDelete, err := s.mergeChannelUpdate(existing, channelUpdate)
 		if err != nil {
 			return models.NotificationsPublicResponse{}, err
 		}
 		if shouldDelete {
-			if err := s.repo.DeleteChannel(channelUpdate.Type); err != nil {
-				return models.NotificationsPublicResponse{}, fmt.Errorf("remove channel: %w", err)
+			if existing != nil {
+				if err := s.repo.DeleteChannel(existing.ID); err != nil {
+					return models.NotificationsPublicResponse{}, fmt.Errorf("remove channel: %w", err)
+				}
 			}
 			continue
 		}
 		info, _ := s.channelTypeInfo(channelUpdate.Type)
+		name := channelName(channelUpdate, existing, info, config)
 		if channelUpdate.Enabled && s.channelIsConfigured(channelUpdate.Type, config) && !eventsFromConfig(config).AnyEnabled() {
-			return models.NotificationsPublicResponse{}, fmt.Errorf("%s: select at least one event type", info.Label)
+			return models.NotificationsPublicResponse{}, fmt.Errorf("%s: select at least one event type", name)
 		}
-		if err := s.repo.UpsertChannel(channelUpdate.Type, channelDisplayName(channelUpdate.Type, info, config), channelUpdate.Enabled, config); err != nil {
+		if err := s.repo.SaveChannel(channelID(existing), channelUpdate.Type, name, channelUpdate.Enabled, config); err != nil {
 			return models.NotificationsPublicResponse{}, fmt.Errorf("save channel: %w", err)
 		}
 	}
@@ -300,22 +297,19 @@ func (s *NotificationService) TestNotification(req models.NotificationTestReques
 	for _, channel := range ready {
 		config, err := parseChannelConfig(channel.ConfigJSON)
 		if err != nil {
-			errs = append(errs, fmt.Sprintf("%s: invalid config", channel.ChannelType))
+			errs = append(errs, fmt.Sprintf("%s: invalid config", channel.Name))
 			continue
 		}
 		if !s.channelIsConfigured(channel.ChannelType, config) {
-			info, _ := s.channelTypeInfo(channel.ChannelType)
-			errs = append(errs, fmt.Sprintf("%s is not configured", info.Label))
+			errs = append(errs, fmt.Sprintf("%s is not configured", channel.Name))
 			continue
 		}
 		if !eventMatchesChannel(eventsFromConfig(config), testEvent) {
-			info, _ := s.channelTypeInfo(channel.ChannelType)
-			errs = append(errs, fmt.Sprintf("%s: enable %s for start/stop/restart alerts", info.Label, workloadActionsLabel()))
+			errs = append(errs, fmt.Sprintf("%s: enable %s for start/stop/restart alerts", channel.Name, workloadActionsLabel()))
 			continue
 		}
 		if err := s.deliver(channel.ChannelType, config, testEvent); err != nil {
-			info, _ := s.channelTypeInfo(channel.ChannelType)
-			errs = append(errs, fmt.Sprintf("%s: %s", info.Label, err.Error()))
+			errs = append(errs, fmt.Sprintf("%s: %s", channel.Name, err.Error()))
 		}
 	}
 	if len(errs) > 0 {
@@ -338,7 +332,7 @@ func (s *NotificationService) DispatchAuditEvent(event models.AuditNotificationE
 		go func() {
 			config, err := parseChannelConfig(ch.ConfigJSON)
 			if err != nil {
-				log.Printf("%s notification failed: %v", ch.ChannelType, err)
+				log.Printf("%s notification failed: %v", ch.Name, err)
 				return
 			}
 			if !s.channelIsConfigured(ch.ChannelType, config) {
@@ -348,7 +342,7 @@ func (s *NotificationService) DispatchAuditEvent(event models.AuditNotificationE
 				return
 			}
 			if err := s.deliver(ch.ChannelType, config, event); err != nil {
-				log.Printf("%s notification failed: %v", ch.ChannelType, err)
+				log.Printf("%s notification failed: %v", ch.Name, err)
 			}
 		}()
 	}
@@ -966,11 +960,40 @@ func buildDiscordPayload(event models.AuditNotificationEvent) map[string]interfa
 	}
 }
 
-func channelDisplayName(channelType string, info models.NotificationChannelTypeInfo, config map[string]string) string {
-	if channelType == models.ChannelTypeCustom {
+// findChannel returns the stored channel that an update is about, or nil for a new one.
+func findChannel(channels []models.NotificationChannel, update models.NotificationChannelUpdate) (*models.NotificationChannel, error) {
+	if update.New {
+		return nil, nil
+	}
+	for i, channel := range channels {
+		if channel.ChannelType == update.Type && (update.ID == 0 || channel.ID == update.ID) {
+			return &channels[i], nil
+		}
+	}
+	if update.ID != 0 {
+		return nil, fmt.Errorf("this notification channel no longer exists, reload the page")
+	}
+	return nil, nil
+}
+
+func channelID(channel *models.NotificationChannel) int64 {
+	if channel == nil {
+		return 0
+	}
+	return channel.ID
+}
+
+func channelName(update models.NotificationChannelUpdate, existing *models.NotificationChannel, info models.NotificationChannelTypeInfo, config map[string]string) string {
+	if update.Type == models.ChannelTypeCustom {
 		if name := strings.TrimSpace(config["display_name"]); name != "" {
 			return name
 		}
+	}
+	if name := []rune(strings.TrimSpace(update.Name)); len(name) > 0 {
+		return string(name[:min(len(name), 60)])
+	}
+	if existing != nil && existing.Name != "" {
+		return existing.Name
 	}
 	return info.Label
 }

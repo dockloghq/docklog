@@ -39,8 +39,7 @@ func notificationSchemaSQL() string {
 		enabled BOOLEAN NOT NULL DEFAULT 1,
 		config TEXT NOT NULL DEFAULT '{}',
 		created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-		updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-		UNIQUE(channel_type)
+		updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 	);
 	CREATE INDEX IF NOT EXISTS idx_notification_channels_type ON notification_channels(channel_type);
 	CREATE INDEX IF NOT EXISTS idx_notification_channels_enabled ON notification_channels(enabled);
@@ -49,6 +48,10 @@ func notificationSchemaSQL() string {
 
 func migrateNotificationSchema() error {
 	if _, err := DB.Exec(notificationSchemaSQL()); err != nil {
+		return err
+	}
+
+	if err := allowSeveralChannelsPerType(); err != nil {
 		return err
 	}
 
@@ -132,13 +135,13 @@ func MigrateNotificationChannelsFromLegacy() error {
 
 	migrated := false
 	if url := strings.TrimSpace(slackURL.String); url != "" {
-		if err := UpsertNotificationChannel(ChannelTypeSlack, "Slack", true, map[string]string{"webhook_url": url}); err != nil {
+		if err := SaveNotificationChannel(0, ChannelTypeSlack, "Slack", true, map[string]string{"webhook_url": url}); err != nil {
 			return err
 		}
 		migrated = true
 	}
 	if url := strings.TrimSpace(teamsURL.String); url != "" {
-		if err := UpsertNotificationChannel(ChannelTypeTeams, "Microsoft Teams", true, map[string]string{"webhook_url": url}); err != nil {
+		if err := SaveNotificationChannel(0, ChannelTypeTeams, "Microsoft Teams", true, map[string]string{"webhook_url": url}); err != nil {
 			return err
 		}
 		migrated = true
@@ -157,23 +160,59 @@ func MigrateNotificationChannelsFromLegacy() error {
 	return nil
 }
 
-func UpsertNotificationChannel(channelType, name string, enabled bool, config map[string]string) error {
+// SaveNotificationChannel updates the channel with this id, or adds one when id is 0.
+func SaveNotificationChannel(id int64, channelType, name string, enabled bool, config map[string]string) error {
 	configJSON, err := json.Marshal(config)
 	if err != nil {
 		return err
 	}
-
-	_, err = DB.Exec(`
-		INSERT INTO notification_channels (channel_type, name, enabled, config, updated_at)
-		VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
-		ON CONFLICT(channel_type) DO UPDATE SET
-			name = excluded.name,
-			enabled = excluded.enabled,
-			config = excluded.config,
-			updated_at = CURRENT_TIMESTAMP`,
-		channelType, name, enabled, string(configJSON),
-	)
+	if id == 0 {
+		_, err = DB.Exec(`INSERT INTO notification_channels (channel_type, name, enabled, config) VALUES (?, ?, ?, ?)`,
+			channelType, name, enabled, string(configJSON))
+		return err
+	}
+	_, err = DB.Exec(`UPDATE notification_channels SET name = ?, enabled = ?, config = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+		name, enabled, string(configJSON), id)
 	return err
+}
+
+// allowSeveralChannelsPerType rebuilds the table of versions before 1.2.0, which
+// had UNIQUE(channel_type). SQLite cannot drop a constraint. Channels keep their
+// ids, because alert rules refer to them.
+func allowSeveralChannelsPerType() error {
+	var definition string
+	if err := DB.QueryRow(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'notification_channels'`).Scan(&definition); err != nil {
+		return err
+	}
+	if !strings.Contains(definition, "UNIQUE(channel_type)") {
+		return nil
+	}
+	tx, err := DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	var lastID int64
+	if err := tx.QueryRow(`SELECT COALESCE(MAX(seq), 0) FROM sqlite_sequence WHERE name = 'notification_channels'`).Scan(&lastID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`ALTER TABLE notification_channels RENAME TO notification_channels_old;
+		DROP INDEX IF EXISTS idx_notification_channels_type;
+		DROP INDEX IF EXISTS idx_notification_channels_enabled;` + notificationSchemaSQL() + `
+		INSERT INTO notification_channels (id, channel_type, name, enabled, config, created_at, updated_at)
+			SELECT id, channel_type, name, enabled, config, created_at, updated_at FROM notification_channels_old;
+		DROP TABLE notification_channels_old;`); err != nil {
+		return err
+	}
+	// Never reuse the id of a deleted channel: an alert rule may still name it.
+	if _, err := tx.Exec(`DELETE FROM sqlite_sequence WHERE name = 'notification_channels'`); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`INSERT INTO sqlite_sequence (name, seq) VALUES ('notification_channels', ?)`, lastID); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // NotificationTablesExist reports whether notification tables are present.

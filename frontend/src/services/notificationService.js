@@ -21,11 +21,11 @@ export async function saveNotificationSettings(payload) {
   return res.json();
 }
 
-export async function testNotification(target = "all") {
+export async function testNotification(target = "all", channelId = 0) {
   const res = await apiFetch("/api/admin/notifications/test", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ target }),
+    body: JSON.stringify({ target, channel_id: channelId }),
   });
   if (!res.ok) {
     throw await readApiError(res, "Test failed");

@@ -43,7 +43,7 @@ func TestNotificationRepositoryChannelCRUD(t *testing.T) {
 	setupNotificationTestDB(t)
 	repo := NewNotificationRepository()
 
-	if err := repo.UpsertChannel(models.ChannelTypeSlack, "Slack", true, map[string]string{
+	if err := repo.SaveChannel(0, models.ChannelTypeSlack, "Slack", true, map[string]string{
 		"webhook_url": "https://hooks.slack.com/services/test",
 	}); err != nil {
 		t.Fatalf("upsert: %v", err)
@@ -62,7 +62,7 @@ func TestNotificationRepositoryChannelCRUD(t *testing.T) {
 		t.Fatalf("expected count 1, got %d err=%v", count, err)
 	}
 
-	if err := repo.DeleteChannel(models.ChannelTypeSlack); err != nil {
+	if err := repo.DeleteChannel(channels[0].ID); err != nil {
 		t.Fatalf("delete: %v", err)
 	}
 	count, err = repo.CountChannels()

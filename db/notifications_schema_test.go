@@ -1,6 +1,7 @@
 package db
 
 import (
+	"database/sql"
 	"path/filepath"
 	"testing"
 )
@@ -49,7 +50,7 @@ func TestNotificationSchemaFreshDatabase(t *testing.T) {
 		t.Fatalf("expected default settings row: %v", err)
 	}
 
-	if err := UpsertNotificationChannel(ChannelTypeDiscord, "Discord", true, map[string]string{
+	if err := SaveNotificationChannel(0, ChannelTypeDiscord, "Discord", true, map[string]string{
 		"webhook_url": "https://discord.com/api/webhooks/test/token",
 	}); err != nil {
 		t.Fatalf("upsert channel: %v", err)
@@ -137,5 +138,44 @@ func TestNotificationSchemaUpgradeFromOldSettingsTable(t *testing.T) {
 	ok, err := NotificationTablesExist()
 	if err != nil || !ok {
 		t.Fatalf("expected channels table recreated, ok=%v err=%v", ok, err)
+	}
+}
+
+func TestOldChannelTableAllowsSeveralPerType(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old.db")
+	old, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := old.Exec(`
+		CREATE TABLE notification_channels (
+			id INTEGER PRIMARY KEY AUTOINCREMENT, channel_type TEXT NOT NULL, name TEXT NOT NULL,
+			enabled BOOLEAN NOT NULL DEFAULT 1, config TEXT NOT NULL DEFAULT '{}',
+			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			UNIQUE(channel_type)
+		);
+		INSERT INTO notification_channels (id, channel_type, name) VALUES (4, 'slack', 'Slack'), (9, 'teams', 'Teams');
+		DELETE FROM notification_channels WHERE id = 9;`); err != nil {
+		t.Fatal(err)
+	}
+	old.Close()
+
+	for i := 0; i < 2; i++ { // the second start must change nothing
+		if err := InitDB(path); err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			if err := SaveNotificationChannel(0, ChannelTypeSlack, "Slack staging", true, nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var got string
+		if err := DB.QueryRow(`SELECT group_concat(id || ':' || name) FROM notification_channels`).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got != "4:Slack,10:Slack staging" {
+			t.Errorf("channels = %s", got)
+		}
+		DB.Close()
 	}
 }

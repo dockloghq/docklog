@@ -100,7 +100,7 @@ export function validateChannelEntry(channelTypeMeta, entry, isConfigured) {
   const active = entry.enabled;
 
   if (webhookInput) {
-    const check = validateWebhookUrl(webhookInput, type);
+    const check = validateWebhookUrl(webhookInput, channelTypeMeta.kind || type);
     if (!check.valid) {
       issues.push({ scope: type, field: "webhook_url", message: `${label}: ${check.message}` });
     }

@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### ✨ Added
 - **Whole-log search**: Search every line of a container, Swarm service or pod on the server, with regex, level and time filters.
+- **Several channels per type**: Notifications can go to more than one Slack, Teams, Discord or custom channel, each with a name and its own events. Alert rules pick the channels they use.
 - **Compose projects**: The container list can be grouped by Compose project.
 - **Health check**: `/healthz` and a Docker `HEALTHCHECK` show when DockLog is stuck.
 - **Peaks in charts**: The last 24 hours are kept minute by minute, and older averages keep their peak.

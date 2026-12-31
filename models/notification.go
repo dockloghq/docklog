@@ -75,7 +75,12 @@ type NotificationsPublicResponse struct {
 	Channels     []NotificationChannelPublic   `json:"channels"`
 }
 
+// NotificationChannelUpdate changes the channel with ID, or adds one when New is
+// set. With neither, it means the first channel of its type, as before 1.2.0.
 type NotificationChannelUpdate struct {
+	ID      int64                     `json:"id"`
+	New     bool                      `json:"new"`
+	Name    string                    `json:"name"`
 	Type    string                    `json:"type"`
 	Enabled bool                      `json:"enabled"`
 	Config  map[string]string         `json:"config"`

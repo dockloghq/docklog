@@ -90,13 +90,20 @@
               }"
               @click="setActiveChannel(channelType.type)"
             >
-              <span class="nav-icon" :class="channelType.type">
-                <ChannelIcon :type="channelType.type" :size="18" />
+              <span class="nav-icon" :class="channelType.kind">
+                <ChannelIcon :type="channelType.kind" :size="18" />
               </span>
               <span class="nav-label">{{ channelType.label }}</span>
               <span class="nav-status">{{ statusLabel(channelType) }}</span>
             </button>
           </div>
+            <label class="add-channel">
+              <span>Add another channel</span>
+              <select class="premium-input" :value="''" @change="addChannel($event.target.value); $event.target.value = ''">
+                <option value="" disabled>Choose a type</option>
+                <option v-for="kind in channelKinds" :key="kind.type" :value="kind.type">{{ kind.label }}</option>
+              </select>
+            </label>
           </div>
 
           <button type="button" class="page-btn secondary full-width" @click="openGuideModal()">
@@ -112,8 +119,8 @@
           class="channel-editor page-panel"
         >
           <div class="editor-header">
-            <div class="editor-icon" :class="channelType.type">
-              <ChannelIcon :type="channelType.type" :size="24" />
+            <div class="editor-icon" :class="channelType.kind">
+              <ChannelIcon :type="channelType.kind" :size="24" />
             </div>
             <div>
               <h2>{{ channelType.label }}</h2>
@@ -152,6 +159,20 @@
             />
             <span class="toggle-row-label">Enable {{ channelType.label }}</span>
           </label>
+
+          <div v-if="channelType.kind !== 'custom'" class="input-group">
+            <label :for="`${channelType.type}-name`">Name</label>
+            <input
+              :id="`${channelType.type}-name`"
+              v-model="channelForms[channelType.type].name"
+              type="text"
+              maxlength="60"
+              class="premium-input"
+              :placeholder="channelType.kindLabel"
+              autocomplete="off"
+              @input="touch()"
+            />
+          </div>
 
           <div
             v-for="field in channelType.config_fields"
@@ -199,18 +220,18 @@
             </p>
           </div>
 
-          <p v-if="channelType.type === 'custom'" class="hint custom-webhook-hint">
+          <p v-if="channelType.kind === 'custom'" class="hint custom-webhook-hint">
             DockLog sends a JSON POST with <code>type</code>, <code>title</code>, and event fields. Use any HTTPS endpoint
             (PagerDuty, n8n, Zapier, your own service).
           </p>
 
           <button
-            v-if="channelType.type !== 'custom'"
+            v-if="channelType.kind !== 'custom'"
             type="button"
             class="text-link"
-            @click="openGuideModal(channelType.type)"
+            @click="openGuideModal(channelType.kind)"
           >
-            How to create a {{ channelType.label }} webhook →
+            How to create a {{ channelType.kindLabel }} webhook →
           </button>
 
           <div class="event-block">
@@ -268,7 +289,7 @@
               type="button"
               class="page-btn secondary"
               :disabled="testing || !canTestChannel(channelType.type)"
-              @click="sendTest(channelType.type)"
+              @click="sendTest(channelType.kind, channelType.stored?.id)"
             >
               Test {{ channelType.label }}
             </button>
@@ -281,6 +302,14 @@
             >
               Remove integration
             </button>
+            <button
+              v-if="channelType.type.includes('-new')"
+              type="button"
+              class="page-btn danger-outline"
+              @click="discardNewChannel(channelType.type)"
+            >
+              Discard channel
+            </button>
           </div>
           <p v-if="canTestChannel(channelType.type) && dirty" class="hint warn">
             Save settings before testing so DockLog uses the latest webhook URL.
@@ -289,8 +318,8 @@
 
         <div v-for="channelType in upcomingChannelTypes" :key="channelType.type" class="channel-editor page-panel muted-panel">
           <div class="editor-header compact">
-            <div class="editor-icon" :class="channelType.type">
-              <ChannelIcon :type="channelType.type" :size="22" />
+            <div class="editor-icon" :class="channelType.kind">
+              <ChannelIcon :type="channelType.kind" :size="22" />
             </div>
             <div>
               <h2>{{ channelType.label }}</h2>
@@ -399,6 +428,7 @@ import {
   countEventRoutes,
   validateNotificationSettings,
 } from "../utils/notificationValidation";
+import { buildChannelSlots, newChannelSlot } from "../utils/channelSlots";
 import { showToast } from "../utils/sharedState";
 
 const route = useRoute();
@@ -429,9 +459,11 @@ const guideModalTitle = computed(() => {
   return `How to create a ${label} webhook`;
 });
 
+// One entry per channel in the editor, see utils/channelSlots.js
 const channelTypes = ref([]);
+const channelKinds = ref([]);
+let newChannelCount = 0;
 const eventTypes = ref([]);
-const configuredChannels = ref([]);
 
 const form = reactive({ enabled: false });
 const channelForms = reactive({});
@@ -479,7 +511,7 @@ const syncChannelFromUrl = () => {
 };
 
 const isConfigured = (type) =>
-  configuredChannels.value.some((c) => c.type === type && c.configured);
+  !!channelTypes.value.find((c) => c.type === type)?.stored?.configured;
 
 const validation = computed(() =>
   validateNotificationSettings({
@@ -513,6 +545,7 @@ const ensureChannelForm = (type) => {
   if (!channelForms[type]) {
     channelForms[type] = {
       enabled: false,
+      name: "",
       config: {},
       events: defaultEvents(),
       clear: false,
@@ -578,16 +611,17 @@ const statusBadgeClass = (channelType) => {
 };
 
 const maskedConfig = (type) => {
-  const channel = configuredChannels.value.find((c) => c.type === type);
+  const channel = channelTypes.value.find((c) => c.type === type)?.stored;
   if (!channel?.config_masked) return "";
   return channel.config_masked.webhook_url || Object.values(channel.config_masked).find(Boolean) || "";
 };
 
-const resetChannelForms = (data) => {
-  for (const channelType of data.channel_types || []) {
-    const existing = (data.channels || []).find((c) => c.type === channelType.type);
+const resetChannelForms = () => {
+  for (const channelType of channelTypes.value) {
+    const existing = channelType.stored;
     const entry = ensureChannelForm(channelType.type);
     entry.enabled = existing?.enabled ?? false;
+    entry.name = existing?.name ?? "";
     entry.clear = false;
     entry.config = {};
     entry.events = {
@@ -663,13 +697,42 @@ const clearWebhookInput = (type) => {
   touch();
 };
 
+const showSettings = (data) => {
+  channelKinds.value = (data.channel_types || []).filter((c) => c.available);
+  channelTypes.value = buildChannelSlots(data.channel_types, data.channels);
+  eventTypes.value = data.event_types || [];
+  resetChannelForms();
+};
+
+const addChannel = (kind) => {
+  const info = channelKinds.value.find((c) => c.type === kind);
+  if (!info) return;
+  newChannelCount += 1;
+  const slot = newChannelSlot(info, `${kind}-new${newChannelCount}`);
+  const last = channelTypes.value.findLastIndex((c) => c.kind === kind);
+  channelTypes.value = channelTypes.value.toSpliced(last + 1, 0, slot);
+  const entry = ensureChannelForm(slot.type);
+  entry.enabled = true;
+  for (const field of info.config_fields || []) entry.config[field.key] = "";
+  activeTab.value = slot.type;
+  touch();
+};
+
+const discardNewChannel = (type) => {
+  const slot = channelTypes.value.find((c) => c.type === type);
+  channelTypes.value = channelTypes.value.filter((c) => c.type !== type);
+  delete channelForms[type];
+  setActiveChannel(resolveActiveChannel(slot.kind));
+  touch();
+};
+
 const applySettingsResponse = (data) => {
   const preservedChannel = activeTab.value;
-  channelTypes.value = data.channel_types || [];
-  eventTypes.value = data.event_types || [];
-  configuredChannels.value = data.channels || [];
-  resetChannelForms(data);
-  activeTab.value = resolveActiveChannel(preservedChannel);
+  const kind = channelTypes.value.find((c) => c.type === preservedChannel)?.kind;
+  showSettings(data);
+  // A channel that was new until now has got its own key
+  const saved = channelTypes.value.filter((c) => c.kind === kind).at(-1)?.type;
+  activeTab.value = resolveActiveChannel(isValidChannel(preservedChannel) ? preservedChannel : saved);
   updateChannelQuery(activeTab.value);
 };
 
@@ -685,7 +748,7 @@ const clearWebhookUrl = async (type) => {
   }
   touch();
 
-  if (!isConfigured(type) && !configuredChannels.value.some((c) => c.type === type)) {
+  if (!channelType.stored) {
     entry.clear = false;
     return;
   }
@@ -719,11 +782,8 @@ const loadSettings = async () => {
   loading.value = true;
   try {
     const data = await fetchNotificationSettings();
-    channelTypes.value = data.channel_types || [];
-    eventTypes.value = data.event_types || [];
-    configuredChannels.value = data.channels || [];
     form.enabled = data.enabled;
-    resetChannelForms(data);
+    showSettings(data);
     activeTab.value = resolveActiveChannel(activeTab.value);
   } catch (e) {
     showToast("Error", apiErrorMessage(e, "Failed to load settings"), "error");
@@ -741,7 +801,10 @@ const buildPayload = () => {
     if (!entry) continue;
 
     const update = {
-      type: channelType.type,
+      id: channelType.stored?.id || 0,
+      new: !channelType.stored,
+      name: entry.name.trim(),
+      type: channelType.kind,
       enabled: entry.enabled,
       clear: entry.clear,
       config: {},
@@ -790,7 +853,7 @@ const saveSettings = async () => {
   }
 };
 
-const sendTest = async (target) => {
+const sendTest = async (target, channelId) => {
   if (!form.enabled) {
     showToast(
       "Delivery is off",
@@ -806,7 +869,7 @@ const sendTest = async (target) => {
 
   testing.value = true;
   try {
-    const data = await testNotification(target);
+    const data = await testNotification(target, channelId);
     showToast("Sent", data.message || "Test notification sent", "success");
   } catch (e) {
     showToast("Test failed", apiErrorMessage(e, "Test failed"), "error");
@@ -1567,5 +1630,13 @@ onMounted(loadSettings);
   .channel-nav-btn {
     flex: 1 1 calc(50% - 0.25rem);
   }
+}
+
+.add-channel {
+  display: grid;
+  gap: 0.35rem;
+  margin-top: 0.75rem;
+  font-size: 0.75rem;
+  color: var(--text-dim);
 }
 </style>

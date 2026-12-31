@@ -88,7 +88,7 @@ func TestDispatchAuditEventContainerRestart(t *testing.T) {
 	if err := repo.SaveEnabled(true); err != nil {
 		t.Fatalf("save enabled: %v", err)
 	}
-	if err := repo.UpsertChannel(models.ChannelTypeSlack, "Slack", true, map[string]string{
+	if err := repo.SaveChannel(0, models.ChannelTypeSlack, "Slack", true, map[string]string{
 		"webhook_url":              server.URL,
 		"notify_container_actions": "true",
 	}); err != nil {
@@ -121,7 +121,7 @@ func TestArmDeliveryIfConfigured(t *testing.T) {
 	}
 
 	repo := repositories.NewNotificationRepository()
-	if err := repo.UpsertChannel(models.ChannelTypeTeams, "Microsoft Teams", true, map[string]string{
+	if err := repo.SaveChannel(0, models.ChannelTypeTeams, "Microsoft Teams", true, map[string]string{
 		"webhook_url":              "https://example.webhook.office.com/webhook",
 		"notify_container_actions": "true",
 		"notify_security_events":   "true",
@@ -154,7 +154,7 @@ func TestTestNotificationRequiresDeliveryEnabled(t *testing.T) {
 	defer server.Close()
 
 	repo := repositories.NewNotificationRepository()
-	if err := repo.UpsertChannel(models.ChannelTypeSlack, "Slack", true, map[string]string{
+	if err := repo.SaveChannel(0, models.ChannelTypeSlack, "Slack", true, map[string]string{
 		"webhook_url":              server.URL,
 		"notify_container_actions": "true",
 	}); err != nil {
@@ -187,7 +187,7 @@ func TestTestNotificationRequiresContainerEvents(t *testing.T) {
 	if err := repo.SaveEnabled(true); err != nil {
 		t.Fatalf("save enabled: %v", err)
 	}
-	if err := repo.UpsertChannel(models.ChannelTypeSlack, "Slack", true, map[string]string{
+	if err := repo.SaveChannel(0, models.ChannelTypeSlack, "Slack", true, map[string]string{
 		"webhook_url":              server.URL,
 		"notify_container_actions": "false",
 		"notify_security_events":   "true",
@@ -383,5 +383,46 @@ func TestMergeChannelUpdate(t *testing.T) {
 	})
 	if err == nil {
 		t.Fatal("expected invalid webhook error")
+	}
+}
+
+func TestSeveralChannelsOfOneType(t *testing.T) {
+	if err := db.InitDB(filepath.Join(t.TempDir(), "channels.db")); err != nil {
+		t.Fatal(err)
+	}
+	svc := NewNotificationService(repositories.NewNotificationRepository())
+	hook := func(name string) map[string]string {
+		return map[string]string{"webhook_url": "https://hooks.slack.com/services/" + name}
+	}
+	events := models.NotificationChannelEvents{NotifyAlertEvents: true}
+	save := func(updates ...models.NotificationChannelUpdate) []models.NotificationChannelPublic {
+		t.Helper()
+		got, err := svc.UpdateSettings(models.NotificationsUpdateRequest{Enabled: true, Channels: updates})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got.Channels
+	}
+
+	channels := save(
+		models.NotificationChannelUpdate{Type: "slack", New: true, Name: "Production", Enabled: true, Config: hook("prod"), Events: events},
+		models.NotificationChannelUpdate{Type: "slack", New: true, Name: "Staging", Enabled: true, Config: hook("staging"), Events: events},
+	)
+	if len(channels) != 2 || channels[0].Name != "Production" || channels[1].Name != "Staging" {
+		t.Fatalf("channels = %+v", channels)
+	}
+	production, staging := channels[0].ID, channels[1].ID
+
+	// A client from before 1.2.0 sends no id and means the first one.
+	channels = save(models.NotificationChannelUpdate{Type: "slack", Enabled: false, Events: events},
+		models.NotificationChannelUpdate{ID: staging, Type: "slack", Name: "Test", Enabled: true, Events: events})
+	if len(channels) != 2 || channels[0].Enabled || channels[0].Name != "Production" || channels[1].Name != "Test" {
+		t.Errorf("channels = %+v", channels)
+	}
+	if channels = save(models.NotificationChannelUpdate{ID: production, Type: "slack", Clear: true}); len(channels) != 1 || channels[0].ID != staging {
+		t.Errorf("after removal: %+v", channels)
+	}
+	if _, err := svc.UpdateSettings(models.NotificationsUpdateRequest{Channels: []models.NotificationChannelUpdate{{ID: production, Type: "slack"}}}); err == nil {
+		t.Error("updating a removed channel must fail")
 	}
 }
