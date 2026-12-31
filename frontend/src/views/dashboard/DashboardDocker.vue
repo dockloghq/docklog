@@ -283,7 +283,7 @@ import { sharedState, swarmEnabled } from "../../utils/sharedState";
 
 const stateFilter = ref("all");
 const swarmSearchQuery = ref("");
-const { containers, standaloneCount, loading, runningCount, stoppedCount, fetchContainers } = useContainers();
+const { containers, standaloneCount, loading, runningCount, stoppedCount, fetchContainers } = useContainers({ liveStats: true });
 const {
   swarmOverview,
   swarmServices,

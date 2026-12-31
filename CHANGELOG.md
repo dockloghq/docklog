@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.2.0] - Unreleased
+
+### ⚠️ Before you update
+- **Docker tags**: `latest` now moves only when a version is released. Pushes to `main` publish `edge`, beta branches publish `beta`.
+- **Kubernetes**: `docker-compose.yaml` no longer mounts `~/.kube`. Start with `docker compose -f docker-compose.yaml -f docker-compose.k8s.yaml up -d`.
+- **First admin**: A new install no longer uses a fixed password. It prints a random one in the log once, or takes `ADMIN_PASSWORD`. Existing accounts are unchanged.
+- **First start**: The database is compacted once, which can take a while for a large file.
+
+### ✨ Added
+- **Whole-log search**: Search every line of a container, Swarm service or pod on the server, with regex, level and time filters.
+- **Compose projects**: The container list can be grouped by Compose project.
+- **Health check**: `/healthz` and a Docker `HEALTHCHECK` show when DockLog is stuck.
+- **Peaks in charts**: The last 24 hours are kept minute by minute, and older averages keep their peak.
+- **Retention**: `AUDIT_RETENTION_DAYS` (90) limits the audit log and the alert history. `STATS_RETENTION_DAYS` (7) is now documented.
+- **Swarm secrets and configs**: Listed by name for users with the System stats permission.
+
+### 🔧 Changed
+- **Default data volume**: The image keeps its data in `/app/data` even when no volume or `DB_PATH` is given.
+- **Database size**: The file now shrinks after old rows are deleted.
+- **Fonts**: Served by DockLog, so the interface needs no internet access.
+- **Access checks**: All container, service and pod routes share one check, covered by a test.
+- **Releases**: Tests run before an image is published.
+
+---
+
 ## [1.1.1] - Unreleased
 
 ### 🔐 Access Control

@@ -242,7 +242,7 @@ onUnmounted(() => {
 });
 
 const { containers, loading, runningCount, stoppedCount, fetchContainers } =
-  useContainers();
+  useContainers({ liveStats: true });
 
 const standaloneContainers = computed(() =>
   containers.value.filter((c) => !c.is_swarm),

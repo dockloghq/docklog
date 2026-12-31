@@ -147,6 +147,8 @@ func TestSystemAndStorageRoutesEnforcePermissions(t *testing.T) {
 		{"GET", "/api/system/docker-resources", "", true, false, true},
 		{"GET", "/api/system/db-stats", "", true, false, true},
 		{"GET", "/api/swarm/nodes", "", true, false, true},
+		{"GET", "/api/swarm/secrets", "", true, false, true},
+		{"GET", "/api/swarm/configs", "", true, false, true},
 		{"POST", "/api/system/docker-prune", `{"target":"volumes"}`, false, false, true},
 		{"DELETE", "/api/system/docker-resources/volumes/data", "", false, false, true},
 		{"POST", "/api/system/vacuum", "", false, false, true},
