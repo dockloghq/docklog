@@ -27,6 +27,11 @@ const (
 	MaxContainerPatternLen = 256
 	TokenTypeAccess        = "access"
 	TokenTypeRefresh       = "refresh"
+
+	// The browser opens these two by itself, coming from the sign-in page or
+	// from the identity provider, so they carry no DockLog header.
+	SSOLoginPath    = "/api/auth/oidc/login"
+	SSOCallbackPath = "/api/auth/oidc/callback"
 )
 
 var (
@@ -118,6 +123,9 @@ func requestScheme(r *http.Request) string {
 	}
 	return "http"
 }
+
+// SameOriginURL is the address at which the browser reached DockLog.
+func SameOriginURL(r *http.Request) string { return sameOriginURL(r) }
 
 func sameOriginURL(r *http.Request) string {
 	return requestScheme(r) + "://" + requestHost(r)
@@ -357,6 +365,9 @@ func ClientAccessMiddleware() echo.MiddlewareFunc {
 				return next(c)
 			}
 			if c.Request().Method == http.MethodOptions {
+				return next(c)
+			}
+			if c.Request().Method == http.MethodGet && (path == SSOLoginPath || path == SSOCallbackPath) {
 				return next(c)
 			}
 			if strings.HasPrefix(path, "/ws") {

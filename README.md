@@ -219,6 +219,32 @@ When `RUNTIME_MODE` is `kubernetes` or `both`:
 
 # ⚙️ Configuration
 
+## Single sign-on
+
+DockLog can sign users in through any OpenID Connect provider, such as Authentik, Keycloak, Authelia, Google, Entra ID or Okta. The password form keeps working next to it.
+
+1. Create a confidential web client at your provider with the redirect address `https://<your DockLog address>/api/auth/oidc/callback`.
+2. Set these variables and restart DockLog:
+
+| Variable                | Description                                                                                   | Default                 |
+| ----------------------- | --------------------------------------------------------------------------------------------- | ----------------------- |
+| `OIDC_ISSUER_URL`       | Address of the provider. It must serve `/.well-known/openid-configuration`                     | _(empty, off)_          |
+| `OIDC_CLIENT_ID`        | Client ID from the provider                                                                   | _(empty, off)_          |
+| `OIDC_CLIENT_SECRET`    | Client secret from the provider                                                               | _(empty)_               |
+| `OIDC_REDIRECT_URL`     | The redirect address, in full. Set it when DockLog runs behind an HTTPS proxy                  | from the request        |
+| `OIDC_AUTO_CREATE`      | Create an account on first sign-in. It sees no container until an administrator allows some   | `false`                 |
+| `OIDC_LINK_BY_USERNAME` | Link the first sign-in to the existing DockLog account with the same username                 | `false`                 |
+| `OIDC_ALLOWED_GROUPS`   | Only members of these groups may sign in (comma-separated)                                    | everyone                |
+| `OIDC_ADMIN_GROUP`      | Members are administrators. Checked at every sign-in, for accounts created by single sign-on   | _(empty)_               |
+| `OIDC_USERNAME_CLAIM`   | Claim that holds the username                                                                 | `preferred_username`    |
+| `OIDC_GROUPS_CLAIM`     | Claim that holds the groups                                                                   | `groups`                |
+| `OIDC_SCOPES`           | Scopes to ask for, separated by spaces                                                        | `openid profile email`  |
+| `OIDC_BUTTON_LABEL`     | Text of the sign-in button                                                                    | `Sign in with SSO`      |
+
+With both `OIDC_AUTO_CREATE` and `OIDC_LINK_BY_USERNAME` off, nobody new can sign in, so turn on at least one. Use `OIDC_LINK_BY_USERNAME` only if people cannot choose their own username at the provider: whoever is called `admin` there gets the DockLog `admin` account.
+
+Google sends no username, so set `OIDC_USERNAME_CLAIM=email`. With a public provider such as Google, keep `OIDC_AUTO_CREATE` off or anyone with an account there can sign in.
+
 ## Environment Variables
 
 | Variable             | Description                                                                                             | Default                       |
@@ -231,6 +257,7 @@ When `RUNTIME_MODE` is `kubernetes` or `both`:
 | `LOG_ARCHIVE`        | Save container logs, so that they stay readable after a container is recreated or removed (Docker only) | `false`                       |
 | `LOG_ARCHIVE_DAYS`   | Days to keep the log of a removed container                                                             | `14`                          |
 | `LOG_ARCHIVE_MAX_MB` | Disk space for saved logs. The oldest lines are deleted first                                           | `1024`                        |
+| `OIDC_ISSUER_URL`, `OIDC_CLIENT_ID` | Turn on single sign-on. See [Single sign-on](#single-sign-on)                              | _(empty)_                     |
 | `PORT`               | HTTP listen port                                                                                        | `8000`                        |
 | `DOCKER_HOST`        | Docker daemon socket                                                                                    | `unix:///var/run/docker.sock` |
 | `RUNTIME_MODE`       | Runtime backend mode (`docker`, `kubernetes`, `both`). Controls which APIs and UI sections are enabled. | `docker`                      |

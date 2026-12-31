@@ -141,6 +141,7 @@
                 <span class="role-badge" :class="u.is_admin ? 'is-admin' : 'is-staff'">
                   {{ u.is_admin ? "ADMIN" : "STAFF" }}
                 </span>
+                <span v-if="u.sso" class="role-badge is-staff" title="Signs in with single sign-on">SSO</span>
               </td>
               <td data-label="Permissions">
                 <div class="perm-cell" :title="permissionTooltip(u)">
@@ -152,9 +153,9 @@
               <td data-label="Status">
                 <div
                   class="status-toggle"
-                  :class="{ active: u.is_active, disabled: u.is_admin }"
-                  @click="!u.is_admin && toggleUserStatus(u)"
-                  :title="u.is_admin ? 'Admin accounts remain active' : 'Toggle account active status'"
+                  :class="{ active: u.is_active, disabled: u.locked }"
+                  @click="!u.locked && toggleUserStatus(u)"
+                  :title="u.locked ? 'Admin accounts remain active' : 'Toggle account active status'"
                 >
                   <div class="toggle-rail">
                     <div class="toggle-handle"></div>
@@ -199,8 +200,8 @@
                     type="button"
                     @click="openDeleteConfirm(u)"
                     class="row-action-btn danger"
-                    :disabled="u.is_admin"
-                    :title="u.is_admin ? 'Admin accounts cannot be deleted' : 'Delete User'"
+                    :disabled="u.locked"
+                    :title="u.locked ? 'Admin accounts cannot be deleted' : 'Delete User'"
                   >
                     <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
                       <polyline points="3 6 5 6 21 6"></polyline>
@@ -262,20 +263,21 @@
             <span class="role-badge" :class="u.is_admin ? 'is-admin' : 'is-staff'">
               {{ u.is_admin ? "ADMIN" : "STAFF" }}
             </span>
+            <span v-if="u.sso" class="role-badge is-staff" title="Signs in with single sign-on">SSO</span>
             <span class="perm-tier-badge" :class="permissionTier(u).cls" :title="permissionTooltip(u)">
               {{ permissionTier(u).label }}
             </span>
             <span class="list-status-text" :class="u.is_active ? 'is-active' : 'is-disabled'">
               {{ u.is_active ? "ACTIVE" : "DISABLED" }}
             </span>
-            <div v-if="!u.is_admin" class="list-actions">
-              <button type="button" class="row-action-btn mini" @click="openResetPassword(u)" title="Reset Password">
+            <div v-if="!u.locked" class="list-actions">
+              <button type="button" class="row-action-btn mini" v-if="!u.is_admin" @click="openResetPassword(u)" title="Reset Password">
                 <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
                   <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
                   <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
                 </svg>
               </button>
-              <button type="button" class="row-action-btn mini" @click="openPermissions(u)" title="Manage Permissions">
+              <button type="button" class="row-action-btn mini" v-if="!u.is_admin" @click="openPermissions(u)" title="Manage Permissions">
                 <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
                   <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
                 </svg>

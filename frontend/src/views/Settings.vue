@@ -655,7 +655,7 @@
                   {{ sharedState.isAuthDisabled ? "NO LOGIN" : "ENFORCED" }}
                 </span>
                 <button
-                  v-if="!sharedState.isAuthDisabled"
+                  v-if="!sharedState.isAuthDisabled && !sharedState.currentUser?.sso_only"
                   type="button"
                   class="action-sub-btn"
                   @click="openChangePasswordModal"

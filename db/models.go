@@ -126,10 +126,15 @@ func InitDB(dataSourceName string) error {
 		log.Printf("Migration note (safe to ignore): %v", migErr)
 	}
 
-	for _, column := range []string{"stats ADD COLUMN cpu_max REAL", "stats ADD COLUMN memory_max INTEGER", "system_stats ADD COLUMN cpu_max REAL", "system_stats ADD COLUMN memory_max INTEGER"} {
+	for _, column := range []string{"stats ADD COLUMN cpu_max REAL", "stats ADD COLUMN memory_max INTEGER", "system_stats ADD COLUMN cpu_max REAL", "system_stats ADD COLUMN memory_max INTEGER",
+		"users ADD COLUMN sso_issuer TEXT", "users ADD COLUMN sso_subject TEXT", "users ADD COLUMN sso_created BOOLEAN NOT NULL DEFAULT 0"} {
 		if _, err := DB.Exec("ALTER TABLE " + column); err != nil && !strings.Contains(err.Error(), "duplicate column") {
 			log.Printf("Migration note (safe to ignore): %v", err)
 		}
+	}
+
+	if _, err := DB.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_users_sso ON users (sso_issuer, sso_subject) WHERE sso_subject IS NOT NULL`); err != nil {
+		return err
 	}
 
 	_, migErr = DB.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username_lower ON users (lower(username))`)
@@ -139,4 +144,3 @@ func InitDB(dataSourceName string) error {
 
 	return nil
 }
-

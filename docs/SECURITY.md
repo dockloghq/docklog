@@ -54,6 +54,14 @@ Pruning storage or deleting an image, volume or network needs `can_view_system`,
 
 Compacting the database, updating DockLog and saving the shared default preferences are for administrators only.
 
+## 🔑 Single Sign-On
+
+With `OIDC_ISSUER_URL` and `OIDC_CLIENT_ID`, users can sign in through an OpenID Connect provider (authorization code flow with PKCE, state and nonce). The README lists the settings.
+- Accounts are recognized by the provider's permanent user ID, not by name.
+- A sign-in never takes over an existing DockLog account, unless `OIDC_LINK_BY_USERNAME=true`.
+- New accounts see no container until an administrator allows some.
+- Removing someone at the provider stops new sign-ins, but an open DockLog session can last up to 7 days, or 30 days in the mobile app. Deactivate the account under **Users** to end it at once. Administrators created by single sign-on can be deactivated or deleted too.
+
 ## 💾 Saved Logs
 
 With `LOG_ARCHIVE=true`, DockLog writes container logs to `log-archive` next to its database. The files are not encrypted, so protect the data volume. A user can open the saved log of a removed container only if its name matches one of their patterns.

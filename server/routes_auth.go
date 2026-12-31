@@ -24,52 +24,15 @@ func (s *Server) registerAuthRoutes() {
 		password := c.FormValue("password")
 
 		var id int
-		var storedUsername string
 		var hashedPassword string
-		var isAdmin, passwordChanged, canStart, canStop, canRestart, canDelete, canShell, canViewSystem, isRestricted, isActive bool
-		var allowedContainers string
-		var passwordVersion int
-		err := db.DB.QueryRow(`SELECT id, username, password, is_admin, password_changed, can_start, can_stop, can_restart, can_delete, can_shell, COALESCE(can_view_system, 0), is_restricted_access, allowed_containers, is_active, COALESCE(password_version, 1) FROM users WHERE lower(username) = lower(?) LIMIT 1`, username).Scan(
-			&id, &storedUsername, &hashedPassword, &isAdmin, &passwordChanged, &canStart, &canStop, &canRestart, &canDelete, &canShell, &canViewSystem, &isRestricted, &allowedContainers, &isActive, &passwordVersion,
-		)
+		err := db.DB.QueryRow(`SELECT id, password FROM users WHERE lower(username) = lower(?) LIMIT 1`, username).Scan(&id, &hashedPassword)
 		if err != nil || bcrypt.CompareHashAndPassword([]byte(hashedPassword), []byte(password)) != nil {
 			middleware.LoginRateLimit.RecordFailure(ip)
 			return c.JSON(http.StatusUnauthorized, map[string]string{"error": "Invalid credentials"})
 		}
 
 		middleware.LoginRateLimit.Clear(ip)
-
-		if !isActive {
-			return c.JSON(http.StatusForbidden, map[string]string{"error": "Account deactivated. Please contact administrator."})
-		}
-
-		claims := &models.UserClaims{
-			ID:                 id,
-			Username:           storedUsername,
-			IsAdmin:            isAdmin,
-			IsRestrictedAccess: isRestricted,
-			CanStart:           canStart,
-			CanStop:            canStop,
-			CanRestart:         canRestart,
-			CanDelete:          canDelete,
-			CanShell:           canShell,
-			CanViewSystem:      isAdmin || canViewSystem,
-			AllowedContainers:  allowedContainers,
-			IsActive:           isActive,
-			PasswordVersion:    passwordVersion,
-		}
-
-		accessToken, refreshToken, err := middleware.IssueTokenPair(claims)
-		if err != nil {
-			return err
-		}
-
-		return c.JSON(http.StatusOK, map[string]interface{}{
-			"access_token":     accessToken,
-			"refresh_token":    refreshToken,
-			"is_admin":         isAdmin,
-			"password_changed": passwordChanged,
-		})
+		return issueSession(c, id)
 	})
 
 	s.echo.POST("/api/token/refresh", func(c echo.Context) error {
@@ -102,5 +65,33 @@ func (s *Server) registerAuthRoutes() {
 			"is_admin":         claims.IsAdmin,
 			"password_changed": passwordChanged,
 		})
+	})
+}
+
+// issueSession answers a finished sign-in with the user's tokens.
+func issueSession(c echo.Context, userID int) error {
+	claims := &models.UserClaims{ID: userID, IsActive: true}
+	var active, passwordChanged bool
+	if err := db.DB.QueryRow(
+		`SELECT is_active, password_changed, COALESCE(password_version, 1) FROM users WHERE id = ?`, userID,
+	).Scan(&active, &passwordChanged, &claims.PasswordVersion); err != nil {
+		return c.JSON(http.StatusUnauthorized, map[string]string{"error": "Invalid credentials"})
+	}
+	if !active {
+		return c.JSON(http.StatusForbidden, map[string]string{"error": "Account deactivated. Please contact administrator."})
+	}
+	if err := middleware.RefreshClaimsFromDB(claims); err != nil {
+		return err
+	}
+
+	accessToken, refreshToken, err := middleware.IssueTokenPair(claims)
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, map[string]interface{}{
+		"access_token":     accessToken,
+		"refresh_token":    refreshToken,
+		"is_admin":         claims.IsAdmin,
+		"password_changed": passwordChanged,
 	})
 }

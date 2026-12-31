@@ -396,7 +396,7 @@
           </router-link>
 
           <div class="title-group desktop-only">
-            <h2>{{ route.name || "DockLog" }}</h2>
+            <h2>{{ route.name === "SavedLogs" ? "Saved logs" : route.name || "DockLog" }}</h2>
           </div>
         </div>
 

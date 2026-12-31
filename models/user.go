@@ -60,4 +60,6 @@ type User struct {
 	IsRestrictedAccess bool   `json:"is_restricted_access"`
 	AllowedContainers  string `json:"allowed_containers"`
 	IsActive           bool   `json:"is_active"`
+	// SSOOnly is set for accounts without a password in DockLog.
+	SSOOnly bool `json:"sso_only"`
 }

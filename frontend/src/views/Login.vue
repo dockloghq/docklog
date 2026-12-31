@@ -36,6 +36,11 @@
           {{ loading ? "Authenticating..." : "Access Dashboard" }}
         </button>
 
+        <template v-if="sso.enabled">
+          <div class="login-divider"><span>or</span></div>
+          <a href="/api/auth/oidc/login" class="premium-btn secondary full-width login-btn sso-btn">{{ sso.label }}</a>
+        </template>
+
         <Transition name="fade">
           <p v-if="error" class="error-msg">{{ error }}</p>
         </Transition>
@@ -51,8 +56,8 @@
 </template>
 
 <script setup>
-import { ref, computed } from "vue";
-import { useRouter } from "vue-router";
+import { ref, reactive, computed, onMounted } from "vue";
+import { useRoute, useRouter } from "vue-router";
 import { secureStorage } from "../utils/storage";
 import { apiFetch } from "../utils/apiFetch";
 import { sharedState } from "../utils/sharedState";
@@ -64,6 +69,8 @@ const appVersion = computed(() => {
 });
 
 const router = useRouter();
+const route = useRoute();
+const sso = reactive({ enabled: false, label: "" });
 const username = ref("");
 const password = ref("");
 const loading = ref(false);
@@ -73,19 +80,45 @@ const logoSrc = computed(() =>
   sharedState.theme === "light" ? "/logo-icon-light.png" : "/logo-icon-dark.png",
 );
 
-const handleLogin = async () => {
+const SSO_ERRORS = {
+  provider: "The sign-in service could not be reached or gave an invalid answer. Please try again.",
+  refused: "The sign-in service refused the request.",
+  expired: "The sign-in took too long or was started in another browser. Please try again.",
+  group: "Your account is not in a group that may use DockLog.",
+  username: "The sign-in service did not send a confirmed username for your account.",
+  account: "You have no DockLog account yet. Please ask an administrator.",
+  taken: "A DockLog account with your username already exists. Please ask an administrator to link it.",
+  inactive: "Account deactivated. Please contact administrator.",
+};
+
+onMounted(async () => {
+  if (route.query.sso === "done") {
+    await signIn("/api/auth/oidc/token");
+    if (error.value) router.replace("/login");
+  } else if (route.query.sso_error) {
+    error.value = SSO_ERRORS[route.query.sso_error] || "Single sign-on failed. Please try again.";
+  }
+  try {
+    const res = await apiFetch("/api/auth/oidc");
+    if (res.ok) Object.assign(sso, await res.json());
+  } catch {
+    // The password form still works.
+  }
+});
+
+const handleLogin = () => {
+  const formData = new FormData();
+  formData.append("username", username.value.trim());
+  formData.append("password", password.value);
+  return signIn("/api/token", formData);
+};
+
+const signIn = async (url, body) => {
   loading.value = true;
   error.value = "";
 
   try {
-    const formData = new FormData();
-    formData.append("username", username.value.trim());
-    formData.append("password", password.value);
-
-    const res = await apiFetch("/api/token", {
-      method: "POST",
-      body: formData,
-    });
+    const res = await apiFetch(url, { method: "POST", body });
 
     if (res.ok) {
       const data = await res.json();
@@ -247,6 +280,27 @@ const handleLogin = async () => {
   color: var(--accent);
 }
 
+.sso-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+  margin-top: 0;
+}
+.login-divider {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  color: var(--text-mute);
+  font-size: 0.8rem;
+}
+.login-divider::before,
+.login-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
 .login-btn {
   height: 52px;
   font-size: 0.95rem;

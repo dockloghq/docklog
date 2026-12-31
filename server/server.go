@@ -15,6 +15,7 @@ import (
 	appmiddleware "docklog/middleware"
 	"docklog/seed"
 	"docklog/services"
+	"docklog/sso"
 	"docklog/stats"
 
 	"github.com/labstack/echo/v4"
@@ -126,6 +127,7 @@ func (s *Server) Run(rt cli.Runtime) error {
 	seed.Admin()
 
 	s.registerAuthRoutes()
+	s.registerSSORoutes(sso.FromEnv())
 	s.registerPublicRoutes()
 
 	api := s.echo.Group("/api")

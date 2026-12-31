@@ -32,7 +32,7 @@ func (s *Server) registerAdminRoutes(r *echo.Group) {
 		var total int
 		db.DB.QueryRow("SELECT COUNT(*) FROM users").Scan(&total)
 
-		rows, err := db.DB.Query("SELECT id, username, is_admin, can_start, can_stop, can_restart, can_delete, can_shell, COALESCE(can_view_system, 0), is_restricted_access, allowed_containers, is_active FROM users LIMIT ? OFFSET ?", limit, offset)
+		rows, err := db.DB.Query("SELECT id, username, is_admin, can_start, can_stop, can_restart, can_delete, can_shell, COALESCE(can_view_system, 0), is_restricted_access, allowed_containers, is_active, sso_subject IS NOT NULL, sso_created FROM users LIMIT ? OFFSET ?", limit, offset)
 		if err != nil {
 			log.Printf("Failed to query users: %v", err)
 			return c.JSON(http.StatusInternalServerError, map[string]string{"error": "Failed to fetch users: " + err.Error()})
@@ -42,8 +42,8 @@ func (s *Server) registerAdminRoutes(r *echo.Group) {
 		for rows.Next() {
 			var id int
 			var username, allowedContainers string
-			var isAdmin, canStart, canStop, canRestart, canDelete, canShell, canViewSystem, isRestricted, isActive bool
-			if err := rows.Scan(&id, &username, &isAdmin, &canStart, &canStop, &canRestart, &canDelete, &canShell, &canViewSystem, &isRestricted, &allowedContainers, &isActive); err != nil {
+			var isAdmin, canStart, canStop, canRestart, canDelete, canShell, canViewSystem, isRestricted, isActive, usesSSO, ssoCreated bool
+			if err := rows.Scan(&id, &username, &isAdmin, &canStart, &canStop, &canRestart, &canDelete, &canShell, &canViewSystem, &isRestricted, &allowedContainers, &isActive, &usesSSO, &ssoCreated); err != nil {
 				log.Printf("Failed to scan user row: %v", err)
 				continue
 			}
@@ -60,6 +60,10 @@ func (s *Server) registerAdminRoutes(r *echo.Group) {
 				"is_restricted_access": isRestricted,
 				"allowed_containers":   allowedContainers,
 				"is_active":            isActive,
+				"sso":                  usesSSO,
+				// An administrator from the identity provider can be locked out
+				// here, because the provider cannot end an open session.
+				"locked": isAdmin && !ssoCreated,
 			})
 		}
 		return c.JSON(http.StatusOK, map[string]interface{}{
@@ -73,7 +77,7 @@ func (s *Server) registerAdminRoutes(r *echo.Group) {
 	admin.PUT("/users/:id/active", func(c echo.Context) error {
 		id := c.Param("id")
 		isActive := c.FormValue("is_active") == "true"
-		_, err := db.DB.Exec("UPDATE users SET is_active = ? WHERE id = ? AND is_admin = 0", isActive, id)
+		_, err := db.DB.Exec("UPDATE users SET is_active = ? WHERE id = ? AND (is_admin = 0 OR sso_created = 1)", isActive, id)
 		if err != nil {
 			return err
 		}
@@ -174,7 +178,7 @@ func (s *Server) registerAdminRoutes(r *echo.Group) {
 
 	admin.DELETE("/users/:id", func(c echo.Context) error {
 		id := c.Param("id")
-		_, err := db.DB.Exec("DELETE FROM users WHERE id = ? AND is_admin = 0", id)
+		_, err := db.DB.Exec("DELETE FROM users WHERE id = ? AND (is_admin = 0 OR sso_created = 1)", id)
 		if err != nil {
 			return err
 		}

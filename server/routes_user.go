@@ -35,6 +35,10 @@ func (s *Server) registerUserRoutes(r *echo.Group) {
 			return c.JSON(http.StatusUnauthorized, map[string]string{"error": "User not found"})
 		}
 
+		if hashedPassword == "" {
+			return c.JSON(http.StatusBadRequest, map[string]string{"error": "This account signs in with single sign-on and has no password here."})
+		}
+
 		if passwordChanged {
 			currentPassword := c.FormValue("current_password")
 			if currentPassword == "" {
@@ -62,8 +66,8 @@ func (s *Server) registerUserRoutes(r *echo.Group) {
 		token := c.Get("user").(*jwt.Token)
 		claims := token.Claims.(*models.UserClaims)
 		var dbUser models.User
-		err := db.DB.QueryRow("SELECT id, username, is_admin, password_changed, can_start, can_stop, can_restart, can_delete, can_shell, COALESCE(can_view_system, 0), is_restricted_access, allowed_containers, is_active FROM users WHERE id = ?", claims.ID).
-			Scan(&dbUser.ID, &dbUser.Username, &dbUser.IsAdmin, &dbUser.PasswordChanged, &dbUser.CanStart, &dbUser.CanStop, &dbUser.CanRestart, &dbUser.CanDelete, &dbUser.CanShell, &dbUser.CanViewSystem, &dbUser.IsRestrictedAccess, &dbUser.AllowedContainers, &dbUser.IsActive)
+		err := db.DB.QueryRow("SELECT id, username, is_admin, password_changed, can_start, can_stop, can_restart, can_delete, can_shell, COALESCE(can_view_system, 0), is_restricted_access, allowed_containers, is_active, password = '' FROM users WHERE id = ?", claims.ID).
+			Scan(&dbUser.ID, &dbUser.Username, &dbUser.IsAdmin, &dbUser.PasswordChanged, &dbUser.CanStart, &dbUser.CanStop, &dbUser.CanRestart, &dbUser.CanDelete, &dbUser.CanShell, &dbUser.CanViewSystem, &dbUser.IsRestrictedAccess, &dbUser.AllowedContainers, &dbUser.IsActive, &dbUser.SSOOnly)
 		if err != nil {
 			return c.JSON(http.StatusUnauthorized, map[string]string{"error": "User not found"})
 		}
