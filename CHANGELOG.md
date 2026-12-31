@@ -36,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Releases**: Tests run before an image is published.
 - **Code**: The five largest screens (Settings, container details, layout, alerts and users) are split into smaller files. They look and work as before.
 - **Password form**: It is empty each time it opens.
+- **Dashboard design**: Shows up to 10 containers, services, pods or deployments as tiles, with problems first and then the busiest. Filter by status, open logs, start or restart from a tile, or go to the full list. CPU and memory come from the stored values, so the page adds no load on Docker.
 - **Dashboard**: The Docker Storage card is gone, and the dashboard no longer asks Docker for its disk usage, which is slow and costs CPU on hosts with many images. It is still under Settings > Docker Storage.
 - **Docker Storage**: Tells administrators to set `ALLOW_DELETE=true` when delete and prune are turned off on the server.
 - **Phones and tablets**: Containers, users, audit entries, Swarm and Kubernetes lists are compact cards instead of tables that scroll sideways. Buttons are larger on touch screens, fields no longer zoom the page on iPhones, tapping a container opens it instead of a hover card, and Logs and Shell have the menu.

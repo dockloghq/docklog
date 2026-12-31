@@ -1,828 +1,548 @@
 <template>
-  <div class="fleet-dashboard animate-fade-in">
-    <!-- Top Header: Fleet Overview + Runtime Status Pills -->
-    <header class="fleet-header">
-      <div class="fleet-title-group">
-        <h1 class="fleet-title">Fleet Overview</h1>
-        <p class="fleet-subtitle">All container platforms in one place.</p>
+  <div class="overview animate-fade-in">
+    <h1 class="sr-text">Dashboard</h1>
+    <header class="overview-head">
+      <div class="overview-filters" role="group" aria-label="Filter by status">
+        <button
+          v-for="f in filters"
+          :key="f.id"
+          type="button"
+          :class="{ active: f.id === filter }"
+          :aria-pressed="f.id === filter"
+          @click="filter = f.id"
+        >
+          <span v-if="f.mark" class="mark" :class="f.mark" aria-hidden="true"></span>
+          <strong>{{ f.count }}</strong> {{ f.label }}
+        </button>
       </div>
-
-      <div class="fleet-runtimes">
-        <!-- Docker Pill -->
-        <div class="runtime-pill" :class="{ 'is-active': dockerActive }" :title="containersError">
-          <span class="runtime-pill-icon docker-icon">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
-              <path d="M4 14c.5-2.5 2.5-4 5.5-4 1.5 0 3 .5 4 1.5 1-1 2.5-1.5 4-1.5 3 0 5 1.5 5.5 4-2 0-3.5 1-4.5 2.5-.5-1-1.5-1.5-2.5-1.5s-2 .5-2.5 1.5c-1-1.5-2.5-2.5-4.5-2.5-1.5 0-3 .5-4 1.5-.5-.5-1-.8-1.5-1z" opacity="0.3"/>
-              <path d="M22 13c-.3-1.8-1.6-3.2-3.3-3.6-.4-.1-.8-.1-1.2 0-.3-.9-.9-1.7-1.7-2.2-.4-.3-.9-.5-1.4-.5-.3 0-.6.1-.9.2C13 5.4 11.2 4.5 9.2 4.5c-2.3 0-4.3 1.2-5.4 3.1-.3.5-.5 1.1-.6 1.7C1.4 10 0 11.8 0 14c0 3.9 3.6 7 8 7 3.5 0 6.6-2 7.7-5 .5.1 1 .2 1.5.2 2.6 0 4.8-1.4 5.8-3.2zM8.5 7.5h2v2h-2zm-3 3h2v2h-2zm3 0h2v2h-2zm3 0h2v2h-2zm3 0h2v2h-2zm-9 3h2v2h-2zm3 0h2v2h-2zm3 0h2v2h-2zm3 0h2v2h-2z"/>
-            </svg>
-          </span>
-          <span class="runtime-pill-label">Docker</span>
-          <span class="runtime-pill-count">{{ standaloneCount }}</span>
-          <span class="runtime-status-dot" :class="{ live: dockerActive && !containersError }"></span>
-        </div>
-
-        <!-- Swarm Pill -->
-        <div v-if="isSwarmActive" class="runtime-pill" :class="{ 'is-active': isSwarmActive }">
-          <span class="runtime-pill-icon swarm-icon">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
-              <polygon points="12 2 2 7 12 12 22 7 12 2" />
-              <polyline points="2 17 12 22 22 17" />
-              <polyline points="2 12 12 17 22 12" />
-            </svg>
-          </span>
-          <span class="runtime-pill-label">Swarm</span>
-          <span class="runtime-pill-count">{{ isSwarmActive ? swarmServicesCount : 0 }}</span>
-          <span class="runtime-status-dot" :class="{ live: isSwarmActive }"></span>
-        </div>
-
-        <!-- Kubernetes Pill -->
-        <div v-if="k8sActive" class="runtime-pill" :class="{ 'is-active': k8sActive }">
-          <span class="runtime-pill-icon k8s-icon">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
-              <path d="M12 2l8.5 4.9v9.8L12 21.6 3.5 16.7V6.9L12 2zm0 2.3L5.5 8v7.9l6.5 3.8 6.5-3.8V8L12 4.3zm0 3.2a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9zm0 2a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z" />
-            </svg>
-          </span>
-          <span class="runtime-pill-label">Kubernetes</span>
-          <span class="runtime-pill-count">{{ k8sActive ? podTotal : 0 }}</span>
-          <span class="runtime-status-dot" :class="{ live: k8sActive }"></span>
-        </div>
-      </div>
-    </header>
-
-    <!-- Cluster & Resource Stats Banner -->
-    <section class="fleet-stats-banner">
-      <!-- Left side: 4 Counts with Icons -->
-      <div class="banner-counts">
-        <div class="stat-box" @click="activeTab = 'containers'">
-          <div class="stat-box-icon">
-            <!-- Box Icon -->
-            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
-              <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
-              <line x1="12" y1="22.08" x2="12" y2="12" />
-            </svg>
-          </div>
-          <div class="stat-box-info">
-            <span class="stat-box-title">Containers</span>
-            <span class="stat-box-number">{{ totalContainersCount }}</span>
-          </div>
-        </div>
-
-        <!-- Services (Swarm / K8s) -->
-        <div v-if="isSwarmActive || k8sActive" class="stat-box" @click="activeTab = 'services'">
-          <div class="stat-box-icon">
-            <!-- Layers Icon -->
-            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2">
-              <polygon points="12 2 2 7 12 12 22 7 12 2" />
-              <polyline points="2 17 12 22 22 17" />
-              <polyline points="2 12 12 17 22 12" />
-            </svg>
-          </div>
-          <div class="stat-box-info">
-            <span class="stat-box-title">Services</span>
-            <span class="stat-box-number">{{ totalServicesCount }}</span>
-          </div>
-        </div>
-
-        <!-- Pods (Kubernetes) -->
-        <div v-if="k8sActive" class="stat-box" @click="activeTab = 'pods'">
-          <div class="stat-box-icon">
-            <!-- Hexagon / Pods Icon -->
-            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
-            </svg>
-          </div>
-          <div class="stat-box-info">
-            <span class="stat-box-title">Pods</span>
-            <span class="stat-box-number">{{ podTotal }}</span>
-          </div>
-        </div>
-
-        <!-- Nodes (Swarm / Cluster) -->
-        <div v-if="canViewSystem && (isSwarmActive || k8sActive)" class="stat-box" @click="activeTab = 'nodes'">
-          <div class="stat-box-icon">
-            <!-- Server / Nodes Icon -->
-            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2">
-              <rect x="2" y="3" width="20" height="7" rx="2" ry="2" />
-              <rect x="2" y="14" width="20" height="7" rx="2" ry="2" />
-              <line x1="6" y1="6.5" x2="6.01" y2="6.5" />
-              <line x1="6" y1="17.5" x2="6.01" y2="17.5" />
-            </svg>
-          </div>
-          <div class="stat-box-info">
-            <span class="stat-box-title">Nodes</span>
-            <span class="stat-box-number">{{ totalNodesCount }}</span>
-          </div>
-        </div>
-      </div>
-
-      <!-- Divider -->
-      <div v-if="canViewSystem" class="banner-divider"></div>
-
-      <!-- Right side: Resource Meters -->
-      <div v-if="canViewSystem" class="banner-gauges">
-        <div class="resource-meter">
-          <div class="meter-meta">
-            <span class="meter-label">CPU</span>
-            <span class="meter-value">{{ cpuDisplay }}%</span>
-          </div>
-          <div class="meter-track">
-            <div class="meter-fill" :style="{ width: Math.min(100, cpuVal) + '%' }"></div>
-          </div>
-        </div>
-
-        <div class="resource-meter">
-          <div class="meter-meta">
-            <span class="meter-label">Memory</span>
-            <span class="meter-value">{{ memPercentDisplay }}%</span>
-          </div>
-          <div class="meter-track">
-            <div class="meter-fill" :style="{ width: Math.min(100, memPercentVal) + '%' }"></div>
-          </div>
-        </div>
-
-        <div class="resource-meter">
-          <div class="meter-meta">
-            <span class="meter-label">Disk</span>
-            <span class="meter-value">{{ diskPercentDisplay }}%</span>
-          </div>
-          <div class="meter-track">
-            <div class="meter-fill" :style="{ width: Math.min(100, diskVal) + '%' }"></div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- Workload Controls: Tabs + Platform Filter + Search -->
-    <div class="fleet-controls">
-      <div class="category-tabs">
+      <div v-if="tabs.length > 1" class="overview-tabs" role="group" aria-label="What to show">
         <button
           v-for="tab in tabs"
           :key="tab.id"
-          class="category-tab-btn"
-          :class="{ active: activeTab === tab.id }"
-          @click="activeTab = tab.id"
+          type="button"
+          :class="{ active: tab.id === activeTab.id }"
+          :aria-pressed="tab.id === activeTab.id"
+          @click="openTab(tab.id)"
         >
-          {{ tab.label }}
+          {{ tab.label }} {{ tab.items.length }}
         </button>
       </div>
+    </header>
 
-      <div class="filter-actions">
-        <!-- Platform dropdown -->
-        <div v-if="isSwarmActive || k8sActive" class="platform-select-wrapper">
-          <select v-model="selectedPlatform" class="platform-select">
-            <option value="all">All Platforms</option>
-            <option value="docker">Docker</option>
-            <option v-if="isSwarmActive" value="swarm">Swarm</option>
-            <option v-if="k8sActive" value="kubernetes">Kubernetes</option>
-          </select>
-          <span class="select-chevron">
-            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5">
-              <polyline points="6 9 12 15 18 9" />
-            </svg>
-          </span>
+    <p v-if="activeTab.error" class="overview-error" role="alert">{{ activeTab.error }}</p>
+
+    <section v-if="picked.total" class="tiles" :aria-label="activeTab.label">
+      <article v-for="item in picked.shown" :key="item.key" class="tile" :class="item.level">
+        <div class="tile-head">
+          <span class="mark" :class="item.level" aria-hidden="true"></span>
+          <div>
+            <router-link :to="item.to" class="tile-name" :title="item.name">{{ item.name }}</router-link>
+            <small v-if="item.group">{{ item.group }}</small>
+          </div>
         </div>
 
-        <!-- Search input -->
-        <div class="fleet-search">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5">
-            <circle cx="11" cy="11" r="8" />
-            <line x1="21" y1="21" x2="16.65" y2="16.65" />
-          </svg>
-          <input
-            type="text"
-            v-model="searchQuery"
-            placeholder="Search..."
-          />
+        <div v-if="item.usage" class="tile-usage">
+          <div>
+            <strong>{{ item.cpu.toFixed(1) }}%</strong>
+            <span class="meter" aria-hidden="true"><i :style="{ width: `${Math.min(100, item.cpu)}%` }"></i></span>
+            <small>CPU</small>
+          </div>
+          <div>
+            <strong>{{ formatCompactBytesSpace(item.memory) }}</strong>
+            <span class="meter" aria-hidden="true"><i :style="{ width: `${memoryShare(item)}%` }"></i></span>
+            <small>Memory</small>
+          </div>
         </div>
-      </div>
-    </div>
+        <div v-else class="tile-state">
+          <strong>{{ item.title }}</strong>
+          <span v-if="item.text">{{ item.text }}</span>
+        </div>
 
-    <!-- Unified Workload Table -->
-    <div class="fleet-table-card">
-      <div class="table-responsive">
-        <table class="fleet-table">
-          <thead>
-            <tr>
-              <th class="col-name">NAME</th>
-              <th class="col-platform">PLATFORM</th>
-              <th class="col-type">TYPE</th>
-              <th class="col-status">STATUS</th>
-              <th class="col-age">AGE</th>
-              <th class="col-actions text-right">ACTIONS</th>
-            </tr>
-          </thead>
-          <tbody v-if="loading && tableItems.length === 0">
-            <tr>
-              <td colspan="6" class="table-empty">
-                <div class="shimmer-placeholder">Loading workloads...</div>
-              </td>
-            </tr>
-          </tbody>
-          <tbody v-else-if="filteredItems.length === 0">
-            <tr>
-              <td colspan="6" class="table-empty">
-                {{ activeTab === 'containers' && containersError ? containersError : `No ${activeTab} found matching the current filters.` }}
-              </td>
-            </tr>
-          </tbody>
-          <tbody v-else>
-            <tr v-for="item in filteredItems" :key="item.uniqueKey" class="fleet-row">
-              <!-- Name with green wireframe box icon -->
-              <td class="col-name">
-                <div
-                  class="item-name-cell"
-                  @click="handleItemNavigate(item)"
-                  @mouseenter="handleItemMouseEnter(item, $event)"
-                  @mouseleave="handleItemMouseLeave"
-                >
-                  <span class="item-cube-icon" :class="item.statusClass">
-                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
-                      <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
-                      <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
-                      <line x1="12" y1="22.08" x2="12" y2="12" />
-                    </svg>
-                  </span>
-                  <router-link :to="item.targetRoute" class="item-name-link" @click.stop>
-                    <span class="item-name-text">{{ item.name }}</span>
-                  </router-link>
-                </div>
-              </td>
+        <div class="tile-foot">
+          <span>{{ item.usage ? item.text : '' }}</span>
+          <button
+            v-if="canDo(item)"
+            type="button"
+            class="tile-btn"
+            :aria-label="`${actionLabel(item)} ${item.name}`"
+            :title="actionLabel(item)"
+            @click="triggerConfirm(item.id, item.action)"
+          >
+            <AppIcon :name="item.action === 'start' ? 'play' : 'refresh'" :size="16" />
+          </button>
+          <router-link v-if="item.logs" :to="item.logs" class="tile-btn" :aria-label="`Logs of ${item.name}`" title="Logs">
+            <AppIcon name="logs" :size="16" />
+          </router-link>
+        </div>
+      </article>
+    </section>
+    <p v-else-if="!activeTab.error" class="overview-empty">{{ emptyText }}</p>
 
-              <!-- Platform with logo + name -->
-              <td class="col-platform">
-                <div class="platform-tag" :class="item.platform.toLowerCase()">
-                  <span v-if="item.platform === 'Docker'" class="p-icon docker">
-                    <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor">
-                      <path d="M22 13c-.3-1.8-1.6-3.2-3.3-3.6-.4-.1-.8-.1-1.2 0-.3-.9-.9-1.7-1.7-2.2-.4-.3-.9-.5-1.4-.5-.3 0-.6.1-.9.2C13 5.4 11.2 4.5 9.2 4.5c-2.3 0-4.3 1.2-5.4 3.1-.3.5-.5 1.1-.6 1.7C1.4 10 0 11.8 0 14c0 3.9 3.6 7 8 7 3.5 0 6.6-2 7.7-5 .5.1 1 .2 1.5.2 2.6 0 4.8-1.4 5.8-3.2zM8.5 7.5h2v2h-2zm-3 3h2v2h-2zm3 0h2v2h-2zm3 0h2v2h-2zm3 0h2v2h-2zm-9 3h2v2h-2zm3 0h2v2h-2zm3 0h2v2h-2zm3 0h2v2h-2z"/>
-                    </svg>
-                  </span>
-                  <span v-else-if="item.platform === 'Swarm'" class="p-icon swarm">
-                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
-                      <polygon points="12 2 2 7 12 12 22 7 12 2" />
-                      <polyline points="2 17 12 22 22 17" />
-                      <polyline points="2 12 12 17 22 12" />
-                    </svg>
-                  </span>
-                  <span v-else class="p-icon kubernetes">
-                    <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor">
-                      <path d="M12 2l8.5 4.9v9.8L12 21.6 3.5 16.7V6.9L12 2zm0 2.3L5.5 8v7.9l6.5 3.8 6.5-3.8V8L12 4.3zm0 3.2a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9zm0 2a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z" />
-                    </svg>
-                  </span>
-                  <span>{{ item.platform }}</span>
-                </div>
-              </td>
+    <footer v-if="activeTab.items.length" class="overview-foot">
+      <span>Showing {{ picked.shown.length }} of {{ picked.total }}{{ filter === 'all' ? ', problems first' : '' }}</span>
+      <router-link :to="activeTab.all">View all {{ activeTab.noun }} <AppIcon name="chevronRight" :size="14" /></router-link>
+    </footer>
 
-              <!-- Workload Type -->
-              <td class="col-type">
-                <span class="type-text">{{ item.type }}</span>
-              </td>
-
-              <!-- Status with green capsule badge & dot -->
-              <td class="col-status">
-                <span class="status-badge" :class="item.statusClass">
-                  <span class="status-dot"></span>
-                  {{ item.statusText }}
-                </span>
-              </td>
-
-              <!-- Age -->
-              <td class="col-age">
-                <span class="age-text">{{ item.age }}</span>
-              </td>
-
-              <!-- Actions (logs, external jump) -->
-              <td class="col-actions text-right">
-                <div class="row-actions">
-                  <button
-                    v-if="item.logsRoute"
-                    class="action-btn-icon"
-                    title="View logs"
-                    @click="handleItemLogs(item)"
-                  >
-                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
-                      <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
-                      <path d="M8 9h8M8 13h5"></path>
-                    </svg>
-                  </button>
-
-                  <button
-                    class="action-btn-icon"
-                    title="View details"
-                    @click="handleItemNavigate(item)"
-                  >
-                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
-                      <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
-                      <polyline points="15 3 21 3 21 9" />
-                      <line x1="10" y1="14" x2="21" y2="3" />
-                    </svg>
-                  </button>
-                </div>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </div>
-
-    <!-- Interactive Metrics Hover Card -->
     <Teleport to="body">
-      <ContainerHoverCard
-        :visible="isHoverCardActive"
-        :container="hoveredContainer"
-        :stats="liveStats"
-        :position="hoverPosition"
-        metrics-only
-        @card-mouseenter="handleCardMouseEnter"
-        @card-mouseleave="handleCardMouseLeave"
-      />
+      <Transition name="modal">
+        <div v-if="showConfirm" class="modal-overlay" @click.self="closeConfirm">
+          <div class="modal-content shadow-2xl" role="dialog" aria-modal="true" aria-labelledby="overview-confirm" :aria-busy="actionPending">
+            <div :class="['modal-icon', actionClass]">
+              <AppIcon :name="pendingAction === 'start' ? 'play' : 'refresh'" />
+            </div>
+            <div class="modal-text-center">
+              <h3 id="overview-confirm">Confirm Operation</h3>
+              <p>Are you sure you want to <strong>{{ pendingAction }}</strong> <strong>{{ pendingName || 'this container' }}</strong>?</p>
+            </div>
+            <div class="modal-divider"></div>
+            <div class="modal-actions">
+              <button type="button" class="modal-btn cancel" :disabled="actionPending" @click="closeConfirm">Cancel</button>
+              <button type="button" :class="['modal-btn confirm', actionClass]" :disabled="actionPending" @click="executeAction">
+                {{ actionPending ? `Working on ${pendingAction}...` : `Confirm ${pendingAction}` }}
+              </button>
+            </div>
+          </div>
+        </div>
+      </Transition>
     </Teleport>
   </div>
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from 'vue';
-import { useRouter } from 'vue-router';
-import ContainerHoverCard from '../../components/ContainerHoverCard.vue';
-import { createAuthenticatedWebSocket } from '../../utils/wsAuth';
+import { computed, onMounted, onUnmounted, ref } from 'vue';
+import AppIcon from '../../components/AppIcon.vue';
+import { containersError, fetchContainers, useContainers } from '../../composables/useContainers';
+import { fetchSwarmData, loading as swarmLoading, swarmServices } from '../../composables/useSwarm';
 import {
-  sharedState,
-  dockerEnabled,
-  swarmEnabled,
-  kubernetesEnabled,
-  normalizeContainerStats,
-  userCanViewSystem,
-} from '../../utils/sharedState';
-import { apiFetch } from '../../utils/apiFetch';
-import { useContainers, containersError, fetchContainers } from '../../composables/useContainers';
-import {
-  swarmOverview,
-  swarmServices,
-  swarmNodes,
-  swarmTasks,
-  fetchSwarmData,
-} from '../../composables/useSwarm';
-import {
-  pods,
   deployments,
-  services as k8sServicesList,
+  fetchError as k8sError,
   fetchKubernetesData,
   fetchNamespaces,
+  loading as k8sLoading,
+  pods,
 } from '../../composables/useKubernetes';
+import { containerItem, deploymentItem, FILTERS, pickItems, podItem, serviceItem } from '../../utils/dashboardItems';
+import {
+  dockerEnabled,
+  formatCompactBytesSpace,
+  kubernetesEnabled,
+  sharedState,
+  swarmEnabled,
+  userCanRestart,
+  userCanStart,
+} from '../../utils/sharedState';
 
-const router = useRouter();
-const canViewSystem = computed(() => userCanViewSystem(sharedState.currentUser));
+// Container events refresh the list at once. CPU and memory come from the last
+// stored values: a live stream would make Docker measure every container.
+const REFRESH_MS = 30000;
 
-// Active category tab: 'containers' | 'services' | 'pods' | 'nodes'
-const activeTab = ref('containers');
-const tabs = computed(() => {
-  const list = [
-    { id: 'containers', label: 'Containers' },
-  ];
-  if (isSwarmActive.value || k8sActive.value) {
-    list.push({ id: 'services', label: 'Services' });
-  }
-  if (k8sActive.value) {
-    list.push({ id: 'pods', label: 'Pods' });
-  }
-  if (canViewSystem.value && (isSwarmActive.value || k8sActive.value)) {
-    list.push({ id: 'nodes', label: 'Nodes' });
-  }
-  return list;
-});
+const {
+  standaloneContainers,
+  loading,
+  showConfirm,
+  pendingAction,
+  pendingName,
+  actionPending,
+  actionClass,
+  triggerConfirm,
+  closeConfirm,
+  executeAction,
+} = useContainers();
 
-const selectedPlatform = ref('all');
-// Search query synced with sharedState.searchQuery
-const searchQuery = computed({
-  get: () => sharedState.searchQuery || '',
-  set: (val) => {
-    sharedState.searchQuery = val;
-  },
-});
-const openMenuId = ref(null);
-
-// Pull container list
-const { containers, loading } = useContainers();
-
-// Runtimes active status
-const dockerActive = computed(() => dockerEnabled());
-const isSwarmActive = computed(() => swarmEnabled());
+const swarmActive = computed(() => swarmEnabled());
 const k8sActive = computed(() => kubernetesEnabled() && sharedState.k8sAvailable);
 
-const standaloneCount = computed(
-  () => (Array.isArray(containers.value) ? containers.value.filter((c) => !c.is_swarm).length : 0)
-);
-const swarmServicesCount = computed(
-  () => swarmOverview.value?.services_count ?? (Array.isArray(swarmServices.value) ? swarmServices.value.length : 0)
-);
-const podTotal = computed(() => (Array.isArray(pods.value) ? pods.value.length : 0));
-
-// Stats counts for the top banner
-const totalContainersCount = computed(() => {
-  // Docker standalone + Swarm tasks + K8s pods
-  const dockerCnt = standaloneCount.value;
-  const swarmCnt = isSwarmActive.value
-    ? (swarmOverview.value?.running_tasks_count ?? (Array.isArray(swarmTasks.value) ? swarmTasks.value.length : 0))
-    : 0;
-  return dockerCnt + swarmCnt;
-});
-
-const totalServicesCount = computed(() => {
-  const swarmSvc = isSwarmActive.value && Array.isArray(swarmServices.value) ? swarmServices.value.length : 0;
-  const k8sSvc = k8sActive.value && Array.isArray(k8sServicesList.value) ? k8sServicesList.value.length : 0;
-  return swarmSvc + k8sSvc;
-});
-
-const totalNodesCount = computed(() => {
-  if (isSwarmActive.value && swarmOverview.value?.nodes_count !== undefined) {
-    return swarmOverview.value.nodes_count;
+const chosenTab = ref('');
+const tabs = computed(() => {
+  const list = [];
+  if (dockerEnabled() || !k8sActive.value) {
+    list.push({
+      id: 'containers',
+      label: 'Containers',
+      noun: 'containers',
+      degraded: 'Unhealthy',
+      items: standaloneContainers.value.map(containerItem),
+      loading: loading.value,
+      error: containersError.value,
+      all: '/containers',
+    });
   }
-  if (Array.isArray(swarmNodes.value) && swarmNodes.value.length) return swarmNodes.value.length;
-  return sharedState.dockerAvailable ? 1 : 0;
-});
-
-// Resource meters
-const cpuVal = computed(() => parseFloat(sharedState.systemStats?.cpu || 0));
-const cpuDisplay = computed(() => {
-  return Math.round(cpuVal.value);
-});
-
-const memUsed = computed(() => sharedState.systemStats?.memory || 0);
-const memTotal = computed(() => sharedState.systemStats?.total_memory || 1);
-const memPercentVal = computed(() => {
-  if (!memTotal.value || memTotal.value <= 1) return 0;
-  return Math.round((memUsed.value / memTotal.value) * 100);
-});
-const memPercentDisplay = computed(() => {
-  return memPercentVal.value;
-});
-
-// Disk usage from real system stats
-const diskVal = computed(() => {
-  return parseFloat(sharedState.systemStats?.disk_percent || 0);
-});
-const diskPercentDisplay = computed(() => Math.round(diskVal.value));
-
-// Helper to format Age from timestamp (accepts unix seconds, ISO strings, or Date)
-function formatAge(val) {
-  if (!val) return '—';
-  let unixSeconds = 0;
-  if (typeof val === 'number') {
-    // If it looks like milliseconds (> 1e11), convert to seconds
-    unixSeconds = val > 1e11 ? Math.floor(val / 1000) : Math.floor(val);
-  } else if (typeof val === 'string') {
-    const parsed = new Date(val).getTime();
-    if (!isNaN(parsed) && parsed > 0) {
-      unixSeconds = Math.floor(parsed / 1000);
-    }
+  if (swarmActive.value) {
+    list.push({
+      id: 'services',
+      label: 'Services',
+      noun: 'services',
+      degraded: 'Degraded',
+      items: swarmServices.value.map(serviceItem),
+      loading: swarmLoading.value,
+      all: '/swarm',
+    });
   }
-  if (!unixSeconds || unixSeconds <= 0) return '—';
-  const now = Math.floor(Date.now() / 1000);
-  const diff = Math.max(0, now - unixSeconds);
-  const days = Math.floor(diff / 86400);
-  const hours = Math.floor((diff % 86400) / 3600);
-  const minutes = Math.floor((diff % 3600) / 60);
-
-  if (days > 0) return `${days}d ${hours}h`;
-  if (hours > 0) return `${hours}h ${minutes}m`;
-  return `${minutes}m`;
-}
-
-const ageTick = ref(0);
-let ageTickTimer = null;
-
-// Unified items generator based on activeTab
-const tableItems = computed(() => {
-  void ageTick.value;
-  const items = [];
-
-  if (activeTab.value === 'containers') {
-    // 1. Docker Standalone Containers
-    if (Array.isArray(containers.value)) {
-      containers.value.forEach((c) => {
-        const isRunning = c.state === 'running';
-        const isUnhealthy = isRunning && c.health === 'unhealthy';
-        const isSwarm = c.is_swarm;
-        items.push({
-          uniqueKey: `docker-${c.id}`,
-          id: c.id,
-          name: (c.name || '').replace(/^\//, ''),
-          platform: isSwarm ? 'Swarm' : 'Docker',
-          type: 'Container',
-          statusText: isUnhealthy ? 'Unhealthy' : isRunning ? 'Running' : (c.state || 'Stopped'),
-          statusClass: isUnhealthy ? 'unhealthy' : isRunning ? 'running' : 'stopped',
-          ready: isRunning ? '1 / 1' : '0 / 1',
-          age: formatAge(c.created),
-          raw: c,
-          targetRoute: `/containers/${encodeURIComponent(c.id)}`,
-          logsRoute: isSwarm ? `/logs?c=${encodeURIComponent(c.id)}&rt=swarm` : `/logs?c=${encodeURIComponent(c.id)}&rt=docker`,
-        });
-      });
-    }
-
-    // 2. K8s Pods as containers if K8s active
-    if (k8sActive.value && Array.isArray(pods.value)) {
-      pods.value.forEach((p) => {
-        const isRunning = p.phase === 'Running';
-        const readyDisplay = p.ready ? p.ready.replace('/', ' / ') : (isRunning ? '1 / 1' : '0 / 1');
-        items.push({
-          uniqueKey: `k8s-pod-${p.namespace}-${p.name}`,
-          id: p.name,
-          name: p.name,
-          platform: 'Kubernetes',
-          type: 'Pod',
-          statusText: p.phase || 'Running',
-          statusClass: isRunning ? 'running' : 'pending',
-          ready: readyDisplay,
-          age: formatAge(p.created),
-          raw: p,
-          targetRoute: `/kubernetes/pods/${encodeURIComponent(p.namespace)}/${encodeURIComponent(p.name)}`,
-          logsRoute: `/logs?p=${encodeURIComponent(p.namespace + '/' + p.name)}&rt=kubernetes`,
-        });
-      });
-    }
-  } else if (activeTab.value === 'services') {
-    // Swarm Services
-    if (Array.isArray(swarmServices.value)) {
-      swarmServices.value.forEach((s) => {
-        const running = s.running ?? 0;
-        const replicas = s.replicas ?? 1;
-        const isOk = running > 0 && running >= replicas;
-        items.push({
-          uniqueKey: `swarm-svc-${s.id}`,
-          id: s.id,
-          name: s.name,
-          platform: 'Swarm',
-          type: 'Service',
-          statusText: isOk ? 'Running' : 'Degraded',
-          statusClass: isOk ? 'running' : 'warning',
-          ready: `${running} / ${replicas}`,
-          age: formatAge(s.created_at),
-          raw: s,
-          targetRoute: `/swarm/services/${encodeURIComponent(s.id)}`,
-          logsRoute: `/logs?rt=swarm&s=${encodeURIComponent(s.name)}`,
-        });
-      });
-    }
-
-    // K8s Deployments & Services
-    if (Array.isArray(deployments.value)) {
-      deployments.value.forEach((d) => {
-        const ready = d.ready_replicas ?? d.replicas ?? 1;
-        const total = d.replicas ?? 1;
-        items.push({
-          uniqueKey: `k8s-deploy-${d.namespace}-${d.name}`,
-          id: d.name,
-          name: d.name,
-          platform: 'Kubernetes',
-          type: 'Deployment',
-          statusText: ready > 0 ? 'Running' : 'Pending',
-          statusClass: ready > 0 ? 'running' : 'pending',
-          ready: `${ready} / ${total}`,
-          age: formatAge(d.created),
-          raw: d,
-          targetRoute: `/kubernetes?tab=deployments&namespace=${encodeURIComponent(d.namespace)}`,
-          logsRoute: `/kubernetes?tab=deployments&namespace=${encodeURIComponent(d.namespace)}`,
-        });
-      });
-    }
-  } else if (activeTab.value === 'pods') {
-    if (Array.isArray(pods.value)) {
-      pods.value.forEach((p) => {
-        const isRunning = p.phase === 'Running';
-        const readyDisplay = p.ready ? p.ready.replace('/', ' / ') : (isRunning ? '1 / 1' : '0 / 1');
-        items.push({
-          uniqueKey: `k8s-pod-${p.namespace}-${p.name}`,
-          id: p.name,
-          name: p.name,
-          platform: 'Kubernetes',
-          type: 'Pod',
-          statusText: p.phase || 'Running',
-          statusClass: isRunning ? 'running' : 'pending',
-          ready: readyDisplay,
-          age: formatAge(p.created),
-          raw: p,
-          targetRoute: `/kubernetes/pods/${encodeURIComponent(p.namespace)}/${encodeURIComponent(p.name)}`,
-          logsRoute: `/logs?p=${encodeURIComponent(p.namespace + '/' + p.name)}&rt=kubernetes`,
-        });
-      });
-    }
-  } else if (activeTab.value === 'nodes') {
-    if (Array.isArray(swarmNodes.value) && swarmNodes.value.length > 0) {
-      swarmNodes.value.forEach((n) => {
-        const stateStr = (n.state || n.status || '').toLowerCase();
-        const availStr = (n.availability || '').toLowerCase();
-        // A node is ready if its state is "ready" (or availability is "active" and state not down)
-        const isReady = stateStr === 'ready' || (availStr === 'active' && stateStr !== 'down' && stateStr !== 'unknown');
-        const displayStatus = n.availability ? (n.availability.charAt(0).toUpperCase() + n.availability.slice(1)) : (isReady ? 'Active' : 'Down');
-        items.push({
-          uniqueKey: `swarm-node-${n.id}`,
-          id: n.id,
-          name: n.hostname || n.id.slice(0, 10),
-          platform: 'Swarm',
-          type: n.role === 'manager' ? 'Manager Node' : 'Worker Node',
-          statusText: displayStatus,
-          statusClass: isReady ? 'running' : 'warning',
-          ready: isReady ? '1 / 1' : '0 / 1',
-          age: formatAge(n.created_at),
-          raw: n,
-          targetRoute: '/swarm?tab=nodes',
-          logsRoute: '/swarm?tab=nodes',
-        });
-      });
-    } else if (sharedState.dockerAvailable) {
-      const upSec = Number(sharedState.systemStats?.uptime_seconds || 0);
-      let hostAge = '—';
-      if (upSec > 0) {
-        const d = Math.floor(upSec / 86400);
-        const h = Math.floor((upSec % 86400) / 3600);
-        const m = Math.floor((upSec % 3600) / 60);
-        hostAge = d > 0 ? `${d}d ${h}h` : (h > 0 ? `${h}h ${m}m` : `${m}m`);
-      }
-      items.push({
-        uniqueKey: 'host-node-primary',
-        id: 'host-node',
-        name: sharedState.dockerHostName || 'docker-host',
-        platform: 'Docker',
-        type: 'Host Node',
-        statusText: 'Running',
-        statusClass: 'running',
-        ready: '1 / 1',
-        age: hostAge,
-        raw: {},
-        targetRoute: '/health',
-        logsRoute: '/health',
-      });
-    }
-  }
-
-  return items;
-});
-
-// Filter by platform + search query
-const filteredItems = computed(() => {
-  let list = tableItems.value;
-
-  if (selectedPlatform.value !== 'all') {
-    list = list.filter(
-      (item) => item.platform.toLowerCase() === selectedPlatform.value.toLowerCase()
+  if (k8sActive.value) {
+    const shared = { loading: k8sLoading.value, error: k8sError.value };
+    list.push(
+      { id: 'pods', label: 'Pods', noun: 'pods', degraded: 'Not ready', items: pods.value.map(podItem), all: '/kubernetes?tab=pods', ...shared },
+      {
+        id: 'deployments',
+        label: 'Deployments',
+        noun: 'deployments',
+        degraded: 'Degraded',
+        items: deployments.value.map(deploymentItem),
+        all: '/kubernetes?tab=deployments',
+        ...shared,
+      },
     );
   }
-
-  if (searchQuery.value.trim()) {
-    const q = searchQuery.value.toLowerCase().trim();
-    list = list.filter(
-      (item) =>
-        item.name.toLowerCase().includes(q) ||
-        item.platform.toLowerCase().includes(q) ||
-        item.type.toLowerCase().includes(q)
-    );
-  }
-
   return list;
 });
 
-function handleItemNavigate(item) {
-  if (item.targetRoute) {
-    router.push(item.targetRoute);
-  }
+const activeTab = computed(
+  () =>
+    tabs.value.find((tab) => tab.id === chosenTab.value) ||
+    tabs.value.find((tab) => tab.items.length) ||
+    tabs.value[0],
+);
+
+const filter = ref('all');
+const filters = computed(() => {
+  const count = (id) => activeTab.value.items.filter(FILTERS[id]).length;
+  return [
+    { id: 'all', label: 'All' },
+    { id: 'running', label: 'Running', mark: 'ok' },
+    { id: 'degraded', label: activeTab.value.degraded, mark: 'warn' },
+    { id: 'stopped', label: 'Stopped', mark: 'bad' },
+  ].map((f) => ({ ...f, count: count(f.id) }));
+});
+const picked = computed(() => pickItems(activeTab.value.items, filter.value));
+
+function openTab(id) {
+  chosenTab.value = id;
+  filter.value = 'all';
 }
 
-function handleItemLogs(item) {
-  if (item.logsRoute) {
-    router.push(item.logsRoute);
-  }
+const emptyText = computed(() => {
+  const { noun, items, loading: waiting } = activeTab.value;
+  if (items.length) return `No ${noun} with this status.`;
+  return waiting ? `Loading ${noun}...` : `No ${noun} yet.`;
+});
+
+const actionLabel = (item) => (item.action === 'start' ? 'Start' : 'Restart');
+
+// Offered only where something is wrong or stopped.
+function canDo(item) {
+  if (item.level === 'ok') return false;
+  const user = sharedState.currentUser;
+  if (item.action === 'start') return userCanStart(user, item.host);
+  return item.action === 'restart' && userCanRestart(user, item.host);
 }
 
-function toggleMenu(id) {
-  openMenuId.value = openMenuId.value === id ? null : id;
+function memoryShare(item) {
+  const limit = item.memoryLimit || Number(sharedState.systemStats?.total_memory) || 0;
+  return limit ? Math.min(100, (item.memory / limit) * 100) : 0;
 }
 
-function closeMenuOnClickOutside(e) {
-  if (!e.target.closest('.menu-container')) {
-    openMenuId.value = null;
+async function refreshClusters() {
+  if (swarmActive.value) fetchSwarmData();
+  if (k8sActive.value) {
+    await fetchNamespaces();
+    fetchKubernetesData();
   }
-}
-
-// Hover Card with Live Stats
-const hoveredContainer = ref(null);
-const hoverPosition = ref({ top: 0, left: 0 });
-const isHoverCardActive = ref(false);
-const liveStats = ref(normalizeContainerStats());
-let hoverLeaveTimeout = null;
-let liveStatsWs = null;
-
-function startLiveStats(id) {
-  stopLiveStats();
-  try {
-    liveStatsWs = createAuthenticatedWebSocket(`/ws/containers/${encodeURIComponent(id)}/stats`);
-    liveStatsWs.onmessage = (event) => {
-      try {
-        const data = JSON.parse(event.data);
-        liveStats.value = normalizeContainerStats(data);
-      } catch (e) {}
-    };
-    liveStatsWs.onerror = () => {
-      stopLiveStats();
-    };
-  } catch (e) {
-    liveStatsWs = null;
-  }
-}
-
-function stopLiveStats() {
-  if (liveStatsWs) {
-    liveStatsWs.onclose = null;
-    liveStatsWs.close();
-    liveStatsWs = null;
-  }
-}
-
-function handleItemMouseEnter(item, event) {
-  // Only inspect live metrics for containers that are running
-  if (item.type !== 'Container' || item.statusClass !== 'running' || !item.id) {
-    return;
-  }
-  if (hoverLeaveTimeout) {
-    clearTimeout(hoverLeaveTimeout);
-    hoverLeaveTimeout = null;
-  }
-  const rawContainer = item.raw || {
-    id: item.id,
-    name: item.name,
-    state: 'running',
-    image: item.platform,
-  };
-  hoveredContainer.value = rawContainer;
-  liveStats.value = normalizeContainerStats(rawContainer);
-
-  if (event && event.currentTarget) {
-    const rect = event.currentTarget.getBoundingClientRect();
-    const cardWidth = 308;
-    const cardHeight = 205;
-    let top = rect.top + rect.height / 2 - cardHeight / 2;
-    top = Math.max(12, Math.min(window.innerHeight - cardHeight - 16, top));
-
-    let left = rect.left + 220;
-    if (left + cardWidth > window.innerWidth - 16) {
-      left = Math.max(16, rect.left - cardWidth - 12);
-    }
-    hoverPosition.value = { top, left };
-  }
-
-  isHoverCardActive.value = true;
-  startLiveStats(item.id);
-}
-
-function handleItemMouseLeave() {
-  hoverLeaveTimeout = setTimeout(() => {
-    isHoverCardActive.value = false;
-    hoveredContainer.value = null;
-    stopLiveStats();
-  }, 200);
-}
-
-function handleCardMouseEnter() {
-  if (hoverLeaveTimeout) {
-    clearTimeout(hoverLeaveTimeout);
-    hoverLeaveTimeout = null;
-  }
-}
-
-function handleCardMouseLeave() {
-  isHoverCardActive.value = false;
-  hoveredContainer.value = null;
-  stopLiveStats();
 }
 
 let refreshTimer = null;
 
-onMounted(async () => {
-  document.addEventListener('click', closeMenuOnClickOutside);
-  ageTickTimer = setInterval(() => {
-    ageTick.value++;
-  }, 30000);
-  fetchContainers();
-  fetchSwarmData();
-  if (kubernetesEnabled() && sharedState.k8sAvailable) {
-    fetchNamespaces();
-    fetchKubernetesData();
-  }
+onMounted(() => {
+  // useContainers loads the containers itself.
+  refreshClusters();
+  refreshTimer = setInterval(() => {
+    if (document.hidden) return;
+    fetchContainers();
+    refreshClusters();
+  }, REFRESH_MS);
 });
 
-onUnmounted(() => {
-  document.removeEventListener('click', closeMenuOnClickOutside);
-  if (refreshTimer) clearInterval(refreshTimer);
-  if (ageTickTimer) {
-    clearInterval(ageTickTimer);
-    ageTickTimer = null;
-  }
-  stopLiveStats();
-  if (hoverLeaveTimeout) clearTimeout(hoverLeaveTimeout);
-});
+onUnmounted(() => clearInterval(refreshTimer));
 </script>
 
 <style scoped>
-@import './dashboard.css';
-</style>
+.overview {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 1.1rem;
+  color: var(--text-main);
+  --bad-text: #fb8585;
+  --warn-text: #fbbf24;
+}
 
+[data-theme="light"] .overview {
+  --bad-text: #b91c1c;
+  --warn-text: #92500a;
+}
+
+.overview small {
+  font-size: 0.76rem;
+  color: var(--text-dim);
+  overflow-wrap: anywhere;
+}
+
+.sr-text {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.overview-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.overview-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.overview-filters button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 44px;
+  padding: 0 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 0.88rem;
+  color: var(--text-main);
+}
+
+.overview-filters button.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.overview-tabs {
+  display: flex;
+  max-width: 100%;
+  overflow-x: auto;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-card);
+}
+
+.overview-tabs button {
+  min-height: 36px;
+  padding: 0 0.85rem;
+  border-radius: 7px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--text-dim);
+}
+
+.overview-tabs button.active {
+  background: var(--accent-soft);
+  color: var(--text-main);
+}
+
+.overview-error,
+.overview-empty {
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  color: var(--text-dim);
+}
+
+.overview-error {
+  border-color: rgba(var(--error-rgb), 0.4);
+  color: var(--bad-text);
+}
+
+/* The shape differs as well as the colour, for those who can't tell them apart. */
+.mark {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+.mark.ok { background: var(--success); }
+.mark.off { border: 2px solid var(--text-mute); }
+.mark.warn { background: var(--warning); border-radius: 0; transform: rotate(45deg); }
+.mark.bad { background: var(--error); border-radius: 2px; }
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.85rem;
+}
+
+.tile {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 1rem;
+  min-width: 0;
+  min-height: 196px;
+  padding: 1rem 1rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
+}
+
+.tile.bad {
+  border-color: rgba(var(--error-rgb), 0.45);
+  background: color-mix(in srgb, var(--error) 8%, var(--bg-card));
+}
+
+.tile.warn {
+  border-color: rgba(var(--warning-rgb), 0.45);
+  background: color-mix(in srgb, var(--warning) 8%, var(--bg-card));
+}
+
+.tile-head {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.tile-head > div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* Long names, such as those of pods, end after two lines. */
+.tile-name {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--text-main);
+  font-size: 0.94rem;
+  font-weight: 600;
+  line-height: 1.3;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.tile-name:hover { color: var(--accent); }
+
+.tile-usage {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.9rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.tile-usage strong,
+.tile-state strong {
+  font-size: 1.3rem;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.tile-state {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  font-size: 0.82rem;
+  color: var(--text-dim);
+}
+
+.tile-state strong { color: var(--text-main); }
+.tile.off .tile-state strong { color: var(--text-dim); }
+.tile.bad .tile-state strong { color: var(--bad-text); }
+.tile.warn .tile-state strong,
+.tile.warn .tile-foot span { color: var(--warn-text); }
+
+.meter {
+  display: block;
+  height: 4px;
+  margin: 0.25rem 0 0.3rem;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--border);
+}
+
+.meter i { display: block; height: 100%; background: var(--accent); }
+
+.tile-foot {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 44px;
+  font-size: 0.8rem;
+  color: var(--text-dim);
+}
+
+.tile-foot span { flex: 1 1 0; min-width: min-content; }
+
+.tile-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text-main);
+}
+
+.tile-btn:hover { border-color: var(--border-active); background: var(--accent-soft); }
+
+.overview button:focus-visible,
+.overview a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.overview-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 1rem;
+  padding: 0.35rem 1.25rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
+  font-size: 0.85rem;
+  color: var(--text-dim);
+}
+
+.overview-foot a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 44px;
+  font-weight: 600;
+  color: var(--accent);
+  text-decoration: none;
+}
+
+@container (max-width: 1050px) {
+  .tiles { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+}
+
+@container (max-width: 480px) {
+  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem; }
+  .tile { padding: 0.85rem 0.75rem 0.5rem; }
+  .tile-usage { gap: 0.6rem; }
+  .tile-usage strong, .tile-state strong { font-size: 1rem; }
+  .tile-foot { flex-wrap: wrap; justify-content: flex-end; gap: 0.25rem; font-size: 0.74rem; }
+  .tile-btn { width: 38px; }
+}
+
+@container (max-width: 310px) {
+  .tiles { grid-template-columns: minmax(0, 1fr); }
+}
+</style>
