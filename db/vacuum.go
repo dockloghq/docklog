@@ -19,7 +19,7 @@ func enableAutoVacuum() {
 	}
 	defer conn.Close()
 
-	var mode, pages int
+	var mode, tables int
 	if err := conn.QueryRowContext(ctx, "PRAGMA auto_vacuum").Scan(&mode); err != nil || mode == autoVacuumIncremental {
 		return
 	}
@@ -27,7 +27,7 @@ func enableAutoVacuum() {
 		log.Printf("Database: could not turn on automatic shrinking: %v", err)
 		return
 	}
-	if err := conn.QueryRowContext(ctx, "PRAGMA page_count").Scan(&pages); err != nil || pages == 0 {
+	if err := conn.QueryRowContext(ctx, "SELECT COUNT(*) FROM sqlite_master").Scan(&tables); err != nil || tables == 0 {
 		return
 	}
 	log.Printf("Database: compacting once so that it can shrink by itself. This can take a while for a large file.")

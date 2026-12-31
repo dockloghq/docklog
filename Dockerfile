@@ -33,4 +33,7 @@ COPY --from=backend-builder /app/settings ./settings
 VOLUME /app/data
 
 EXPOSE 8000
+# The long start period leaves time to compact a large database after an update
+HEALTHCHECK --interval=30s --timeout=5s --start-period=5m --retries=3 \
+    CMD port="${PORT:-8000}"; wget -q -O /dev/null "http://127.0.0.1:${port#:}/healthz" || exit 1
 CMD ["docklog", "server"]

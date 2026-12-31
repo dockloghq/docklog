@@ -56,7 +56,7 @@ Compacting the database, updating DockLog and saving the shared default preferen
 
 ## 🕵️ Audit Logging
 
-DockLog maintains a permanent record of all sensitive actions in the `audit_logs` table.
+DockLog records all sensitive actions in the `audit_logs` table. Entries are deleted after 90 days; set `AUDIT_RETENTION_DAYS` to keep them for a shorter or longer time.
 Each entry includes:
 - **Timestamp**
 - **User ID & Username**

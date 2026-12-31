@@ -1,16 +1,22 @@
 package server
 
 import (
+	"context"
 	"net/http"
+	"time"
 
 	"docklog/cli"
 	"docklog/config"
+	"docklog/db"
 	"docklog/middleware"
 
 	"github.com/labstack/echo/v4"
+	"github.com/moby/moby/client"
 )
 
 func (s *Server) registerPublicRoutes() {
+	s.echo.GET("/healthz", s.health)
+
 	s.echo.GET("/api/config", func(c echo.Context) error {
 		swarmActive, dockerAvailable := false, false
 		if config.DockerEnabled() && s.deps.Docker != nil {
@@ -37,4 +43,30 @@ func (s *Server) registerPublicRoutes() {
 			"client_access":    middleware.ClientAccessConfig(),
 		})
 	})
+}
+
+// health answers Docker and uptime monitors, so it needs no sign-in and gives
+// no details. Losing Docker does not make DockLog itself unhealthy: a restart
+// would not bring Docker back.
+func (s *Server) health(c echo.Context) error {
+	ctx, cancel := context.WithTimeout(c.Request().Context(), 3*time.Second)
+	defer cancel()
+
+	docker := "disabled"
+	if config.DockerEnabled() {
+		docker = "unavailable"
+		if s.deps.Docker != nil {
+			pingCtx, cancelPing := context.WithTimeout(ctx, time.Second)
+			defer cancelPing()
+			if _, err := s.deps.Docker.Ping(pingCtx, client.PingOptions{}); err == nil {
+				docker = "ok"
+			}
+		}
+	}
+
+	var users int
+	if err := db.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM users").Scan(&users); err != nil {
+		return c.JSON(http.StatusServiceUnavailable, map[string]string{"status": "error", "database": "unavailable", "docker": docker})
+	}
+	return c.JSON(http.StatusOK, map[string]string{"status": "ok", "database": "ok", "docker": docker})
 }

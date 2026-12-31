@@ -38,4 +38,4 @@ DockLog uses a "Defense in Depth" approach:
 1.  **Transport Security**: Should be deployed behind a reverse proxy (like Nginx or Traefik) for TLS.
 2.  **Authentication**: Every request requires a valid JWT.
 3.  **Authorization**: Even with a valid token, the backend re-validates permissions for the specific resource (container) on every request.
-4.  **Audit Trail**: Every action is logged, creating a permanent record of who did what and when.
+4.  **Audit Trail**: Every action is logged, creating a record of who did what and when, kept for `AUDIT_RETENTION_DAYS` (90 by default).

@@ -226,6 +226,8 @@ When `RUNTIME_MODE` is `kubernetes` or `both`:
 | `SECRET_KEY`         | JWT signing secret. **Required in production.** If empty, a key is generated next to the database.      | *(generated)*                 |
 | `ADMIN_PASSWORD`     | Password for the first `admin` account. Used only when no admin exists yet.                             | *(random, printed in the log)* |
 | `DB_PATH`            | SQLite database path                                                                                    | `/app/data/docklog.db` in the image |
+| `STATS_RETENTION_DAYS` | Days to keep CPU and memory history                                                                     | `7`                           |
+| `AUDIT_RETENTION_DAYS` | Days to keep the audit log and the alert history                                                        | `90`                          |
 | `PORT`               | HTTP listen port                                                                                        | `8000`                        |
 | `DOCKER_HOST`        | Docker daemon socket                                                                                    | `unix:///var/run/docker.sock` |
 | `RUNTIME_MODE`       | Runtime backend mode (`docker`, `kubernetes`, `both`). Controls which APIs and UI sections are enabled. | `docker`                      |
