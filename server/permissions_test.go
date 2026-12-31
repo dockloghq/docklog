@@ -94,6 +94,7 @@ func newPermissionEnv(t *testing.T) *permissionEnv {
 	env.server.registerAdminRoutes(api)
 	env.server.registerSwarmRoutes(api)
 	env.server.registerWebSocketRoutes()
+	env.server.registerSwarmWebSocketRoutes()
 	return env
 }
 
@@ -429,4 +430,12 @@ func TestOpenStreamClosesWhenAccessIsRemoved(t *testing.T) {
 			}
 		})
 	}
+}
+
+func dbExec(query string) (int64, error) {
+	res, err := db.DB.Exec(query)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
 }

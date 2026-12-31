@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"strings"
 
-	"docklog/access"
 	"docklog/config"
 	"docklog/db"
 	"docklog/k8s"
@@ -70,29 +69,16 @@ func (s *Server) k8sNamespaceFromQuery(c echo.Context) string {
 	return namespace
 }
 
-func (s *Server) k8sUserIsAdmin(userID int) bool {
-	var dbIsAdmin bool
-	db.DB.QueryRow("SELECT COALESCE(is_admin, 0) FROM users WHERE id = ?", userID).Scan(&dbIsAdmin)
-	return dbIsAdmin
-}
-
 func (s *Server) handleListNamespaces(c echo.Context) error {
-	token := c.Get("user").(*jwt.Token)
-	user := token.Claims.(*models.UserClaims)
-
 	namespaces, err := k8s.ListNamespaces(context.Background(), s.deps.K8s)
 	if err != nil {
 		return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
 	}
 
-	if s.k8sUserIsAdmin(user.ID) {
-		return c.JSON(http.StatusOK, namespaces)
-	}
-
-	patterns := access.GetAuthorizedPatterns(user.ID)
+	visible := scopeOf(requestClaims(c))
 	filtered := make([]models.K8sNamespace, 0, len(namespaces))
 	for _, ns := range namespaces {
-		if access.NamespaceVisible(patterns, ns.Name) {
+		if visible.allowsNamespace(ns.Name) {
 			filtered = append(filtered, ns)
 		}
 	}
@@ -101,13 +87,9 @@ func (s *Server) handleListNamespaces(c echo.Context) error {
 
 func (s *Server) handleListPods(c echo.Context) error {
 	namespace := s.k8sNamespaceFromQuery(c)
-	token := c.Get("user").(*jwt.Token)
-	user := token.Claims.(*models.UserClaims)
-	if !s.k8sUserIsAdmin(user.ID) {
-		patterns := access.GetAuthorizedPatterns(user.ID)
-		if !access.NamespaceVisible(patterns, namespace) {
-			return c.JSON(http.StatusForbidden, map[string]string{"error": "Access Denied"})
-		}
+	visible := scopeOf(requestClaims(c))
+	if !visible.allowsNamespace(namespace) {
+		return jsonError(http.StatusForbidden, accessDenied)
 	}
 
 	pods, err := k8s.ListPods(context.Background(), s.deps.K8s, namespace)
@@ -118,14 +100,9 @@ func (s *Server) handleListPods(c echo.Context) error {
 		return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
 	}
 
-	if s.k8sUserIsAdmin(user.ID) {
-		return c.JSON(http.StatusOK, pods)
-	}
-
-	patterns := access.GetAuthorizedPatterns(user.ID)
 	filtered := make([]models.K8sPod, 0, len(pods))
 	for _, pod := range pods {
-		if access.PodAllowed(patterns, pod.Namespace, pod.Name) {
+		if visible.allowsIn(pod.Namespace, pod.Name) {
 			filtered = append(filtered, pod)
 		}
 	}
@@ -247,27 +224,18 @@ func (s *Server) handlePodAction(c echo.Context) error {
 
 func (s *Server) handleListDeployments(c echo.Context) error {
 	namespace := s.k8sNamespaceFromQuery(c)
-	token := c.Get("user").(*jwt.Token)
-	user := token.Claims.(*models.UserClaims)
-	if !s.k8sUserIsAdmin(user.ID) {
-		patterns := access.GetAuthorizedPatterns(user.ID)
-		if !access.NamespaceVisible(patterns, namespace) {
-			return c.JSON(http.StatusForbidden, map[string]string{"error": "Access Denied"})
-		}
+	visible := scopeOf(requestClaims(c))
+	if !visible.allowsNamespace(namespace) {
+		return jsonError(http.StatusForbidden, accessDenied)
 	}
 
 	items, err := k8s.ListDeployments(context.Background(), s.deps.K8s, namespace)
 	if err != nil {
 		return k8sListError(c, err)
 	}
-	if s.k8sUserIsAdmin(user.ID) {
-		return c.JSON(http.StatusOK, items)
-	}
-
-	patterns := access.GetAuthorizedPatterns(user.ID)
 	filtered := make([]models.K8sDeployment, 0, len(items))
 	for _, item := range items {
-		if access.ResourceAllowed(patterns, item.Namespace, item.Name) {
+		if visible.allowsIn(item.Namespace, item.Name) {
 			filtered = append(filtered, item)
 		}
 	}
@@ -276,28 +244,19 @@ func (s *Server) handleListDeployments(c echo.Context) error {
 
 func (s *Server) handleListHPAs(c echo.Context) error {
 	namespace := s.k8sNamespaceFromQuery(c)
-	token := c.Get("user").(*jwt.Token)
-	user := token.Claims.(*models.UserClaims)
-	if !s.k8sUserIsAdmin(user.ID) {
-		patterns := access.GetAuthorizedPatterns(user.ID)
-		if !access.NamespaceVisible(patterns, namespace) {
-			return c.JSON(http.StatusForbidden, map[string]string{"error": "Access Denied"})
-		}
+	visible := scopeOf(requestClaims(c))
+	if !visible.allowsNamespace(namespace) {
+		return jsonError(http.StatusForbidden, accessDenied)
 	}
 
 	items, err := k8s.ListHPAs(context.Background(), s.deps.K8s, namespace)
 	if err != nil {
 		return k8sListError(c, err)
 	}
-	if s.k8sUserIsAdmin(user.ID) {
-		return c.JSON(http.StatusOK, items)
-	}
-
-	patterns := access.GetAuthorizedPatterns(user.ID)
 	filtered := make([]models.K8sHPA, 0, len(items))
 	for _, item := range items {
-		if access.ResourceAllowed(patterns, item.Namespace, item.Name) ||
-			access.ResourceAllowed(patterns, item.Namespace, item.TargetName) {
+		if visible.allowsIn(item.Namespace, item.Name) ||
+			visible.allowsIn(item.Namespace, item.TargetName) {
 			filtered = append(filtered, item)
 		}
 	}
@@ -306,27 +265,18 @@ func (s *Server) handleListHPAs(c echo.Context) error {
 
 func (s *Server) handleListServices(c echo.Context) error {
 	namespace := s.k8sNamespaceFromQuery(c)
-	token := c.Get("user").(*jwt.Token)
-	user := token.Claims.(*models.UserClaims)
-	if !s.k8sUserIsAdmin(user.ID) {
-		patterns := access.GetAuthorizedPatterns(user.ID)
-		if !access.NamespaceVisible(patterns, namespace) {
-			return c.JSON(http.StatusForbidden, map[string]string{"error": "Access Denied"})
-		}
+	visible := scopeOf(requestClaims(c))
+	if !visible.allowsNamespace(namespace) {
+		return jsonError(http.StatusForbidden, accessDenied)
 	}
 
 	items, err := k8s.ListServices(context.Background(), s.deps.K8s, namespace)
 	if err != nil {
 		return k8sListError(c, err)
 	}
-	if s.k8sUserIsAdmin(user.ID) {
-		return c.JSON(http.StatusOK, items)
-	}
-
-	patterns := access.GetAuthorizedPatterns(user.ID)
 	filtered := make([]models.K8sService, 0, len(items))
 	for _, item := range items {
-		if access.ResourceAllowed(patterns, item.Namespace, item.Name) {
+		if visible.allowsIn(item.Namespace, item.Name) {
 			filtered = append(filtered, item)
 		}
 	}
@@ -335,27 +285,18 @@ func (s *Server) handleListServices(c echo.Context) error {
 
 func (s *Server) handleListEvents(c echo.Context) error {
 	namespace := s.k8sNamespaceFromQuery(c)
-	token := c.Get("user").(*jwt.Token)
-	user := token.Claims.(*models.UserClaims)
-	if !s.k8sUserIsAdmin(user.ID) {
-		patterns := access.GetAuthorizedPatterns(user.ID)
-		if !access.NamespaceVisible(patterns, namespace) {
-			return c.JSON(http.StatusForbidden, map[string]string{"error": "Access Denied"})
-		}
+	visible := scopeOf(requestClaims(c))
+	if !visible.allowsNamespace(namespace) {
+		return jsonError(http.StatusForbidden, accessDenied)
 	}
 
 	items, err := k8s.ListEvents(context.Background(), s.deps.K8s, namespace)
 	if err != nil {
 		return k8sListError(c, err)
 	}
-	if s.k8sUserIsAdmin(user.ID) {
-		return c.JSON(http.StatusOK, items)
-	}
-
-	patterns := access.GetAuthorizedPatterns(user.ID)
 	filtered := make([]models.K8sEvent, 0, len(items))
 	for _, item := range items {
-		if access.ResourceAllowed(patterns, item.Namespace, item.InvolvedName) {
+		if visible.allowsIn(item.Namespace, item.InvolvedName) {
 			filtered = append(filtered, item)
 		}
 	}
@@ -365,16 +306,14 @@ func (s *Server) handleListEvents(c echo.Context) error {
 func (s *Server) handleK8sOverview(c echo.Context) error {
 	var allowed func(names ...string) bool
 	namespace := s.k8sNamespaceFromQuery(c)
-	token := c.Get("user").(*jwt.Token)
-	user := token.Claims.(*models.UserClaims)
-	if !s.k8sUserIsAdmin(user.ID) {
-		patterns := access.GetAuthorizedPatterns(user.ID)
-		if !access.NamespaceVisible(patterns, namespace) {
-			return c.JSON(http.StatusForbidden, map[string]string{"error": "Access Denied"})
-		}
+	visible := scopeOf(requestClaims(c))
+	if !visible.allowsNamespace(namespace) {
+		return jsonError(http.StatusForbidden, accessDenied)
+	}
+	if !visible.all {
 		allowed = func(names ...string) bool {
 			for _, name := range names {
-				if access.ResourceAllowed(patterns, namespace, name) {
+				if visible.allowsIn(namespace, name) {
 					return true
 				}
 			}

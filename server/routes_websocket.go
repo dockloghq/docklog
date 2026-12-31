@@ -3,12 +3,10 @@ package server
 import (
 	"context"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
-	"docklog/access"
 	"docklog/config"
 	"docklog/containers"
 	"docklog/db"
@@ -115,46 +113,37 @@ func (s *Server) registerWebSocketRoutes() {
 			}
 		}()
 
-		isAdmin := config.AuthDisabled || (userClaims != nil && userClaims.IsAdmin)
-		var patterns []string
-		if !isAdmin && userClaims != nil {
-			patterns = access.GetAuthorizedPatterns(userClaims.ID)
-		}
+		visible := scopeOf(userClaims)
 
 		filterForUser := func(raw map[string]stats.FleetContainerStat) map[string]stats.FleetContainerStat {
-			if isAdmin {
+			if visible.all {
 				return raw
 			}
 			allowed := make(map[string]bool)
 			if cli != nil {
 				if res, err := cli.ContainerList(wsCtx, client.ContainerListOptions{}); err == nil {
-				for _, ctr := range dockerutil.ExtractContainers(res) {
-					name := ""
-					if names, _ := ctr["Names"].([]interface{}); len(names) > 0 {
-						name = strings.TrimPrefix(names[0].(string), "/")
-					}
-					image, _ := ctr["Image"].(string)
-					if containers.IsExcludedContainer(name, image) {
-						continue
-					}
-					id, _ := ctr["ID"].(string)
-					if id == "" {
-						id, _ = ctr["Id"].(string)
-					}
-					if id == "" {
-						continue
-					}
-					for _, p := range patterns {
-						if matched, _ := regexp.MatchString(p, name); matched {
+					for _, ctr := range dockerutil.ExtractContainers(res) {
+						name := ""
+						if names, _ := ctr["Names"].([]interface{}); len(names) > 0 {
+							name = strings.TrimPrefix(names[0].(string), "/")
+						}
+						image, _ := ctr["Image"].(string)
+						if containers.IsExcludedContainer(name, image) {
+							continue
+						}
+						id, _ := ctr["ID"].(string)
+						if id == "" {
+							id, _ = ctr["Id"].(string)
+						}
+						if id == "" {
+							continue
+						}
+						if visible.allows(name) {
 							allowed[id] = true
-							if len(id) > 12 {
-								allowed[id[:12]] = true
-							}
-							break
+							allowed[id[:min(12, len(id))]] = true
 						}
 					}
 				}
-			}
 			}
 			out := make(map[string]stats.FleetContainerStat)
 			for k, v := range raw {
@@ -228,20 +217,9 @@ func (s *Server) registerWebSocketRoutes() {
 				if !ok {
 					return nil
 				}
-				if !userClaims.IsAdmin {
-					containerName := msg.Actor.Attributes["name"]
-					if containerName == "" {
-						continue
-					}
-					patterns := access.GetAuthorizedPatterns(userClaims.ID)
-					authorized := false
-					for _, p := range patterns {
-						if matched, _ := regexp.MatchString(p, containerName); matched {
-							authorized = true
-							break
-						}
-					}
-					if !authorized {
+				if visible := scopeOf(userClaims); !visible.all {
+					name := msg.Actor.Attributes["name"]
+					if name == "" || !visible.allows(name) {
 						continue
 					}
 				}
@@ -273,31 +251,9 @@ func (s *Server) registerWebSocketRoutes() {
 			return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "Docker daemon is not available."})
 		}
 
-		container, err := cli.ContainerInspect(context.Background(), id, client.ContainerInspectOptions{})
+		container, err := s.openContainer(c, userClaims, id)
 		if err != nil {
-			return c.NoContent(http.StatusNotFound)
-		}
-		wsLogsImage := ""
-		if container.Container.Config != nil {
-			wsLogsImage = container.Container.Config.Image
-		}
-		if containers.InspectContainerExcluded(container.Container.Name, wsLogsImage) {
-			return c.NoContent(http.StatusNotFound)
-		}
-		containerName := strings.TrimPrefix(container.Container.Name, "/")
-
-		if !userClaims.IsAdmin {
-			patterns := access.GetAuthorizedPatterns(userClaims.ID)
-			authorized := false
-			for _, p := range patterns {
-				if matched, _ := regexp.MatchString(p, containerName); matched {
-					authorized = true
-					break
-				}
-			}
-			if !authorized {
-				return c.JSON(http.StatusForbidden, map[string]string{"error": "Access Denied: You do not have permission to view logs for this resource."})
-			}
+			return err
 		}
 
 		ws, err := middleware.UpgradeAuthenticatedWS(c)
@@ -305,7 +261,7 @@ func (s *Server) registerWebSocketRoutes() {
 			return err
 		}
 		defer ws.Close()
-		defer closeOnAccessLoss(c, ws, canSeeResource(containerName))()
+		defer closeOnAccessLoss(c, ws, canSeeResource(container.Name))()
 
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
@@ -343,7 +299,7 @@ func (s *Server) registerWebSocketRoutes() {
 		}
 		defer out.Close()
 
-		isTty := container.Container.Config != nil && container.Container.Config.Tty
+		isTty := container.tty()
 		_ = dockerutil.StreamLogs(out, isTty, func(payload []byte) error {
 			return ws.WriteMessage(websocket.TextMessage, payload)
 		})
@@ -361,31 +317,9 @@ func (s *Server) registerWebSocketRoutes() {
 			return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "Docker daemon is not available."})
 		}
 
-		container, err := cli.ContainerInspect(context.Background(), id, client.ContainerInspectOptions{})
+		container, err := s.openContainer(c, userClaims, id)
 		if err != nil {
-			return c.NoContent(http.StatusNotFound)
-		}
-		statsImage := ""
-		if container.Container.Config != nil {
-			statsImage = container.Container.Config.Image
-		}
-		if containers.InspectContainerExcluded(container.Container.Name, statsImage) {
-			return c.NoContent(http.StatusNotFound)
-		}
-		containerName := strings.TrimPrefix(container.Container.Name, "/")
-
-		if !userClaims.IsAdmin {
-			patterns := access.GetAuthorizedPatterns(userClaims.ID)
-			authorized := false
-			for _, p := range patterns {
-				if matched, _ := regexp.MatchString(p, containerName); matched {
-					authorized = true
-					break
-				}
-			}
-			if !authorized {
-				return c.JSON(http.StatusForbidden, map[string]string{"error": "Access Denied"})
-			}
+			return err
 		}
 
 		longID := container.Container.ID
@@ -402,7 +336,7 @@ func (s *Server) registerWebSocketRoutes() {
 			return err
 		}
 		defer ws.Close()
-		defer closeOnAccessLoss(c, ws, canSeeResource(containerName))()
+		defer closeOnAccessLoss(c, ws, canSeeResource(container.Name))()
 
 		wsCtx, cancelWS := context.WithCancel(c.Request().Context())
 		defer cancelWS()
@@ -513,31 +447,9 @@ func (s *Server) registerWebSocketRoutes() {
 			return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "Docker daemon is not available."})
 		}
 
-		container, err := cli.ContainerInspect(context.Background(), id, client.ContainerInspectOptions{})
+		container, err := s.openContainer(c, userClaims, id)
 		if err != nil {
-			return c.NoContent(http.StatusNotFound)
-		}
-		shellImage := ""
-		if container.Container.Config != nil {
-			shellImage = container.Container.Config.Image
-		}
-		if containers.InspectContainerExcluded(container.Container.Name, shellImage) {
-			return c.NoContent(http.StatusNotFound)
-		}
-		containerName := strings.TrimPrefix(container.Container.Name, "/")
-
-		if !userClaims.IsAdmin {
-			patterns := access.GetAuthorizedPatterns(userClaims.ID)
-			authorized := false
-			for _, p := range patterns {
-				if matched, _ := regexp.MatchString(p, containerName); matched {
-					authorized = true
-					break
-				}
-			}
-			if !authorized {
-				return c.JSON(http.StatusForbidden, map[string]string{"error": "Access Denied: You do not have permission to view this resource."})
-			}
+			return err
 		}
 
 		shellCmd := c.QueryParam("shell")
@@ -554,7 +466,7 @@ func (s *Server) registerWebSocketRoutes() {
 			return err
 		}
 		defer ws.Close()
-		defer closeOnAccessLoss(c, ws, withShell(canSeeResource(containerName)))()
+		defer closeOnAccessLoss(c, ws, withShell(canSeeResource(container.Name)))()
 
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()

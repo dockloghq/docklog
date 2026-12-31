@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"docklog/access"
 	"docklog/config"
 	"docklog/db"
 	"docklog/dockerutil"
@@ -107,17 +106,13 @@ func (s *Server) handleSwarmOverview(c echo.Context) error {
 	}
 
 	// Count only what the user can open in the services and tasks lists.
-	seesAll := config.AuthDisabled || (claims != nil && claims.IsAdmin)
-	var patterns []string
-	if !seesAll && claims != nil {
-		patterns = access.GetAuthorizedPatterns(claims.ID)
-	}
+	inScope := scopeOf(claims)
 	visible := make(map[string]bool)
 
 	servicesRes, err := cli.ServiceList(ctx, client.ServiceListOptions{Status: true})
 	if err == nil {
 		for _, svc := range servicesRes.Items {
-			if seesAll || access.MatchesAnyPattern(patterns, svc.Spec.Name) {
+			if inScope.allows(svc.Spec.Name) {
 				visible[svc.ID] = true
 				overview.ServicesCount++
 			}
@@ -127,7 +122,7 @@ func (s *Server) handleSwarmOverview(c echo.Context) error {
 	tasksRes, err := cli.TaskList(ctx, client.TaskListOptions{})
 	if err == nil {
 		for _, t := range tasksRes.Items {
-			if !seesAll && !visible[t.ServiceID] {
+			if !inScope.all && !visible[t.ServiceID] {
 				continue
 			}
 			overview.TasksCount++
@@ -147,10 +142,6 @@ func (s *Server) handleSwarmListServices(c echo.Context) error {
 		return c.JSON(http.StatusOK, []models.SwarmService{})
 	}
 
-	token := c.Get("user").(*jwt.Token)
-	user := token.Claims.(*models.UserClaims)
-	isAdmin := s.k8sUserIsAdmin(user.ID)
-
 	cli := s.deps.Docker
 
 	res, err := cli.ServiceList(ctx, client.ServiceListOptions{Status: true})
@@ -158,15 +149,12 @@ func (s *Server) handleSwarmListServices(c echo.Context) error {
 		return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
 	}
 
-	var patterns []string
-	if !isAdmin {
-		patterns = access.GetAuthorizedPatterns(user.ID)
-	}
+	visible := scopeOf(requestClaims(c))
 
 	list := make([]models.SwarmService, 0, len(res.Items))
 	for _, svc := range res.Items {
 		name := svc.Spec.Name
-		if !isAdmin && !access.MatchesAnyPattern(patterns, name) {
+		if !visible.allows(name) {
 			continue
 		}
 
@@ -222,7 +210,6 @@ func (s *Server) handleSwarmGetService(c echo.Context) error {
 	id := c.Param("id")
 	token := c.Get("user").(*jwt.Token)
 	user := token.Claims.(*models.UserClaims)
-	isAdmin := s.k8sUserIsAdmin(user.ID)
 
 	cli := s.deps.Docker
 
@@ -231,11 +218,8 @@ func (s *Server) handleSwarmGetService(c echo.Context) error {
 		return c.JSON(http.StatusNotFound, map[string]string{"error": "Service not found"})
 	}
 
-	if !isAdmin {
-		patterns := access.GetAuthorizedPatterns(user.ID)
-		if !access.MatchesAnyPattern(patterns, res.Service.Spec.Name) {
-			return c.JSON(http.StatusForbidden, map[string]string{"error": "Access Denied"})
-		}
+	if !scopeOf(user).allows(res.Service.Spec.Name) {
+		return c.JSON(http.StatusForbidden, map[string]string{"error": "Access Denied"})
 	}
 
 	var dbIsAdmin, dbCanShell bool
@@ -298,13 +282,9 @@ func (s *Server) handleSwarmScaleService(c echo.Context) error {
 	}
 
 	service := inspectRes.Service
-	isAdmin := s.k8sUserIsAdmin(user.ID)
-	if !isAdmin {
-		patterns := access.GetAuthorizedPatterns(user.ID)
-		if !access.MatchesAnyPattern(patterns, service.Spec.Name) {
-			s.auditRequest(c, "swarm:scale", service.Spec.Name, "Forbidden", "Service access denied")
-			return c.JSON(http.StatusForbidden, map[string]string{"error": "Access Denied"})
-		}
+	if !scopeOf(user).allows(service.Spec.Name) {
+		s.auditRequest(c, "swarm:scale", service.Spec.Name, "Forbidden", "Service access denied")
+		return c.JSON(http.StatusForbidden, map[string]string{"error": "Access Denied"})
 	}
 
 	if service.Spec.Mode.Global != nil {
@@ -350,13 +330,9 @@ func (s *Server) handleSwarmDeleteService(c echo.Context) error {
 	}
 	service := inspectRes.Service
 
-	isAdmin := s.k8sUserIsAdmin(user.ID)
-	if !isAdmin {
-		patterns := access.GetAuthorizedPatterns(user.ID)
-		if !access.MatchesAnyPattern(patterns, service.Spec.Name) {
-			s.auditRequest(c, "swarm:delete", service.Spec.Name, "Forbidden", "Service access denied")
-			return c.JSON(http.StatusForbidden, map[string]string{"error": "Access Denied"})
-		}
+	if !scopeOf(user).allows(service.Spec.Name) {
+		s.auditRequest(c, "swarm:delete", service.Spec.Name, "Forbidden", "Service access denied")
+		return c.JSON(http.StatusForbidden, map[string]string{"error": "Access Denied"})
 	}
 
 	_, err = cli.ServiceRemove(ctx, id, client.ServiceRemoveOptions{})
@@ -473,10 +449,6 @@ func (s *Server) handleSwarmListTasks(c echo.Context) error {
 		return c.JSON(http.StatusOK, []models.SwarmTask{})
 	}
 
-	token := c.Get("user").(*jwt.Token)
-	user := token.Claims.(*models.UserClaims)
-	isAdmin := s.k8sUserIsAdmin(user.ID)
-
 	cli := s.deps.Docker
 
 	serviceFilter := strings.TrimSpace(c.QueryParam("service"))
@@ -499,10 +471,7 @@ func (s *Server) handleSwarmListTasks(c echo.Context) error {
 		nodeNameMap[n.ID] = n.Description.Hostname
 	}
 
-	var patterns []string
-	if !isAdmin {
-		patterns = access.GetAuthorizedPatterns(user.ID)
-	}
+	visible := scopeOf(requestClaims(c))
 
 	list := make([]models.SwarmTask, 0, len(tasksRes.Items))
 	for _, t := range tasksRes.Items {
@@ -515,7 +484,7 @@ func (s *Server) handleSwarmListTasks(c echo.Context) error {
 			continue
 		}
 
-		if !isAdmin && !access.MatchesAnyPattern(patterns, svcName) {
+		if !visible.allows(svcName) {
 			continue
 		}
 
@@ -564,11 +533,8 @@ func (s *Server) registerSwarmWebSocketRoutes() {
 		}
 		serviceName := inspectRes.Service.Spec.Name
 
-		if !userClaims.IsAdmin {
-			patterns := access.GetAuthorizedPatterns(userClaims.ID)
-			if !access.MatchesAnyPattern(patterns, serviceName) {
-				return c.JSON(http.StatusForbidden, map[string]string{"error": "Access Denied: You do not have permission to view logs for this Swarm service."})
-			}
+		if !scopeOf(userClaims).allows(serviceName) {
+			return jsonError(http.StatusForbidden, accessDenied)
 		}
 
 		ws, err := middleware.UpgradeAuthenticatedWS(c)
@@ -635,12 +601,8 @@ func (s *Server) checkSwarmServiceAccess(c echo.Context, serviceID string) (stri
 	}
 	svcName := inspectRes.Service.Spec.Name
 
-	isAdmin := s.k8sUserIsAdmin(user.ID)
-	if !isAdmin {
-		patterns := access.GetAuthorizedPatterns(user.ID)
-		if !access.MatchesAnyPattern(patterns, svcName) {
-			return "", echo.NewHTTPError(http.StatusForbidden, "Access Denied")
-		}
+	if !scopeOf(user).allows(svcName) {
+		return "", echo.NewHTTPError(http.StatusForbidden, "Access Denied")
 	}
 	return svcName, nil
 }
@@ -874,5 +836,3 @@ func formatSwarmLogLine(raw string, slotMap map[string]int, shortSvc string) str
 
 	return line
 }
-
-

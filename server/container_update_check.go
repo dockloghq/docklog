@@ -2,20 +2,10 @@ package server
 
 import (
 	"context"
-	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
-	"docklog/access"
-	"docklog/config"
-	"docklog/containers"
-	"docklog/db"
-	"docklog/models"
-
-	"github.com/golang-jwt/jwt/v5"
-	"github.com/labstack/echo/v4"
 	"github.com/moby/moby/client"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 )
@@ -387,50 +377,4 @@ func summarizeDistributionError(err error) string {
 	default:
 		return msg
 	}
-}
-
-func inspectAuthorizedContainer(c echo.Context, cli *client.Client, id string) (client.ContainerInspectResult, string, string, int, string) {
-	var dbIsAdmin bool
-	var userID int
-	if userVal := c.Get("user"); userVal != nil {
-		if token, ok := userVal.(*jwt.Token); ok && token != nil {
-			if userClaims, ok := token.Claims.(*models.UserClaims); ok && userClaims != nil {
-				userID = userClaims.ID
-				db.DB.QueryRow("SELECT COALESCE(is_admin, 0) FROM users WHERE id = ?", userID).Scan(&dbIsAdmin)
-			}
-		}
-	}
-	if config.AuthDisabled {
-		dbIsAdmin = true
-	}
-
-	container, err := cli.ContainerInspect(context.Background(), id, client.ContainerInspectOptions{})
-	if err != nil {
-		return container, "", "", http.StatusNotFound, "Container not found"
-	}
-
-	containerName := strings.TrimPrefix(container.Container.Name, "/")
-	if !dbIsAdmin && userID > 0 {
-		patterns := access.GetAuthorizedPatterns(userID)
-		authorized := false
-		for _, p := range patterns {
-			if matched, _ := regexp.MatchString(p, containerName); matched {
-				authorized = true
-				break
-			}
-		}
-		if !authorized {
-			return container, "", "", http.StatusForbidden, "Access Denied"
-		}
-	}
-
-	containerImage := ""
-	if container.Container.Config != nil {
-		containerImage = container.Container.Config.Image
-	}
-	if containers.IsExcludedContainer(containerName, containerImage) {
-		return container, "", "", http.StatusNotFound, "Container not found"
-	}
-
-	return container, containerImage, container.Container.Image, http.StatusOK, ""
 }

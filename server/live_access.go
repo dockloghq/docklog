@@ -4,7 +4,6 @@ import (
 	"sync"
 	"time"
 
-	"docklog/access"
 	"docklog/config"
 	"docklog/middleware"
 	"docklog/models"
@@ -61,7 +60,7 @@ func closeOnAccessLoss(c echo.Context, ws *websocket.Conn, allowed accessCheck) 
 // allowed patterns.
 func canSeeResource(name string) accessCheck {
 	return func(claims *models.UserClaims) bool {
-		return claims.IsAdmin || access.MatchesAnyPattern(access.GetAuthorizedPatterns(claims.ID), name)
+		return scopeOf(claims).allows(name)
 	}
 }
 

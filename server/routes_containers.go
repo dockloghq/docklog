@@ -9,14 +9,12 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"regexp"
 	"runtime"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
-	"docklog/access"
 	"docklog/audit"
 	"docklog/config"
 	"docklog/containers"
@@ -27,7 +25,6 @@ import (
 	"docklog/stats"
 
 	"github.com/docker/docker/pkg/stdcopy"
-	"github.com/golang-jwt/jwt/v5"
 	"github.com/labstack/echo/v4"
 	"github.com/moby/moby/client"
 )
@@ -36,12 +33,6 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 	cli := s.deps.Docker
 
 	r.GET("/containers", func(c echo.Context) error {
-		token := c.Get("user").(*jwt.Token)
-		user := token.Claims.(*models.UserClaims)
-
-		var dbIsAdmin bool
-		db.DB.QueryRow("SELECT COALESCE(is_admin, 0) FROM users WHERE id = ?", user.ID).Scan(&dbIsAdmin)
-
 		res, err := cli.ContainerList(context.Background(), client.ContainerListOptions{All: true})
 		if err != nil {
 			return err
@@ -49,11 +40,7 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 
 		containerList := dockerutil.ExtractContainers(res)
 
-		var patterns []string
-		if !dbIsAdmin {
-			patterns = access.GetAuthorizedPatterns(user.ID)
-		}
-		config.Debugf("User %d (DB Admin: %v) authorized patterns: %v", user.ID, dbIsAdmin, patterns)
+		visible := scopeOf(requestClaims(c))
 
 		list := make([]models.Container, 0)
 		for _, ctr := range containerList {
@@ -84,17 +71,7 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 				shortID = id[:12]
 			}
 
-			visible := dbIsAdmin
-			if !visible {
-				for _, p := range patterns {
-					if matched, _ := regexp.MatchString(p, name); matched {
-						visible = true
-						break
-					}
-				}
-			}
-
-			if visible {
+			if visible.allows(name) {
 				createdVal, _ := ctr["Created"].(float64)
 				statusVal, _ := ctr["Status"].(string)
 
@@ -156,60 +133,13 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 	r.GET("/containers/:id/inspect", func(c echo.Context) error {
 		id := c.Param("id")
 
-		var dbIsAdmin bool
-		var userID int
-		if userVal := c.Get("user"); userVal != nil {
-			if token, ok := userVal.(*jwt.Token); ok && token != nil {
-				if userClaims, ok := token.Claims.(*models.UserClaims); ok && userClaims != nil {
-					userID = userClaims.ID
-					db.DB.QueryRow("SELECT COALESCE(is_admin, 0) FROM users WHERE id = ?", userID).Scan(&dbIsAdmin)
-				}
-			}
-		}
-		if config.AuthDisabled {
-			dbIsAdmin = true
-		}
-
-		container, err := cli.ContainerInspect(context.Background(), id, client.ContainerInspectOptions{})
+		container, err := s.openContainer(c, requestClaims(c), id)
 		if err != nil {
-			return c.JSON(http.StatusNotFound, map[string]string{"error": "Container not found"})
+			return err
 		}
 
-		if !dbIsAdmin && userID > 0 {
-			containerName := strings.TrimPrefix(container.Container.Name, "/")
-			patterns := access.GetAuthorizedPatterns(userID)
-			authorized := false
-			for _, p := range patterns {
-				if matched, _ := regexp.MatchString(p, containerName); matched {
-					authorized = true
-					break
-				}
-			}
-			if !authorized {
-				return c.JSON(http.StatusForbidden, map[string]string{"error": "Access Denied"})
-			}
-		}
-
-		containerName := strings.TrimPrefix(container.Container.Name, "/")
-		containerImage := ""
-		if container.Container.Config != nil {
-			containerImage = container.Container.Config.Image
-		}
-
-		if containers.IsExcludedContainer(containerName, containerImage) {
-			return c.JSON(http.StatusNotFound, map[string]string{"error": "Container not found"})
-		}
-
-		canShell := (dbIsAdmin && middleware.ContainerActionEnvAllowed("shell"))
-		if !dbIsAdmin && userID > 0 {
-			canShell = middleware.StaffHasShellPermission(userID) && middleware.ContainerActionEnvAllowed("shell")
-			var dbCanShell bool
-			db.DB.QueryRow("SELECT COALESCE(can_shell, 0) FROM users WHERE id = ?", userID).Scan(&dbCanShell)
-			if !dbCanShell {
-				canShell = false
-			}
-		}
-
+		claims := requestClaims(c)
+		canShell := middleware.ContainerActionEnvAllowed("shell") && (claims.IsAdmin || claims.CanShell)
 		if container.Container.Config != nil {
 			if !canShell {
 				maskedEnv := make([]string, len(container.Container.Config.Env))
@@ -223,7 +153,7 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 
 		// Raw is Docker's full reply, with the values hidden here still in it.
 		container.Raw = nil
-		if !canSeeCommands(requestClaims(c)) {
+		if !canSeeCommands(claims) {
 			container.Container.Path = ""
 			container.Container.Args = nil
 			if cfg := container.Container.Config; cfg != nil {
@@ -231,14 +161,13 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 			}
 		}
 
-		return c.JSON(http.StatusOK, container)
+		return c.JSON(http.StatusOK, container.ContainerInspectResult)
 	})
 
 	r.POST("/containers/:id/action", func(c echo.Context) error {
 		id := c.Param("id")
 		action := c.FormValue("action")
-		token := c.Get("user").(*jwt.Token)
-		userClaims := token.Claims.(*models.UserClaims)
+		userClaims := requestClaims(c)
 
 		if action != "start" && action != "stop" && action != "restart" && action != "remove" {
 			return c.JSON(http.StatusBadRequest, map[string]string{"error": "Invalid action specified."})
@@ -251,18 +180,11 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 			return c.JSON(http.StatusForbidden, map[string]string{"error": detail})
 		}
 
-		target, err := cli.ContainerInspect(context.Background(), id, client.ContainerInspectOptions{})
+		found, err := s.openForAction(c, action, id)
 		if err != nil {
-			return c.JSON(http.StatusNotFound, map[string]string{"error": "Target container not found."})
+			return err
 		}
-		targetImage := ""
-		if target.Container.Config != nil {
-			targetImage = target.Container.Config.Image
-		}
-		if containers.InspectContainerExcluded(target.Container.Name, targetImage) {
-			return c.JSON(http.StatusNotFound, map[string]string{"error": "Target container not found."})
-		}
-		targetName := strings.TrimPrefix(target.Container.Name, "/")
+		targetName := found.Name
 
 		if !config.AuthDisabled {
 			can, err := middleware.StaffHasContainerActionPermission(action, userClaims.ID)
@@ -271,25 +193,6 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 				actor := s.auditActor(userClaims)
 				s.audit(userClaims.ID, actor, action, targetName, "Forbidden", detail)
 				return c.JSON(http.StatusForbidden, map[string]string{"error": detail})
-			}
-		}
-
-		var dbIsAdmin bool
-		db.DB.QueryRow("SELECT COALESCE(is_admin, 0) FROM users WHERE id = ?", userClaims.ID).Scan(&dbIsAdmin)
-		if !dbIsAdmin {
-			patterns := access.GetAuthorizedPatterns(userClaims.ID)
-			authorized := false
-			for _, p := range patterns {
-				if matched, _ := regexp.MatchString(p, targetName); matched {
-					authorized = true
-					break
-				}
-			}
-
-			if !authorized {
-				actor := s.auditActor(userClaims)
-				s.audit(userClaims.ID, actor, action, targetName, "Forbidden", "Security Restriction: Regex level rights missing.")
-				return c.JSON(http.StatusForbidden, map[string]string{"error": "Security Restriction: You are not authorized to interact with this container resource."})
 			}
 		}
 
@@ -321,34 +224,10 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 		id := c.Param("id")
 		sinceStr := c.QueryParam("since")
 		untilStr := c.QueryParam("until")
-		token := c.Get("user").(*jwt.Token)
-		userClaims := token.Claims.(*models.UserClaims)
 
-		container, err := cli.ContainerInspect(context.Background(), id, client.ContainerInspectOptions{})
+		container, err := s.openContainer(c, requestClaims(c), id)
 		if err != nil {
-			return c.NoContent(http.StatusNotFound)
-		}
-		downloadImage := ""
-		if container.Container.Config != nil {
-			downloadImage = container.Container.Config.Image
-		}
-		if containers.InspectContainerExcluded(container.Container.Name, downloadImage) {
-			return c.NoContent(http.StatusNotFound)
-		}
-		containerName := strings.TrimPrefix(container.Container.Name, "/")
-
-		if !userClaims.IsAdmin {
-			patterns := access.GetAuthorizedPatterns(userClaims.ID)
-			authorized := false
-			for _, p := range patterns {
-				if matched, _ := regexp.MatchString(p, containerName); matched {
-					authorized = true
-					break
-				}
-			}
-			if !authorized {
-				return c.JSON(http.StatusForbidden, map[string]string{"error": "Permission Denied: Download restricted for this resource."})
-			}
+			return err
 		}
 
 		sinceTime, err := parseLogTimeQuery(sinceStr)
@@ -363,14 +242,14 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 			return c.JSON(http.StatusBadRequest, map[string]string{"error": "since must be before until"})
 		}
 
-		isTty := container.Container.Config != nil && container.Container.Config.Tty
+		isTty := container.tty()
 		mergedLines, err := s.fetchUnifiedContainerLogs(context.Background(), cli, id, isTty, sinceStr, untilStr, "")
 		if err != nil {
 			return c.JSON(http.StatusInternalServerError, map[string]string{"error": "Failed to fetch logs: " + err.Error()})
 		}
 
 		filtered := filterLogLinesByTime(mergedLines, sinceTime, untilTime)
-		
+
 		config.Debugf("[DOWNLOAD] Container %s: since=%s (%v), until=%s (%v)", id, sinceStr, sinceTime, untilStr, untilTime)
 		config.Debugf("[DOWNLOAD] Unified logs total lines: %d, matched after filter: %d", len(mergedLines), len(filtered))
 
@@ -383,7 +262,7 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 		if !sinceTime.IsZero() || !untilTime.IsZero() {
 			downloadType = "Filtered log archive exported"
 		}
-		s.audit(userClaims.ID, userClaims.Username, "DOWNLOAD_LOGS", id, "Success", downloadType)
+		s.auditRequest(c, "DOWNLOAD_LOGS", id, "Success", downloadType)
 
 		c.Response().Header().Set(echo.HeaderContentDisposition, "attachment; filename="+id+"_full.log")
 		c.Response().Header().Set(echo.HeaderContentType, "text/plain")
@@ -394,34 +273,9 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 		id := c.Param("id")
 		untilStr := c.QueryParam("until")
 
-		token := c.Get("user").(*jwt.Token)
-		userClaims := token.Claims.(*models.UserClaims)
-
-		container, err := cli.ContainerInspect(context.Background(), id, client.ContainerInspectOptions{})
+		container, err := s.openContainer(c, requestClaims(c), id)
 		if err != nil {
-			return c.JSON(http.StatusNotFound, map[string]string{"error": "Container not found"})
-		}
-		logsImage := ""
-		if container.Container.Config != nil {
-			logsImage = container.Container.Config.Image
-		}
-		if containers.InspectContainerExcluded(container.Container.Name, logsImage) {
-			return c.JSON(http.StatusNotFound, map[string]string{"error": "Container not found"})
-		}
-
-		if !userClaims.IsAdmin {
-			containerName := strings.TrimPrefix(container.Container.Name, "/")
-			patterns := access.GetAuthorizedPatterns(userClaims.ID)
-			authorized := false
-			for _, p := range patterns {
-				if matched, _ := regexp.MatchString(p, containerName); matched {
-					authorized = true
-					break
-				}
-			}
-			if !authorized {
-				return c.JSON(http.StatusForbidden, map[string]string{"error": "Access Denied"})
-			}
+			return err
 		}
 
 		tailStr := c.QueryParam("tail")
@@ -432,7 +286,7 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 			}
 		}
 
-		isTty := container.Container.Config != nil && container.Container.Config.Tty
+		isTty := container.tty()
 		logs, err := fetchContainerLogsBefore(c.Request().Context(), cli, id, isTty, container.Container.Created, untilStr, limit)
 		if err != nil {
 			return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -446,34 +300,10 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 
 	r.GET("/containers/:id/logs/count", func(c echo.Context) error {
 		id := c.Param("id")
-		token := c.Get("user").(*jwt.Token)
-		userClaims := token.Claims.(*models.UserClaims)
 
-		container, err := cli.ContainerInspect(context.Background(), id, client.ContainerInspectOptions{})
+		container, err := s.openContainer(c, requestClaims(c), id)
 		if err != nil {
-			return c.JSON(http.StatusNotFound, map[string]string{"error": "Container not found"})
-		}
-		countImage := ""
-		if container.Container.Config != nil {
-			countImage = container.Container.Config.Image
-		}
-		if containers.InspectContainerExcluded(container.Container.Name, countImage) {
-			return c.JSON(http.StatusNotFound, map[string]string{"error": "Container not found"})
-		}
-
-		if !userClaims.IsAdmin {
-			containerName := strings.TrimPrefix(container.Container.Name, "/")
-			patterns := access.GetAuthorizedPatterns(userClaims.ID)
-			authorized := false
-			for _, p := range patterns {
-				if matched, _ := regexp.MatchString(p, containerName); matched {
-					authorized = true
-					break
-				}
-			}
-			if !authorized {
-				return c.JSON(http.StatusForbidden, map[string]string{"error": "Access Denied"})
-			}
+			return err
 		}
 
 		options := client.ContainerLogsOptions{
@@ -488,7 +318,7 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 		}
 		defer out.Close()
 
-		isTty := container.Container.Config != nil && container.Container.Config.Tty
+		isTty := container.tty()
 		count := 0
 		_ = dockerutil.StreamLogs(out, isTty, func(payload []byte) error {
 			count += bytes.Count(payload, []byte{'\n'})
@@ -500,34 +330,9 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 
 	r.GET("/containers/:id/stats", func(c echo.Context) error {
 		id := c.Param("id")
-		token := c.Get("user").(*jwt.Token)
-		userClaims := token.Claims.(*models.UserClaims)
 
-		container, err := cli.ContainerInspect(context.Background(), id, client.ContainerInspectOptions{})
-		if err != nil {
-			return c.NoContent(http.StatusNotFound)
-		}
-		statsImage := ""
-		if container.Container.Config != nil {
-			statsImage = container.Container.Config.Image
-		}
-		if containers.InspectContainerExcluded(container.Container.Name, statsImage) {
-			return c.NoContent(http.StatusNotFound)
-		}
-		containerName := strings.TrimPrefix(container.Container.Name, "/")
-
-		if !userClaims.IsAdmin {
-			patterns := access.GetAuthorizedPatterns(userClaims.ID)
-			authorized := false
-			for _, p := range patterns {
-				if matched, _ := regexp.MatchString(p, containerName); matched {
-					authorized = true
-					break
-				}
-			}
-			if !authorized {
-				return c.JSON(http.StatusForbidden, map[string]string{"error": "Unauthorized resource access."})
-			}
+		if _, err := s.openContainer(c, requestClaims(c), id); err != nil {
+			return err
 		}
 
 		containerStats, err := cli.ContainerStats(c.Request().Context(), id, client.ContainerStatsOptions{Stream: true})
@@ -557,34 +362,9 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 
 	r.GET("/containers/:id/stats-now", func(c echo.Context) error {
 		id := c.Param("id")
-		token := c.Get("user").(*jwt.Token)
-		userClaims := token.Claims.(*models.UserClaims)
 
-		container, err := cli.ContainerInspect(context.Background(), id, client.ContainerInspectOptions{})
-		if err != nil {
-			return c.NoContent(http.StatusNotFound)
-		}
-		nowImage := ""
-		if container.Container.Config != nil {
-			nowImage = container.Container.Config.Image
-		}
-		if containers.InspectContainerExcluded(container.Container.Name, nowImage) {
-			return c.NoContent(http.StatusNotFound)
-		}
-		containerName := strings.TrimPrefix(container.Container.Name, "/")
-
-		if !userClaims.IsAdmin {
-			patterns := access.GetAuthorizedPatterns(userClaims.ID)
-			authorized := false
-			for _, p := range patterns {
-				if matched, _ := regexp.MatchString(p, containerName); matched {
-					authorized = true
-					break
-				}
-			}
-			if !authorized {
-				return c.JSON(http.StatusForbidden, map[string]string{"error": "Unauthorized resource access."})
-			}
+		if _, err := s.openContainer(c, requestClaims(c), id); err != nil {
+			return err
 		}
 
 		s1, err := cli.ContainerStats(context.Background(), id, client.ContainerStatsOptions{Stream: false})
@@ -652,33 +432,10 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 			return c.JSON(http.StatusForbidden, map[string]string{"error": "Viewing processes needs the Shell permission."})
 		}
 		id := c.Param("id")
-		token := c.Get("user").(*jwt.Token)
-		userClaims := token.Claims.(*models.UserClaims)
 
-		container, err := cli.ContainerInspect(context.Background(), id, client.ContainerInspectOptions{})
+		container, err := s.openContainer(c, requestClaims(c), id)
 		if err != nil {
-			return c.JSON(http.StatusNotFound, map[string]string{"error": "Container not found"})
-		}
-		topImage := ""
-		if container.Container.Config != nil {
-			topImage = container.Container.Config.Image
-		}
-		if containers.InspectContainerExcluded(container.Container.Name, topImage) {
-			return c.JSON(http.StatusNotFound, map[string]string{"error": "Container not found"})
-		}
-		if !userClaims.IsAdmin {
-			containerName := strings.TrimPrefix(container.Container.Name, "/")
-			patterns := access.GetAuthorizedPatterns(userClaims.ID)
-			authorized := false
-			for _, p := range patterns {
-				if matched, _ := regexp.MatchString(p, containerName); matched {
-					authorized = true
-					break
-				}
-			}
-			if !authorized {
-				return c.JSON(http.StatusForbidden, map[string]string{"error": "Unauthorized resource access."})
-			}
+			return err
 		}
 		if container.Container.State == nil || !container.Container.State.Running {
 			return c.JSON(http.StatusBadRequest, map[string]string{"error": "Container is not running."})
@@ -698,15 +455,12 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 
 	r.POST("/containers/:id/pull-update", func(c echo.Context) error {
 		id := c.Param("id")
-		container, image, _, statusCode, errMsg := inspectAuthorizedContainer(c, cli, id)
-		if errMsg != "" {
-			if statusCode == http.StatusForbidden {
-				s.auditRequest(c, "pull", id, "Forbidden", errMsg)
-			}
-			return c.JSON(statusCode, map[string]string{"error": errMsg})
+		container, err := s.openForAction(c, "pull", id)
+		if err != nil {
+			return err
 		}
-		name := strings.TrimPrefix(container.Container.Name, "/")
-		image = strings.TrimSpace(image)
+		name := container.Name
+		image := strings.TrimSpace(container.Image)
 		if image == "" {
 			return c.JSON(http.StatusBadRequest, map[string]string{"error": "Container image cannot be pulled."})
 		}
@@ -736,14 +490,11 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request().Context()), 3*time.Minute)
 		defer cancel()
 
-		insp, _, _, statusCode, errMsg := inspectAuthorizedContainer(c, cli, id)
-		if errMsg != "" {
-			if statusCode == http.StatusForbidden {
-				s.auditRequest(c, "recreate", id, "Forbidden", errMsg)
-			}
-			return c.JSON(statusCode, map[string]string{"error": errMsg})
+		found, err := s.openForAction(c, "recreate", id)
+		if err != nil {
+			return err
 		}
-		ctr := insp.Container
+		ctr := found.Container
 		if ctr.Config != nil {
 			if _, isSwarm := ctr.Config.Labels["com.docker.swarm.service.id"]; isSwarm {
 				return c.JSON(http.StatusBadRequest, map[string]string{"error": "Swarm service containers should be updated via Swarm, not standalone recreate."})
@@ -776,45 +527,12 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 
 	r.GET("/containers/:id/history", func(c echo.Context) error {
 		id := c.Param("id")
-		token := c.Get("user").(*jwt.Token)
-		userClaims := token.Claims.(*models.UserClaims)
 
-		container, err := cli.ContainerInspect(context.Background(), id, client.ContainerInspectOptions{})
+		container, err := s.openContainer(c, requestClaims(c), id)
 		if err != nil {
-			return c.JSON(http.StatusNotFound, map[string]string{"error": "Container not found"})
+			return err
 		}
-		historyImage := ""
-		if container.Container.Config != nil {
-			historyImage = container.Container.Config.Image
-		}
-		if containers.InspectContainerExcluded(container.Container.Name, historyImage) {
-			return c.JSON(http.StatusNotFound, map[string]string{"error": "Container not found"})
-		}
-
-		longID := container.Container.ID
-		if longID == "" {
-			longID = id
-		}
-		shortID := longID
-		if len(shortID) > 12 {
-			shortID = shortID[:12]
-		}
-
-		if !userClaims.IsAdmin {
-			containerName := strings.TrimPrefix(container.Container.Name, "/")
-
-			patterns := access.GetAuthorizedPatterns(userClaims.ID)
-			authorized := false
-			for _, p := range patterns {
-				if matched, _ := regexp.MatchString(p, containerName); matched {
-					authorized = true
-					break
-				}
-			}
-			if !authorized {
-				return c.JSON(http.StatusForbidden, map[string]string{"error": "Unauthorized resource access."})
-			}
-		}
+		longID, shortID := container.ids(id)
 
 		duration := c.QueryParam("duration")
 		from := c.QueryParam("from")
@@ -898,10 +616,11 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 
 	r.GET("/containers/:id/update-status", func(c echo.Context) error {
 		id := c.Param("id")
-		_, containerImage, localImageID, statusCode, errMsg := inspectAuthorizedContainer(c, cli, id)
-		if errMsg != "" {
-			return c.JSON(statusCode, map[string]string{"error": errMsg})
+		container, err := s.openContainer(c, requestClaims(c), id)
+		if err != nil {
+			return err
 		}
+		containerImage, localImageID := container.Image, container.Container.Image
 
 		if cached, ok := updateCache.get(id, containerImage, localImageID); ok {
 			return c.JSON(http.StatusOK, cached)
@@ -917,10 +636,11 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 
 	r.POST("/containers/:id/check-update", func(c echo.Context) error {
 		id := c.Param("id")
-		_, containerImage, localImageID, statusCode, errMsg := inspectAuthorizedContainer(c, cli, id)
-		if errMsg != "" {
-			return c.JSON(statusCode, map[string]string{"error": errMsg})
+		container, err := s.openContainer(c, requestClaims(c), id)
+		if err != nil {
+			return err
 		}
+		containerImage, localImageID := container.Image, container.Container.Image
 
 		force := c.QueryParam("force") == "true" || c.QueryParam("force") == "1"
 		res := updateCache.check(c.Request().Context(), cli, id, containerImage, localImageID, force)
@@ -991,7 +711,7 @@ func filterLogLinesByTime(lines []string, since, until time.Time) []string {
 		filtered = append(filtered, line)
 	}
 
-	config.Debugf("[FILTER] Done. total_lines=%d, errors=%d (last: %v), skipped_before=%d, skipped_after=%d, matched=%d", 
+	config.Debugf("[FILTER] Done. total_lines=%d, errors=%d (last: %v), skipped_before=%d, skipped_after=%d, matched=%d",
 		len(lines), errCount, lastErr, beforeCount, afterCount, len(filtered))
 	return filtered
 }
@@ -1278,5 +998,3 @@ func readLastContainerLines(ctx context.Context, cli *client.Client, id string, 
 	}
 	return logs, nil
 }
-
-

@@ -268,9 +268,9 @@ func dockerLogTime(t time.Time) string {
 
 func (s *Server) handleContainerLogSearch(c echo.Context) error {
 	id := c.Param("id")
-	container, _, _, status, message := inspectAuthorizedContainer(c, s.deps.Docker, id)
-	if message != "" {
-		return c.JSON(status, map[string]string{"error": message})
+	container, err := s.openContainer(c, requestClaims(c), id)
+	if err != nil {
+		return err
 	}
 	search, err := parseLogSearch(c)
 	if err != nil {
@@ -281,8 +281,7 @@ func (s *Server) handleContainerLogSearch(c echo.Context) error {
 			ShowStdout: true, ShowStderr: true, Timestamps: true,
 			Since: dockerLogTime(search.since), Until: dockerLogTime(search.until),
 		})
-		tty := container.Container.Config != nil && container.Container.Config.Tty
-		return out, !tty, err
+		return out, !container.tty(), err
 	})
 }
 

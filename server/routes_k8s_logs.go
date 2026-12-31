@@ -9,7 +9,6 @@ import (
 	"strings"
 	"sync"
 
-	"docklog/access"
 	"docklog/config"
 	"docklog/db"
 	"docklog/k8s"
@@ -50,20 +49,11 @@ func (s *Server) authorizePodAccess(userClaims *models.UserClaims, namespace, po
 		return echo.NewHTTPError(http.StatusForbidden, map[string]string{"error": "namespace is not allowed"})
 	}
 
-	var dbIsAdmin bool
-	db.DB.QueryRow("SELECT COALESCE(is_admin, 0) FROM users WHERE id = ?", userClaims.ID).Scan(&dbIsAdmin)
-	if dbIsAdmin {
-		return nil
+	visible := scopeOf(userClaims)
+	if !visible.allowsNamespace(namespace) || !visible.allowsIn(namespace, podName) {
+		return jsonError(http.StatusForbidden, accessDenied)
 	}
-
-	patterns := access.GetAuthorizedPatterns(userClaims.ID)
-	if !access.NamespaceVisible(patterns, namespace) {
-		return echo.NewHTTPError(http.StatusForbidden, map[string]string{"error": "Access Denied"})
-	}
-	if access.PodAllowed(patterns, namespace, podName) {
-		return nil
-	}
-	return echo.NewHTTPError(http.StatusForbidden, map[string]string{"error": "Access Denied"})
+	return nil
 }
 
 func (s *Server) handlePodLogs(c echo.Context) error {
