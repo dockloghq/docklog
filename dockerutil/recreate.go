@@ -37,8 +37,9 @@ type RecreateResult struct {
 }
 
 // RecreateContainer replaces a container with a new one built from the same
-// configuration. The old container is renamed and kept until the replacement
-// works; on any failure it is restored under its original name.
+// configuration. Settings that came from the old image follow the current image
+// instead. The old container is renamed and kept until the replacement works;
+// on any failure it is restored under its original name.
 func RecreateContainer(ctx context.Context, cli *client.Client, old container.InspectResponse, opts RecreateOptions) (RecreateResult, error) {
 	name := strings.TrimPrefix(old.Name, "/")
 	result := RecreateResult{Name: name}
@@ -47,6 +48,15 @@ func RecreateContainer(ctx context.Context, cli *client.Client, old container.In
 	}
 	if old.HostConfig.AutoRemove {
 		return result, ErrAutoRemove
+	}
+
+	config, host := replacementConfig(old), replacementHostConfig(old)
+	// Read the old image before anything changes: Docker may delete it together
+	// with the old container.
+	if image, err := cli.ImageInspect(ctx, old.Image); err == nil && image.Config != nil {
+		dropImageDefaults(config, host, image.Config)
+	} else {
+		result.Warning = "The settings of the old image could not be read, so its variables and start command were kept."
 	}
 
 	wasRunning := old.State != nil && old.State.Running
@@ -96,8 +106,8 @@ func RecreateContainer(ctx context.Context, cli *client.Client, old container.In
 	primary, extra := splitNetworks(old)
 	created, err := cli.ContainerCreate(ctx, client.ContainerCreateOptions{
 		Name:             name,
-		Config:           replacementConfig(old),
-		HostConfig:       replacementHostConfig(old),
+		Config:           config,
+		HostConfig:       host,
 		NetworkingConfig: primary,
 	})
 	if err != nil {
@@ -125,7 +135,7 @@ func RecreateContainer(ctx context.Context, cli *client.Client, old container.In
 
 	result.ID = createdID
 	if _, err := cli.ContainerRemove(ctx, old.ID, client.ContainerRemoveOptions{}); err != nil {
-		result.Warning = fmt.Sprintf("The old container could not be removed and is still present as %s: %v", backupName, err)
+		result.Warning = strings.TrimSpace(fmt.Sprintf("%s The old container could not be removed and is still present as %s: %v", result.Warning, backupName, err))
 	}
 	return result, nil
 }

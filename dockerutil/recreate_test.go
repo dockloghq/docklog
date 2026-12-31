@@ -16,7 +16,8 @@ import (
 
 const oldContainer = `{"Id":"aaaaaaaaaaaaaaaa","Name":"/db","RestartCount":0,
 "State":{"Running":true},
-"Config":{"Image":"postgres:16","Hostname":"aaaaaaaaaaaa"},
+"Image":"sha256:old",
+"Config":{"Image":"postgres:16","Hostname":"aaaaaaaaaaaa","Env":["PG_MAJOR=16","TZ=UTC"]},
 "HostConfig":{"NetworkMode":"front","Binds":["conf:/etc/conf"]},
 "Mounts":[{"Type":"volume","Name":"conf","Destination":"/etc/conf","RW":true},{"Type":"volume","Name":"anon1","Destination":"/data","RW":true}],
 "NetworkSettings":{"Networks":{
@@ -47,6 +48,9 @@ func (f *fakeDocker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch {
+	case strings.Contains(call, "/images/"):
+		_, _ = io.WriteString(w, `{"Id":"sha256:old","Config":{"Env":["PG_MAJOR=16"]}}`)
+		return
 	case strings.HasSuffix(call, "/json"):
 		_, _ = io.WriteString(w, strings.Replace(oldContainer, "/db", "/"+f.oldName, 1))
 		return
@@ -103,6 +107,9 @@ func TestRecreateKeepsNetworksAndVolumes(t *testing.T) {
 	if f.createBody["Hostname"] != "" {
 		t.Errorf("old container ID kept as hostname: %v", f.createBody["Hostname"])
 	}
+	if env, _ := json.Marshal(f.createBody["Env"]); string(env) != `["TZ=UTC"]` {
+		t.Errorf("env = %s, want only the user's variable", env)
+	}
 	front, _ := json.Marshal(f.createBody["NetworkingConfig"])
 	if !strings.Contains(string(front), `"Aliases":["web"]`) {
 		t.Errorf("primary network = %s", front)
@@ -137,5 +144,15 @@ func TestRecreateRefusesAutoRemove(t *testing.T) {
 	old.Container.HostConfig.AutoRemove = true
 	if _, err := RecreateContainer(context.Background(), cli, old.Container, RecreateOptions{}); !errors.Is(err, ErrAutoRemove) {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestRecreateWarnsWithoutOldImage(t *testing.T) {
+	f, res, err := runRecreate(t, "GET /images/")
+	if err != nil || res.Warning == "" {
+		t.Fatalf("warning = %q, err = %v", res.Warning, err)
+	}
+	if env, _ := json.Marshal(f.createBody["Env"]); string(env) != `["PG_MAJOR=16","TZ=UTC"]` {
+		t.Errorf("env = %s, want everything kept", env)
 	}
 }

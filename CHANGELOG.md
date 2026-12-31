@@ -56,6 +56,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Docker library**: The old `github.com/docker/docker` module and its open security alerts are gone.
 
 ### 🐛 Fixes
+- **Recreate after a pull**: The new container uses the new image's default variables, start command, health check and labels. It kept those of the old image before. Values you set yourself stay.
 - **Restricted Kubernetes users**: A pattern such as `prod/api-*` now lists those pods. It showed nothing before.
 - **Failed pulls**: A pull that Docker refuses at once, for example for a missing tag, is now in the audit log too.
 - **Container list**: A long image id no longer pushes the action buttons out of view.
