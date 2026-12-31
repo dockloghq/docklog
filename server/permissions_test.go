@@ -26,6 +26,7 @@ import (
 type permissionEnv struct {
 	t         *testing.T
 	server    *Server
+	api       *echo.Group
 	mu        sync.Mutex
 	mutations []string
 	audits    []string
@@ -87,6 +88,7 @@ func newPermissionEnv(t *testing.T) *permissionEnv {
 		env.audits = append(env.audits, strings.Join([]string{username, action, resource, status}, " "))
 	}})
 	api := env.server.echo.Group("/api")
+	env.api = api
 	env.server.setupAPIMiddleware(api)
 	env.server.registerSystemRoutes(api)
 	env.server.registerContainerRoutes(api)

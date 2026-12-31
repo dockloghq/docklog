@@ -54,6 +54,10 @@ Pruning storage or deleting an image, volume or network needs `can_view_system`,
 
 Compacting the database, updating DockLog and saving the shared default preferences are for administrators only.
 
+## 💾 Saved Logs
+
+With `LOG_ARCHIVE=true`, DockLog writes container logs to `log-archive` next to its database. The files are not encrypted, so protect the data volume. A user can open the saved log of a removed container only if its name matches one of their patterns.
+
 ## 🕵️ Audit Logging
 
 DockLog records all sensitive actions in the `audit_logs` table. Entries are deleted after 90 days; set `AUDIT_RETENTION_DAYS` to keep them for a shorter or longer time.

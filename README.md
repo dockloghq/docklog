@@ -228,6 +228,9 @@ When `RUNTIME_MODE` is `kubernetes` or `both`:
 | `DB_PATH`            | SQLite database path                                                                                    | `/app/data/docklog.db` in the image |
 | `STATS_RETENTION_DAYS` | Days to keep CPU and memory history                                                                     | `7`                           |
 | `AUDIT_RETENTION_DAYS` | Days to keep the audit log and the alert history                                                        | `90`                          |
+| `LOG_ARCHIVE`        | Save container logs, so that they stay readable after a container is recreated or removed (Docker only) | `false`                       |
+| `LOG_ARCHIVE_DAYS`   | Days to keep the log of a removed container                                                             | `14`                          |
+| `LOG_ARCHIVE_MAX_MB` | Disk space for saved logs. The oldest lines are deleted first                                           | `1024`                        |
 | `PORT`               | HTTP listen port                                                                                        | `8000`                        |
 | `DOCKER_HOST`        | Docker daemon socket                                                                                    | `unix:///var/run/docker.sock` |
 | `RUNTIME_MODE`       | Runtime backend mode (`docker`, `kubernetes`, `both`). Controls which APIs and UI sections are enabled. | `docker`                      |
@@ -497,7 +500,6 @@ Recommended:
 
 # 🛣️ Roadmap
 
-- Log retention controls
 - Multi-host support
 - External authentication providers
 

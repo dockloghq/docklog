@@ -24,6 +24,10 @@ services:
       - TRUST_PROXY=${TRUST_PROXY:-false}
       - DEBUG_MODE=${DEBUG_MODE:-false}
       - HOST_PROC=/host/proc
+      # Set to true to keep the logs of recreated and removed containers in ./data
+      - LOG_ARCHIVE=${LOG_ARCHIVE:-false}
+      - LOG_ARCHIVE_DAYS=${LOG_ARCHIVE_DAYS:-14}
+      - LOG_ARCHIVE_MAX_MB=${LOG_ARCHIVE_MAX_MB:-1024}
       # For Kubernetes, add docker-compose.k8s.yaml (see the top of that file)
       - RUNTIME_MODE=${RUNTIME_MODE:-docker}
       - K8S_NAMESPACES=${K8S_NAMESPACES:-}

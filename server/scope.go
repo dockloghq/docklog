@@ -7,6 +7,7 @@ import (
 	"docklog/access"
 	"docklog/config"
 	"docklog/containers"
+	"docklog/logarchive"
 	"docklog/models"
 
 	"github.com/labstack/echo/v4"
@@ -101,6 +102,21 @@ func (s *Server) openForAction(c echo.Context, action, id string) (target, error
 		s.auditRequest(c, action, found.Name, "Forbidden", "Container access denied")
 	}
 	return found, err
+}
+
+// openArchive finds the saved log of a removed container that the user may see.
+func (s *Server) openArchive(c echo.Context) (logarchive.Meta, error) {
+	if s.logArchive == nil {
+		return logarchive.Meta{}, jsonError(http.StatusNotFound, "Saved logs are turned off.")
+	}
+	meta, err := s.logArchive.Get(c.Param("id"))
+	if err != nil {
+		return meta, jsonError(http.StatusNotFound, "There is no saved log for this container.")
+	}
+	if !scopeOf(requestClaims(c)).allows(meta.Name) {
+		return meta, jsonError(http.StatusForbidden, accessDenied)
+	}
+	return meta, nil
 }
 
 func jsonError(status int, message string) error {

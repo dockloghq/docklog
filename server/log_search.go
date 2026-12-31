@@ -1,7 +1,6 @@
 package server
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -23,7 +22,6 @@ const (
 	defaultLogSearchLimit = 500
 	maxLogSearchLimit     = 2000
 	maxLogSearchQuery     = 512
-	maxLogSearchLine      = 64 * 1024
 	logSearchTimeout      = 60 * time.Second
 )
 
@@ -73,6 +71,15 @@ type logSearch struct {
 }
 
 func parseLogSearch(c echo.Context) (*logSearch, error) {
+	search, err := parseLogFilter(c)
+	if err == nil && search.pattern == nil && search.level == "" && search.since.IsZero() && search.until.IsZero() {
+		return nil, errors.New("Enter search text or choose a filter")
+	}
+	return search, err
+}
+
+// parseLogFilter is parseLogSearch where no filter means every line.
+func parseLogFilter(c echo.Context) (*logSearch, error) {
 	search := &logSearch{limit: defaultLogSearchLimit, level: c.QueryParam("level")}
 
 	query := c.QueryParam("q")
@@ -109,10 +116,6 @@ func parseLogSearch(c echo.Context) (*logSearch, error) {
 	if !search.since.IsZero() && !search.until.IsZero() && search.since.After(search.until) {
 		return nil, errors.New("since must be before until")
 	}
-	if search.pattern == nil && search.level == "" && search.since.IsZero() && search.until.IsZero() {
-		return nil, errors.New("Enter search text or choose a filter")
-	}
-
 	if limit, err := strconv.Atoi(c.QueryParam("limit")); err == nil && limit > 0 {
 		search.limit = min(limit, maxLogSearchLimit)
 	}
@@ -180,39 +183,6 @@ func (l *logSearch) result(partial bool) logSearchResult {
 	return logSearchResult{Lines: lines, Matched: l.matched, Scanned: l.scanned, Partial: partial}
 }
 
-// lineSplitter joins log frames into lines. Very long lines are cut, not dropped.
-type lineSplitter struct {
-	pending []byte
-	emit    func(string)
-}
-
-func (l *lineSplitter) Write(p []byte) (int, error) {
-	size := len(p)
-	for len(p) > 0 {
-		end := bytes.IndexByte(p, '\n')
-		chunk := p
-		if end >= 0 {
-			chunk = p[:end]
-		}
-		if room := maxLogSearchLine - len(l.pending); room > 0 {
-			l.pending = append(l.pending, chunk[:min(room, len(chunk))]...)
-		}
-		if end < 0 {
-			break
-		}
-		l.flush()
-		p = p[end+1:]
-	}
-	return size, nil
-}
-
-func (l *lineSplitter) flush() {
-	if len(l.pending) > 0 {
-		l.emit(string(l.pending))
-		l.pending = l.pending[:0]
-	}
-}
-
 // runLogSearch opens a log with open, sends every line through the search and
 // answers the request.
 func runLogSearch(c echo.Context, search *logSearch, format func(string) string, open func(context.Context) (io.ReadCloser, bool, error)) error {
@@ -232,7 +202,7 @@ func runLogSearch(c echo.Context, search *logSearch, format func(string) string,
 	}
 	defer reader.Close()
 
-	lines := &lineSplitter{emit: func(line string) {
+	lines := &dockerutil.LineSplitter{Emit: func(line string) {
 		if format != nil {
 			line = format(line)
 		}
@@ -246,7 +216,7 @@ func runLogSearch(c echo.Context, search *logSearch, format func(string) string,
 	} else {
 		_, err = io.Copy(lines, reader)
 	}
-	lines.flush()
+	lines.Flush()
 
 	if c.Request().Context().Err() != nil {
 		return nil // the browser stopped waiting

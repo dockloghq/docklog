@@ -112,6 +112,8 @@
         </div>
       </div>
 
+      <router-link v-if="dockerEnabled()" to="/logs/removed" class="removed-link">Logs of removed containers</router-link>
+
       <div class="resource-list tree-resource-list">
         <!-- DOCKER RUNTIME: STANDALONE DOCKER CONTAINERS ONLY -->
         <template v-if="dockerEnabled() && activeRuntime === 'docker'">
@@ -2345,4 +2347,15 @@ watch(() => route.query, syncStateFromUrl, { immediate: true });
   color: #c084fc;
 }
 
+
+.removed-link {
+  padding: 0.5rem 1rem;
+  color: var(--accent);
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+.removed-link:hover {
+  text-decoration: underline;
+}
 </style>

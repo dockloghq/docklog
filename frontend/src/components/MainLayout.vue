@@ -1343,6 +1343,11 @@ const allNavigationPages = computed(() => {
   pages.push(
     { name: "Live Logs", desc: "Real-time streaming container logs", path: "/logs", iconType: "logs", keywords: "logs stream console stdout stderr" }
   );
+  if (dockerEnabled()) {
+    pages.push(
+      { name: "Removed Containers", desc: "Saved logs of recreated or removed containers", path: "/logs/removed", iconType: "logs", keywords: "logs saved archive removed deleted recreated old history" }
+    );
+  }
   if (canViewSystem.value) {
     pages.push(
       { name: "System Health", desc: "Host CPU, memory and resource metrics", path: "/health", iconType: "health", keywords: "health cpu ram memory system metrics load" }

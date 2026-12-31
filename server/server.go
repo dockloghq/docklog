@@ -11,6 +11,7 @@ import (
 	"docklog/cli"
 	"docklog/config"
 	appk8s "docklog/k8s"
+	"docklog/logarchive"
 	appmiddleware "docklog/middleware"
 	"docklog/seed"
 	"docklog/services"
@@ -24,6 +25,8 @@ import (
 type Server struct {
 	echo *echo.Echo
 	deps Deps
+	// logArchive is nil unless LOG_ARCHIVE is on.
+	logArchive *logarchive.Store
 }
 
 func (s *Server) Echo() *echo.Echo {
@@ -131,6 +134,8 @@ func (s *Server) Run(rt cli.Runtime) error {
 	if config.DockerEnabled() {
 		s.registerContainerRoutes(api)
 		s.registerSwarmRoutes(api)
+		s.startLogArchive()
+		s.registerLogArchiveRoutes(api)
 	}
 	s.registerK8sRoutes(api)
 	if config.KubernetesEnabled() {

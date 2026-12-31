@@ -1,6 +1,7 @@
 package server
 
 import (
+	"docklog/dockerutil"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -100,12 +101,12 @@ func TestContainerLogSearchReadsTheWholeLog(t *testing.T) {
 
 func TestLogSearchSplitsLinesAcrossFrames(t *testing.T) {
 	var lines []string
-	splitter := &lineSplitter{emit: func(line string) { lines = append(lines, line) }}
-	for _, frame := range []string{"one\ntw", "o\n", strings.Repeat("x", maxLogSearchLine+10), "\nlast"} {
+	splitter := &dockerutil.LineSplitter{Emit: func(line string) { lines = append(lines, line) }}
+	for _, frame := range []string{"one\ntw", "o\n", strings.Repeat("x", 64*1024+10), "\nlast"} {
 		_, _ = splitter.Write([]byte(frame))
 	}
-	splitter.flush()
-	if len(lines) != 4 || lines[1] != "two" || len(lines[2]) != maxLogSearchLine || lines[3] != "last" {
+	splitter.Flush()
+	if len(lines) != 4 || lines[1] != "two" || len(lines[2]) != 64*1024 || lines[3] != "last" {
 		t.Fatalf("got %d lines", len(lines))
 	}
 }

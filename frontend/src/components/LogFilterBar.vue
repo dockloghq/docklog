@@ -19,7 +19,7 @@
     </button>
     <span class="filter-status" :class="{ failed: error }" role="status">{{ status }}</span>
     <button v-if="result || hasFilter(filter)" type="button" class="filter-clear" @click="$emit('clear')">
-      {{ result ? "Back to live" : "Clear" }}
+      {{ result ? clearLabel : "Clear" }}
     </button>
   </div>
 </template>
@@ -33,7 +33,8 @@ const props = defineProps({
   result: { type: Object, default: null },
   searching: Boolean,
   error: { type: String, default: "" },
-  loadedMatches: { type: Number, default: 0 },
+  loadedMatches: { type: Number, default: null },
+  clearLabel: { type: String, default: "Back to live" },
 });
 const emit = defineEmits(["update:filter", "search", "clear"]);
 
@@ -50,7 +51,7 @@ const status = computed(() => {
     const stopped = partial ? " Stopped after 60 seconds, so newer lines may be missing. Choose a shorter time range." : "";
     return `${count(matched)} matches in ${count(scanned)} lines${shown}.${stopped}`;
   }
-  return hasFilter(props.filter) ? `${count(props.loadedMatches)} matches in the loaded lines` : "";
+  return hasFilter(props.filter) && props.loadedMatches !== null ? `${count(props.loadedMatches)} matches in the loaded lines` : "";
 });
 </script>
 

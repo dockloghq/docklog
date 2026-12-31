@@ -76,6 +76,12 @@ const routes = [
     meta: { requiresAuth: true, layout: 'main', title: 'Live Log Stream' }
   },
   {
+    path: '/logs/removed',
+    name: 'SavedLogs',
+    component: () => import('../views/SavedLogs.vue'),
+    meta: { requiresAuth: true, layout: 'main', title: 'Removed Containers', requiresDocker: true }
+  },
+  {
     path: '/shell',
     name: 'Shell',
     component: () => import('../views/Shell.vue'),
