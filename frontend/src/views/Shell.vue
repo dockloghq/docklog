@@ -247,11 +247,11 @@ function connectWebSocket() {
     scheduleReconnect();
   };
 
-  socket.onclose = () => {
+  socket.onclose = (event) => {
     isConnecting.value = false;
     isConnected.value = false;
     sessionEnded.value = true;
-    terminal?.writeln("\r\n\x1b[1;33m[DockLog]\x1b[0m Shell session closed.");
+    terminal?.writeln(`\r\n\x1b[1;33m[DockLog]\x1b[0m ${event.code === 1008 ? "Your access to this shell was removed." : "Shell session closed."}`);
   };
 }
 

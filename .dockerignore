@@ -41,6 +41,7 @@ data
 *.db-journal
 *.db-shm
 *.db-wal
+.docklog_secret_key
 
 # Docs, marketing assets, and dev scripts (not in runtime image)
 README.md

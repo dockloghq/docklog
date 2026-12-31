@@ -6,8 +6,6 @@ import (
 	"strings"
 )
 
-const defaultSecretKey = "secret-key-change-this"
-
 var (
 	AuthDisabled bool
 	CanStart     bool
@@ -28,25 +26,6 @@ var (
 	SecretKey     []byte
 	TrustProxy   bool
 )
-
-func InitSecretKey() {
-	key := os.Getenv("SECRET_KEY")
-	if key == "" {
-		key = defaultSecretKey
-	}
-	SecretKey = []byte(key)
-
-	if AuthDisabled {
-		return
-	}
-	if key == defaultSecretKey {
-		env := os.Getenv("ENV")
-		if env == "production" || os.Getenv("GO_ENV") == "production" {
-			log.Fatalf("SECRET_KEY must be set in production")
-		}
-		log.Println("WARNING: Using default SECRET_KEY. Set the SECRET_KEY environment variable before deploying.")
-	}
-}
 
 func LoadActionFlags() {
 	getEnvBool := func(key string, defaultVal bool) bool {

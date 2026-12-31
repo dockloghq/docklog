@@ -85,7 +85,7 @@ jobs:
           fi
 
           if [ -z "$VERSION" ]; then
-            VERSION="1.1.0"
+            VERSION="1.1.1"
           fi
 
           echo "Resolved version: $VERSION"

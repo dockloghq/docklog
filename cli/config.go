@@ -48,7 +48,7 @@ func PrintConfig(rt Runtime) {
 	if secret := strings.TrimSpace(os.Getenv("SECRET_KEY")); secret != "" {
 		fmt.Println("  secret_key           (set)")
 	} else {
-		fmt.Println("  secret_key           (default; change in production)")
+		fmt.Println("  secret_key           (not set; a generated key is stored next to the database)")
 	}
 }
 

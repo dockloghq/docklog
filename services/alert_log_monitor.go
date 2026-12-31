@@ -14,6 +14,9 @@ import (
 	"github.com/moby/moby/client"
 )
 
+// logResumeWindow limits how far back a returning container's log is read.
+const logResumeWindow = 10 * time.Minute
+
 type logTailState struct {
 	cancel context.CancelFunc
 }
@@ -30,8 +33,14 @@ func runLogAlertMonitor(cli *client.Client, engine *AlertEngine) {
 	active := map[string]*logTailState{}
 	var mu sync.Mutex
 	tracker := newOccurrenceTracker()
+	// Where to resume a container's log after its stream ended.
+	endedAt := map[string]time.Time{}
+	lastRefresh := time.Now()
 
 	refresh := func() {
+		started := time.Now()
+		defer func() { lastRefresh = started }()
+
 		rules := engine.rulesBySource(models.AlertSourceLogs)
 		if len(rules) == 0 {
 			mu.Lock()
@@ -78,9 +87,32 @@ func runLogAlertMonitor(cli *client.Client, engine *AlertEngine) {
 			if _, ok := active[id]; ok {
 				continue
 			}
+			since, resumed := endedAt[id]
+			if !resumed {
+				since = lastRefresh
+			}
+			delete(endedAt, id)
+
 			tailCtx, cancel := context.WithCancel(context.Background())
-			active[id] = &logTailState{cancel: cancel}
-			go tailLogsForAlerts(tailCtx, cli, engine, tracker, id)
+			state := &logTailState{cancel: cancel}
+			active[id] = state
+			go func() {
+				tailLogsForAlerts(tailCtx, cli, engine, tracker, id, since)
+				// Docker ends the stream when the container stops. Free the slot so
+				// the next refresh follows the container again if it is back.
+				cancel()
+				mu.Lock()
+				defer mu.Unlock()
+				if active[id] == state {
+					delete(active, id)
+					endedAt[id] = time.Now()
+				}
+			}()
+		}
+		for id, at := range endedAt {
+			if time.Since(at) > logResumeWindow {
+				delete(endedAt, id)
+			}
 		}
 		mu.Unlock()
 	}
@@ -93,7 +125,7 @@ func runLogAlertMonitor(cli *client.Client, engine *AlertEngine) {
 	}
 }
 
-func tailLogsForAlerts(ctx context.Context, cli *client.Client, engine *AlertEngine, tracker *occurrenceTracker, containerID string) {
+func tailLogsForAlerts(ctx context.Context, cli *client.Client, engine *AlertEngine, tracker *occurrenceTracker, containerID string, since time.Time) {
 	inspect, err := cli.ContainerInspect(ctx, containerID, client.ContainerInspectOptions{})
 	if err != nil {
 		return
@@ -112,7 +144,7 @@ func tailLogsForAlerts(ctx context.Context, cli *client.Client, engine *AlertEng
 		ShowStdout: true,
 		ShowStderr: true,
 		Follow:     true,
-		Tail:       "50",
+		Since:      since.Format(time.RFC3339Nano),
 		Timestamps: false,
 	})
 	if err != nil {

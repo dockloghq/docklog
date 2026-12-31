@@ -24,7 +24,7 @@
 <p align="center">
   <img src="https://img.shields.io/docker/pulls/aimldev/docklog" alt="Docker Pulls">
   <img src="https://img.shields.io/github/license/dockloghq/docklog" alt="License">
-  <img src="https://img.shields.io/badge/version-1.1.0-0891b2" alt="Version">
+  <img src="https://img.shields.io/badge/version-1.1.1-0891b2" alt="Version">
   <img src="https://img.shields.io/badge/Backend-Go-00add8" alt="Backend">
   <img src="https://img.shields.io/badge/Frontend-Vue--3-42b883" alt="Frontend">
   <img src="https://img.shields.io/github/stars/dockloghq/docklog?style=social" alt="GitHub Stars">
@@ -223,7 +223,7 @@ When `RUNTIME_MODE` is `kubernetes` or `both`:
 
 | Variable             | Description                                                                                             | Default                       |
 | -------------------- | ------------------------------------------------------------------------------------------------------- | ----------------------------- |
-| `SECRET_KEY`         | JWT signing secret. **Required in production.**                                                         | `secret-key-change-this`      |
+| `SECRET_KEY`         | JWT signing secret. **Required in production.** If empty, a key is generated next to the database.      | *(generated)*                 |
 | `DB_PATH`            | SQLite database path                                                                                    | `docklog.db`                  |
 | `PORT`               | HTTP listen port                                                                                        | `8000`                        |
 | `DOCKER_HOST`        | Docker daemon socket                                                                                    | `unix:///var/run/docker.sock` |

@@ -24,6 +24,7 @@ go.work
 *.db-journal
 *.db-shm
 *.db-wal
+.docklog_secret_key
 data/
 
 # Frontend

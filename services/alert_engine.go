@@ -33,7 +33,7 @@ type AlertEngine struct {
 	sharedEventTracker    *occurrenceTracker
 	sharedK8sEventTracker *occurrenceTracker
 	recoveryMu         sync.Mutex
-	recoveryState      map[string]models.AlertRule
+	recoveryState      map[string]pendingRecovery
 	metricTracker      *metricBreachTracker
 
 	host string
@@ -51,7 +51,7 @@ func NewAlertEngine(repo *repositories.AlertRepository, notifications *Notificat
 		queue:                 make(chan queuedAlert, alertQueueSize),
 		sharedEventTracker:    newOccurrenceTracker(),
 		sharedK8sEventTracker: newOccurrenceTracker(),
-		recoveryState:         make(map[string]models.AlertRule),
+		recoveryState:         make(map[string]pendingRecovery),
 		metricTracker:         newMetricBreachTracker(),
 		host:                  host,
 	}
@@ -249,6 +249,15 @@ func (e *AlertEngine) Emit(rule models.AlertRule, alert models.AlertNotification
 	}
 }
 
+// suppressionMessage is what the cooldown compares. Metric messages contain the
+// current reading, which would make every alert look new.
+func suppressionMessage(alert models.AlertNotification) string {
+	if alert.Source == models.AlertSourceMetrics {
+		return ""
+	}
+	return alert.Message
+}
+
 func (e *AlertEngine) tryFire(rule models.AlertRule, alert models.AlertNotification) {
 	if alert.Host == "" {
 		alert.Host = e.host
@@ -258,7 +267,7 @@ func (e *AlertEngine) tryFire(rule models.AlertRule, alert models.AlertNotificat
 	}
 
 	allowed, reason := e.suppressor.allow(
-		rule.RuleKey, alert.Container, alert.Message,
+		rule.RuleKey, alert.Container, suppressionMessage(alert),
 		rule.CooldownMinutes, rule.MaxPerHour, rule.GroupWindowMinutes, alert.Recovery,
 	)
 	status := models.AlertStatusFired

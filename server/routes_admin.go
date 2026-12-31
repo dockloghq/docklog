@@ -32,7 +32,7 @@ func (s *Server) registerAdminRoutes(r *echo.Group) {
 		var total int
 		db.DB.QueryRow("SELECT COUNT(*) FROM users").Scan(&total)
 
-		rows, err := db.DB.Query("SELECT id, username, is_admin, can_start, can_stop, can_restart, can_delete, can_shell, is_restricted_access, allowed_containers, is_active FROM users LIMIT ? OFFSET ?", limit, offset)
+		rows, err := db.DB.Query("SELECT id, username, is_admin, can_start, can_stop, can_restart, can_delete, can_shell, COALESCE(can_view_system, 0), is_restricted_access, allowed_containers, is_active FROM users LIMIT ? OFFSET ?", limit, offset)
 		if err != nil {
 			log.Printf("Failed to query users: %v", err)
 			return c.JSON(http.StatusInternalServerError, map[string]string{"error": "Failed to fetch users: " + err.Error()})
@@ -42,8 +42,8 @@ func (s *Server) registerAdminRoutes(r *echo.Group) {
 		for rows.Next() {
 			var id int
 			var username, allowedContainers string
-			var isAdmin, canStart, canStop, canRestart, canDelete, canShell, isRestricted, isActive bool
-			if err := rows.Scan(&id, &username, &isAdmin, &canStart, &canStop, &canRestart, &canDelete, &canShell, &isRestricted, &allowedContainers, &isActive); err != nil {
+			var isAdmin, canStart, canStop, canRestart, canDelete, canShell, canViewSystem, isRestricted, isActive bool
+			if err := rows.Scan(&id, &username, &isAdmin, &canStart, &canStop, &canRestart, &canDelete, &canShell, &canViewSystem, &isRestricted, &allowedContainers, &isActive); err != nil {
 				log.Printf("Failed to scan user row: %v", err)
 				continue
 			}
@@ -56,6 +56,7 @@ func (s *Server) registerAdminRoutes(r *echo.Group) {
 				"can_restart":          canRestart,
 				"can_delete":           canDelete,
 				"can_shell":            canShell,
+				"can_view_system":      isAdmin || canViewSystem,
 				"is_restricted_access": isRestricted,
 				"allowed_containers":   allowedContainers,
 				"is_active":            isActive,
@@ -106,7 +107,8 @@ func (s *Server) registerAdminRoutes(r *echo.Group) {
 		)
 		isRestricted := c.FormValue("is_restricted_access") == "true"
 		allowedContainers := c.FormValue("allowed_containers")
-		if allowedContainers == "" {
+		// A restricted user with no patterns sees nothing, never everything.
+		if allowedContainers == "" && !isRestricted {
 			allowedContainers = ".*"
 		}
 
@@ -114,8 +116,8 @@ func (s *Server) registerAdminRoutes(r *echo.Group) {
 		if err != nil {
 			return c.JSON(http.StatusBadRequest, map[string]string{"error": "Password is too long or invalid. Please use a shorter password."})
 		}
-		_, err = db.DB.Exec("INSERT INTO users (username, password, is_admin, can_start, can_stop, can_restart, can_delete, can_shell, is_restricted_access, allowed_containers, password_changed, is_active) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-			username, string(h), false, canStart, canStop, canRestart, canDelete, canShell, isRestricted, allowedContainers, true, true)
+		_, err = db.DB.Exec("INSERT INTO users (username, password, is_admin, can_start, can_stop, can_restart, can_delete, can_shell, can_view_system, is_restricted_access, allowed_containers, password_changed, is_active) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+			username, string(h), false, canStart, canStop, canRestart, canDelete, canShell, c.FormValue("can_view_system") == "true", isRestricted, allowedContainers, true, true)
 		if err != nil {
 			return c.JSON(http.StatusBadRequest, map[string]string{"error": "User already exists"})
 		}
@@ -134,7 +136,13 @@ func (s *Server) registerAdminRoutes(r *echo.Group) {
 		isRestricted := c.FormValue("is_restricted_access") == "true"
 		allowedContainers := c.FormValue("allowed_containers")
 
-		_, err := db.DB.Exec("UPDATE users SET can_start = ?, can_stop = ?, can_restart = ?, can_delete = ?, can_shell = ?, is_restricted_access = ?, allowed_containers = ? WHERE id = ?", canStart, canStop, canRestart, canDelete, canShell, isRestricted, allowedContainers, id)
+		// Clients that predate this permission do not send it; keep the stored value.
+		var canViewSystem interface{}
+		if form, err := c.FormParams(); err == nil && form.Has("can_view_system") {
+			canViewSystem = form.Get("can_view_system") == "true"
+		}
+
+		_, err := db.DB.Exec("UPDATE users SET can_start = ?, can_stop = ?, can_restart = ?, can_delete = ?, can_shell = ?, can_view_system = COALESCE(?, can_view_system, 0), is_restricted_access = ?, allowed_containers = ? WHERE id = ?", canStart, canStop, canRestart, canDelete, canShell, canViewSystem, isRestricted, allowedContainers, id)
 		if err != nil {
 			return err
 		}

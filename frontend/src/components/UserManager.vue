@@ -570,6 +570,7 @@
                     v-for="action in actionRights"
                     :key="action.key"
                     class="right-card"
+                    :title="action.title"
                     :class="{
                       checked:
                         activeUser[action.field] ||
@@ -758,12 +759,21 @@ const baseActionRights = [
   { key: "delete", label: "Delete", field: "can_delete", createField: "canDelete" },
 ];
 
+const viewSystemRight = {
+  key: "system",
+  label: "System stats",
+  title: "View host stats, Docker storage and Swarm nodes",
+  field: "can_view_system",
+  createField: "canViewSystem",
+};
+
 const actionRights = computed(() => {
   if (!envShellPermission.value) {
-    return baseActionRights;
+    return [...baseActionRights, viewSystemRight];
   }
   return [
     ...baseActionRights,
+    viewSystemRight,
     { key: "shell", label: "Shell", field: "can_shell", createField: "canShell" },
   ];
 });
@@ -785,6 +795,7 @@ const newUser = ref({
   canRestart: true,
   canDelete: false,
   canShell: false,
+  canViewSystem: false,
 });
 const editingUser = ref({});
 const resetTargetUser = ref(null);
@@ -901,6 +912,7 @@ const permissionTooltip = (u) => {
   if (u.can_restart) perms.push("RESTART");
   if (u.can_delete) perms.push("DELETE");
   if (envShellPermission.value && u.can_shell) perms.push("SHELL");
+  if (u.can_view_system) perms.push("SYSTEM STATS");
   return perms.length ? perms.join(", ") : "Read-only access";
 };
 const isRestricted = computed(() =>
@@ -1124,6 +1136,7 @@ const createUser = async () => {
     formData.append("can_restart", newUser.value.canRestart ? "true" : "false");
     formData.append("can_delete", newUser.value.canDelete ? "true" : "false");
     formData.append("can_shell", newUser.value.canShell ? "true" : "false");
+    formData.append("can_view_system", newUser.value.canViewSystem ? "true" : "false");
     formData.append(
       "is_restricted_access",
       newUser.value.is_restricted ? "true" : "false",
@@ -1152,6 +1165,7 @@ const createUser = async () => {
         canRestart: true,
         canDelete: false,
         canShell: false,
+  canViewSystem: false,
         is_restricted: false,
         allowed_containers: ".*",
       };
@@ -1251,6 +1265,7 @@ const updatePermissions = async () => {
     formData.append("can_restart", editingUser.value.can_restart ? "true" : "false");
     formData.append("can_delete", editingUser.value.can_delete ? "true" : "false");
     formData.append("can_shell", editingUser.value.can_shell ? "true" : "false");
+    formData.append("can_view_system", editingUser.value.can_view_system ? "true" : "false");
     formData.append(
       "is_restricted_access",
       editingUser.value.is_restricted_access ? "true" : "false",

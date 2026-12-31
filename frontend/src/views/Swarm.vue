@@ -49,6 +49,7 @@
               <span class="pill-count">{{ swarmServices.length }}</span>
             </button>
             <button
+              v-if="canViewSystem"
               type="button"
               class="filter-pill"
               :class="{ active: activeTab === 'nodes' }"
@@ -73,8 +74,8 @@
               <span class="summary-dot"></span>
               <span>{{ swarmOverview.running_tasks_count }} Running</span>
             </span>
-            <span class="summary-sep">|</span>
-            <span class="summary-nodes">
+            <span v-if="canViewSystem" class="summary-sep">|</span>
+            <span v-if="canViewSystem" class="summary-nodes">
               <strong>{{ swarmOverview.managers_count }}</strong> Mgr · <strong>{{ swarmOverview.workers_count }}</strong> Wkr
             </span>
           </div>
@@ -745,6 +746,7 @@ import {
   sharedState,
   showToast,
   userCanRestart,
+  userCanViewSystem,
   userCanDelete,
   splitImageRef,
   buildPaginationPages,
@@ -793,6 +795,8 @@ const isSwarmActive = computed(() => {
 const isAdmin = computed(() => {
   return sharedState.currentUser?.is_admin === true || sharedState.isAuthDisabled;
 });
+
+const canViewSystem = computed(() => userCanViewSystem(sharedState.currentUser));
 
 const canRestart = computed(() => {
   return userCanRestart(sharedState.currentUser);

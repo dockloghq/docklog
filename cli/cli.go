@@ -5,16 +5,28 @@ import (
 	"log"
 	"os"
 	"strings"
+
+	"docklog/dockerutil"
 )
 
-// Version is injected dynamically at build time via -ldflags="-X 'docklog/cli.Version=...'".
-// If not injected, it checks the DOCKLOG_VERSION env var, falling back to "1.1.0".
-var Version = func() string {
-	if env := os.Getenv("DOCKLOG_VERSION"); env != "" {
-		return strings.TrimPrefix(env, "v")
+const defaultVersion = "1.1.1"
+
+// Version is set at build time via -ldflags="-X 'docklog/cli.Version=...'". It must
+// be declared without a value: the linker cannot override a computed initializer.
+var Version string
+
+func init() {
+	Version = resolveVersion(Version, os.Getenv("DOCKLOG_VERSION"))
+}
+
+func resolveVersion(injected, env string) string {
+	for _, v := range []string{injected, env} {
+		if v = strings.TrimPrefix(strings.TrimSpace(v), "v"); v != "" {
+			return v
+		}
 	}
-	return "1.1.0"
-}()
+	return defaultVersion
+}
 
 // Runtime holds server mode resolved from CLI arguments.
 type Runtime struct {
@@ -45,6 +57,17 @@ func Dispatch(args []string) (exit bool, code int, rt Runtime) {
 	case "reset-password":
 		if err := RunResetPassword(args[2:]); err != nil {
 			fmt.Fprintf(os.Stderr, "docklog reset-password: %v\n", err)
+			return true, 1, rt
+		}
+		return true, 0, rt
+	case dockerutil.SelfUpdateCommand:
+		// Internal: run by the updater container that DockLog starts for a self-update.
+		if len(args) != 3 {
+			fmt.Fprintf(os.Stderr, "usage: docklog %s <container-id>\n", dockerutil.SelfUpdateCommand)
+			return true, 1, rt
+		}
+		if err := dockerutil.RunSelfUpdate(args[2]); err != nil {
+			fmt.Fprintf(os.Stderr, "docklog %s: %v\n", dockerutil.SelfUpdateCommand, err)
 			return true, 1, rt
 		}
 		return true, 0, rt

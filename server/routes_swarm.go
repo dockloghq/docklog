@@ -45,9 +45,9 @@ func (s *Server) registerSwarmRoutes(r *echo.Group) {
 	r.GET("/swarm/services/:id/logs", s.handleSwarmServiceLogsHistory)
 	r.GET("/swarm/services/:id/logs/download", s.handleSwarmServiceLogsDownload)
 	r.GET("/swarm/services/:id/logs/count", s.handleSwarmServiceLogsCount)
-	r.POST("/swarm/services/:id/scale", s.handleSwarmScaleService)
-	r.DELETE("/swarm/services/:id", s.handleSwarmDeleteService)
-	r.GET("/swarm/nodes", s.handleSwarmListNodes)
+	r.POST("/swarm/services/:id/scale", s.handleSwarmScaleService, s.requireAction("swarm:scale", containerParam, "restart"))
+	r.DELETE("/swarm/services/:id", s.handleSwarmDeleteService, s.requireAction("swarm:delete", containerParam, "remove"))
+	r.GET("/swarm/nodes", s.handleSwarmListNodes, requireSystemView)
 	r.POST("/swarm/nodes/:id/availability", s.handleSwarmUpdateNodeAvailability)
 	r.GET("/swarm/tasks", s.handleSwarmListTasks)
 }
@@ -78,7 +78,12 @@ func (s *Server) handleSwarmOverview(c echo.Context) error {
 		Active:           active,
 		LocalNodeState:   nodeState,
 		ControlAvailable: isManager,
-		NodeID:           nodeID,
+	}
+
+	claims := requestClaims(c)
+	viewSystem := canViewSystem(claims)
+	if viewSystem {
+		overview.NodeID = nodeID
 	}
 
 	if !active || !isManager {
@@ -86,27 +91,45 @@ func (s *Server) handleSwarmOverview(c echo.Context) error {
 	}
 
 	cli := s.deps.Docker
-	nodesRes, err := cli.NodeList(ctx, client.NodeListOptions{})
-	if err == nil {
-		overview.NodesCount = len(nodesRes.Items)
-		for _, n := range nodesRes.Items {
-			if n.Spec.Role == swarm.NodeRoleManager {
-				overview.ManagersCount++
-			} else {
-				overview.WorkersCount++
+	if viewSystem {
+		nodesRes, err := cli.NodeList(ctx, client.NodeListOptions{})
+		if err == nil {
+			overview.NodesCount = len(nodesRes.Items)
+			for _, n := range nodesRes.Items {
+				if n.Spec.Role == swarm.NodeRoleManager {
+					overview.ManagersCount++
+				} else {
+					overview.WorkersCount++
+				}
 			}
 		}
 	}
 
+	// Count only what the user can open in the services and tasks lists.
+	seesAll := config.AuthDisabled || (claims != nil && claims.IsAdmin)
+	var patterns []string
+	if !seesAll && claims != nil {
+		patterns = access.GetAuthorizedPatterns(claims.ID)
+	}
+	visible := make(map[string]bool)
+
 	servicesRes, err := cli.ServiceList(ctx, client.ServiceListOptions{Status: true})
 	if err == nil {
-		overview.ServicesCount = len(servicesRes.Items)
+		for _, svc := range servicesRes.Items {
+			if seesAll || access.MatchesAnyPattern(patterns, svc.Spec.Name) {
+				visible[svc.ID] = true
+				overview.ServicesCount++
+			}
+		}
 	}
 
 	tasksRes, err := cli.TaskList(ctx, client.TaskListOptions{})
 	if err == nil {
-		overview.TasksCount = len(tasksRes.Items)
 		for _, t := range tasksRes.Items {
+			if !seesAll && !visible[t.ServiceID] {
+				continue
+			}
+			overview.TasksCount++
 			if t.Status.State == swarm.TaskStateRunning {
 				overview.RunningTasksCount++
 			}
@@ -219,16 +242,38 @@ func (s *Server) handleSwarmGetService(c echo.Context) error {
 	canShell := (dbIsAdmin || middleware.StaffHasShellPermission(user.ID)) && middleware.ContainerActionEnvAllowed("shell") && dbCanShell
 
 	svc := res.Service
-	if !canShell && svc.Spec.TaskTemplate.ContainerSpec != nil && len(svc.Spec.TaskTemplate.ContainerSpec.Env) > 0 {
-		maskedEnv := make([]string, len(svc.Spec.TaskTemplate.ContainerSpec.Env))
-		for i, envStr := range svc.Spec.TaskTemplate.ContainerSpec.Env {
-			parts := strings.SplitN(envStr, "=", 2)
-			maskedEnv[i] = parts[0] + "=••••••••••••"
-		}
-		svc.Spec.TaskTemplate.ContainerSpec.Env = maskedEnv
+	if !canShell {
+		maskServiceEnv(&svc.Spec)
+		// Docker also returns the spec from before the last update.
+		maskServiceEnv(svc.PreviousSpec)
+	}
+	if !canSeeCommands(user) {
+		hideServiceCommand(&svc.Spec)
+		hideServiceCommand(svc.PreviousSpec)
 	}
 
 	return c.JSON(http.StatusOK, svc)
+}
+
+func hideServiceCommand(spec *swarm.ServiceSpec) {
+	if spec == nil || spec.TaskTemplate.ContainerSpec == nil {
+		return
+	}
+	container := spec.TaskTemplate.ContainerSpec
+	container.Command, container.Args, container.Healthcheck = nil, nil, nil
+}
+
+func maskServiceEnv(spec *swarm.ServiceSpec) {
+	if spec == nil || spec.TaskTemplate.ContainerSpec == nil {
+		return
+	}
+	env := spec.TaskTemplate.ContainerSpec.Env
+	masked := make([]string, len(env))
+	for i, entry := range env {
+		name, _, _ := strings.Cut(entry, "=")
+		masked[i] = name + "=••••••••••••"
+	}
+	spec.TaskTemplate.ContainerSpec.Env = masked
 }
 
 func (s *Server) handleSwarmScaleService(c echo.Context) error {
@@ -236,17 +281,6 @@ func (s *Server) handleSwarmScaleService(c echo.Context) error {
 	id := c.Param("id")
 	token := c.Get("user").(*jwt.Token)
 	user := token.Claims.(*models.UserClaims)
-
-	if !middleware.ContainerActionEnvAllowed("restart") {
-		return c.JSON(http.StatusForbidden, map[string]string{"error": "Restart / scaling actions are disabled on this server."})
-	}
-
-	if !config.AuthDisabled {
-		can, err := middleware.StaffHasContainerActionPermission("restart", user.ID)
-		if err != nil || !can {
-			return c.JSON(http.StatusForbidden, map[string]string{"error": "Scaling Swarm services requires restart permissions"})
-		}
-	}
 
 	var req struct {
 		Replicas uint64 `json:"replicas"`
@@ -267,6 +301,7 @@ func (s *Server) handleSwarmScaleService(c echo.Context) error {
 	if !isAdmin {
 		patterns := access.GetAuthorizedPatterns(user.ID)
 		if !access.MatchesAnyPattern(patterns, service.Spec.Name) {
+			s.auditRequest(c, "swarm:scale", service.Spec.Name, "Forbidden", "Service access denied")
 			return c.JSON(http.StatusForbidden, map[string]string{"error": "Access Denied"})
 		}
 	}
@@ -306,17 +341,6 @@ func (s *Server) handleSwarmDeleteService(c echo.Context) error {
 	token := c.Get("user").(*jwt.Token)
 	user := token.Claims.(*models.UserClaims)
 
-	if !middleware.ContainerActionEnvAllowed("remove") {
-		return c.JSON(http.StatusForbidden, map[string]string{"error": "Delete / removal actions are disabled on this server."})
-	}
-
-	if !config.AuthDisabled {
-		can, err := middleware.StaffHasContainerActionPermission("remove", user.ID)
-		if err != nil || !can {
-			return c.JSON(http.StatusForbidden, map[string]string{"error": "Deleting Swarm services requires delete permissions"})
-		}
-	}
-
 	cli := s.deps.Docker
 
 	inspectRes, err := cli.ServiceInspect(ctx, id, client.ServiceInspectOptions{})
@@ -329,6 +353,7 @@ func (s *Server) handleSwarmDeleteService(c echo.Context) error {
 	if !isAdmin {
 		patterns := access.GetAuthorizedPatterns(user.ID)
 		if !access.MatchesAnyPattern(patterns, service.Spec.Name) {
+			s.auditRequest(c, "swarm:delete", service.Spec.Name, "Forbidden", "Service access denied")
 			return c.JSON(http.StatusForbidden, map[string]string{"error": "Access Denied"})
 		}
 	}
@@ -550,6 +575,7 @@ func (s *Server) registerSwarmWebSocketRoutes() {
 			return err
 		}
 		defer ws.Close()
+		defer closeOnAccessLoss(c, ws, canSeeResource(serviceName))()
 
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()

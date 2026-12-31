@@ -108,9 +108,15 @@ func ListEvents(ctx context.Context, client kubernetes.Interface, namespace stri
 	return out, nil
 }
 
-func GetOverview(ctx context.Context, client kubernetes.Interface, namespace string) (models.K8sOverview, error) {
+// GetOverview counts the resources in a namespace. allowed limits the counts to
+// resources the user may open; nil counts everything.
+func GetOverview(ctx context.Context, client kubernetes.Interface, namespace string, allowed func(names ...string) bool) (models.K8sOverview, error) {
 	if err := requireNamespace(namespace); err != nil {
 		return models.K8sOverview{}, err
+	}
+
+	if allowed == nil {
+		allowed = func(...string) bool { return true }
 	}
 
 	overview := models.K8sOverview{Namespace: namespace}
@@ -119,8 +125,11 @@ func GetOverview(ctx context.Context, client kubernetes.Interface, namespace str
 	if err != nil {
 		return overview, err
 	}
-	overview.Pods = len(pods)
 	for _, pod := range pods {
+		if !allowed(pod.Name) {
+			continue
+		}
+		overview.Pods++
 		if pod.Phase == "Running" {
 			overview.RunningPods++
 		}
@@ -130,26 +139,38 @@ func GetOverview(ctx context.Context, client kubernetes.Interface, namespace str
 	if err != nil {
 		return overview, err
 	}
-	overview.Deployments = len(deployments)
+	for _, deployment := range deployments {
+		if allowed(deployment.Name) {
+			overview.Deployments++
+		}
+	}
 
 	hpas, err := ListHPAs(ctx, client, namespace)
 	if err != nil {
 		return overview, err
 	}
-	overview.HPAs = len(hpas)
+	for _, hpa := range hpas {
+		if allowed(hpa.Name, hpa.TargetName) {
+			overview.HPAs++
+		}
+	}
 
 	services, err := ListServices(ctx, client, namespace)
 	if err != nil {
 		return overview, err
 	}
-	overview.Services = len(services)
+	for _, service := range services {
+		if allowed(service.Name) {
+			overview.Services++
+		}
+	}
 
 	events, err := ListEvents(ctx, client, namespace)
 	if err != nil {
 		return overview, err
 	}
 	for _, event := range events {
-		if event.Type == "Warning" {
+		if event.Type == "Warning" && allowed(event.InvolvedName) {
 			overview.WarningEvents++
 		}
 	}

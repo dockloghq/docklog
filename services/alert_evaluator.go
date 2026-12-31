@@ -116,6 +116,15 @@ func wildcardToRegex(pattern string) string {
 	return "^" + escaped + "$"
 }
 
+// compileLogPattern ignores case with a flag. Lowercasing the expression would
+// change its meaning, because \D and \d are opposites.
+func compileLogPattern(pattern string, caseSensitive bool) (*regexp.Regexp, error) {
+	if !caseSensitive {
+		pattern = "(?i)" + pattern
+	}
+	return regexp.Compile(pattern)
+}
+
 func logLineMatches(cfg models.LogAlertConfig, line string) bool {
 	if len(cfg.Patterns) == 0 {
 		return false
@@ -130,19 +139,17 @@ func logLineMatches(cfg models.LogAlertConfig, line string) bool {
 		if strings.TrimSpace(pattern.Pattern) == "" {
 			continue
 		}
-		expr := pattern.Pattern
-		if !cfg.CaseSensitive {
-			expr = strings.ToLower(expr)
-		}
 		hit := false
 		if pattern.Regex {
-			re, err := regexp.Compile(expr)
+			re, err := compileLogPattern(pattern.Pattern, cfg.CaseSensitive)
 			if err != nil {
 				continue
 			}
-			hit = re.MatchString(target)
+			hit = re.MatchString(line)
+		} else if cfg.CaseSensitive {
+			hit = strings.Contains(target, pattern.Pattern)
 		} else {
-			hit = strings.Contains(target, expr)
+			hit = strings.Contains(target, strings.ToLower(pattern.Pattern))
 		}
 		if !hit {
 			continue
@@ -216,6 +223,14 @@ func validateAlertRuleUpsert(input models.AlertRuleUpsert) error {
 		}
 		if len(cfg.Patterns) == 0 {
 			return fmt.Errorf("add at least one log pattern")
+		}
+		for _, pattern := range cfg.Patterns {
+			if !pattern.Regex {
+				continue
+			}
+			if _, err := compileLogPattern(pattern.Pattern, cfg.CaseSensitive); err != nil {
+				return fmt.Errorf("log pattern %q is not a valid regular expression: %v", pattern.Pattern, err)
+			}
 		}
 	case models.AlertSourceEvents:
 		cfg, err := decodeEventConfig(input.Config)

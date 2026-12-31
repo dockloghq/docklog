@@ -99,7 +99,7 @@ func (s *NotificationService) deliverAlert(channelType string, config map[string
 	case models.ChannelTypeSlack:
 		return s.postWebhook(webhookURL, buildSlackAlertPayload(alert))
 	case models.ChannelTypeTeams:
-		return s.postWebhook(webhookURL, buildTeamsAlertPayload(alert))
+		return s.postWebhook(webhookURL, buildTeamsAlertPayload(webhookURL, alert))
 	case models.ChannelTypeDiscord:
 		return s.postWebhook(webhookURL, buildDiscordAlertPayload(alert))
 	case models.ChannelTypeCustom:
@@ -142,23 +142,15 @@ func buildSlackAlertPayload(alert models.AlertNotification) map[string]interface
 	}
 }
 
-func buildTeamsAlertPayload(alert models.AlertNotification) map[string]interface{} {
-	title := alertTitle(alert)
-	return map[string]interface{}{
-		"@type": "MessageCard", "@context": "https://schema.org/extensions",
-		"summary": title, "themeColor": alertSeverityColor(alert.Severity), "title": "DockLog Alert",
-		"sections": []map[string]interface{}{{
-			"activityTitle": title,
-			"facts": []map[string]string{
-				{"name": "Rule", "value": alert.RuleID},
-				{"name": "Severity", "value": alert.Severity},
-				{"name": "Container", "value": alert.Container},
-				{"name": "Host", "value": alert.Host},
-				{"name": "Source", "value": alert.Source},
-				{"name": "Time", "value": alert.Timestamp.Format(time.RFC3339)},
-			},
-		}},
-	}
+func buildTeamsAlertPayload(webhookURL string, alert models.AlertNotification) map[string]interface{} {
+	return teamsPayload(webhookURL, "DockLog Alert", alertTitle(alert), alertSeverityColor(alert.Severity), []teamsFact{
+		{"Rule", alert.RuleID},
+		{"Severity", alert.Severity},
+		{"Container", alert.Container},
+		{"Host", alert.Host},
+		{"Source", alert.Source},
+		{"Time", alert.Timestamp.Format(time.RFC3339)},
+	})
 }
 
 func buildDiscordAlertPayload(alert models.AlertNotification) map[string]interface{} {

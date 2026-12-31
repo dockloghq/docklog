@@ -34,7 +34,7 @@ func main() {
 	config.LoadDebugMode()
 	config.LoadRuntimeConfig()
 	config.LoadAuthDisabled()
-	config.InitSecretKey()
+	config.InitSecretKey(db.ServerPath(config.AuthDisabled))
 	config.LoadActionFlags()
 	middleware.InitClientAccess()
 	middleware.InitWSUpgrader()

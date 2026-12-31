@@ -61,7 +61,7 @@ export const sharedState = reactive({
     type: 'success',
     duration: 4000,
   },
-  appVersion: '1.1.0',
+  appVersion: '1.1.1',
   isAuthDisabled: false,
   configLoaded: false,
   envStartPermission: false,
@@ -74,6 +74,7 @@ export const sharedState = reactive({
   swarmActive: false,
   k8sNamespaces: [],
   k8sDefaultNs: 'default',
+  dockerAvailable: false,
   k8sAvailable: false,
   k8sError: '',
 
@@ -100,11 +101,45 @@ export const sharedState = reactive({
   },
 });
 
+// Preferences saved on the server are shared by every account, so only admins
+// write them. For everyone else they are defaults: a value already saved in
+// this browser wins.
+const LOG_SETTING_KEYS = {
+  font_size: ['fontSize', 'docklog_log_font_size'],
+  compact_mode: ['compactMode', 'docklog_log_compact'],
+  show_timestamps: ['showTimestamps', 'docklog_log_timestamps'],
+  soft_wrap: ['softWrap', 'docklog_log_soft_wrap'],
+  highlight_errors: ['highlightErrors', 'docklog_log_highlight_errors'],
+  time_format: ['timeFormat', 'docklog_log_time_format'],
+  date_format: ['dateFormat', 'docklog_log_date_format'],
+  show_stream_labels: ['showStreamLabels', 'docklog_stream_labels'],
+  show_line_numbers: ['showLineNumbers', 'docklog_line_numbers'],
+  auto_scroll_mode: ['autoScrollMode', 'docklog_autoscroll_mode'],
+  default_tail: ['defaultTail', 'docklog_default_tail'],
+};
+const GENERAL_SETTING_KEYS = {
+  language: ['language', 'docklog_language'],
+  follow_recreated: ['followRecreated', 'docklog_follow_recreated'],
+  search_intercept: ['searchIntercept', 'docklog_search_intercept'],
+};
+
+function applyServerDefaults(target, data, keys) {
+  for (const [field, [prop, storageKey]] of Object.entries(keys)) {
+    const value = data[field];
+    if (value === undefined || value === '') continue;
+    if (secureStorage.getItem(storageKey) === null) target[prop] = value;
+  }
+}
+
 export async function fetchLogcConfig() {
   try {
     const res = await apiFetch('/api/system/logc');
     if (res.ok) {
       const data = await res.json();
+      if (!userIsAdmin(sharedState.currentUser)) {
+        applyServerDefaults(sharedState.logSettings, data, LOG_SETTING_KEYS);
+        return data;
+      }
       if (data.font_size) sharedState.logSettings.fontSize = data.font_size;
       if (data.compact_mode !== undefined) sharedState.logSettings.compactMode = data.compact_mode;
       if (data.show_timestamps !== undefined) sharedState.logSettings.showTimestamps = data.show_timestamps;
@@ -152,6 +187,11 @@ export async function fetchGeneralConfig() {
     const res = await apiFetch('/api/system/general');
     if (res.ok) {
       const data = await res.json();
+      if (!userIsAdmin(sharedState.currentUser)) {
+        if (data.theme && secureStorage.getItem('theme') === null) applyTheme(data.theme, false);
+        applyServerDefaults(sharedState.generalSettings, data, GENERAL_SETTING_KEYS);
+        return data;
+      }
       if (data.theme) {
         applyTheme(data.theme, false);
       }
@@ -188,6 +228,8 @@ export async function saveGeneralConfig(prefs) {
     sharedState.generalSettings.searchIntercept = prefs.searchIntercept;
     secureStorage.setItem('docklog_search_intercept', String(prefs.searchIntercept));
   }
+
+  if (!userIsAdmin(sharedState.currentUser)) return;
 
   try {
     const payload = {
@@ -229,6 +271,8 @@ export async function saveLogSettings(newSettings) {
   if (newSettings.defaultTail !== undefined) {
     secureStorage.setItem('docklog_default_tail', newSettings.defaultTail);
   }
+
+  if (!userIsAdmin(sharedState.currentUser)) return;
 
   // Persist to backend settings/logc.yaml
   try {
@@ -321,6 +365,7 @@ export const fetchCurrentUser = async () => {
       id: 1,
       username: "admin",
       is_admin: true,
+      can_view_system: true,
       can_start: sharedState.envStartPermission,
       can_stop: sharedState.envStopPermission,
       can_restart: sharedState.envRestartPermission,
@@ -391,6 +436,32 @@ const handleBackendError = () => {
     showToast("Server Unreachable", "Cannot connect to the backend server. Please check if it is running.", "error");
   }
 };
+
+export function userIsAdmin(user) {
+  return user?.is_admin === true;
+}
+
+// Host-level data: system stats, Docker storage, Swarm nodes, instance details.
+export function userCanViewSystem(user) {
+  return userIsAdmin(user) || user?.can_view_system === true;
+}
+
+// Command lines can hold secrets, so they follow the Shell permission.
+export function userCanSeeCommands(user) {
+  return userIsAdmin(user) || user?.can_shell === true;
+}
+
+export function userCanManageStorage(user) {
+  return userCanViewSystem(user) && userCanDelete(user);
+}
+
+export function userCanPullImage(user) {
+  return userCanStart(user);
+}
+
+export function userCanRecreate(user) {
+  return userCanStart(user) && userCanDelete(user);
+}
 
 export function userCanStart(user) {
   return sharedState.envStartPermission && user?.can_start === true;

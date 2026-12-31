@@ -74,3 +74,16 @@ func TestDispatchServerReturnsRuntime(t *testing.T) {
 		t.Fatalf("unexpected runtime: %+v", rt)
 	}
 }
+
+func TestResolveVersion(t *testing.T) {
+	cases := []struct{ injected, env, want string }{
+		{"9.9.9", "8.8.8", "9.9.9"},
+		{"", "v8.8.8", "8.8.8"},
+		{"", "", defaultVersion},
+	}
+	for _, tc := range cases {
+		if got := resolveVersion(tc.injected, tc.env); got != tc.want {
+			t.Errorf("resolveVersion(%q, %q) = %q, want %q", tc.injected, tc.env, got, tc.want)
+		}
+	}
+}

@@ -24,6 +24,7 @@ func StartHealthMonitor(cli *client.Client, onEvent HealthEventLogger, alerts *A
 
 func runHealthMonitor(cli *client.Client, onEvent HealthEventLogger, alerts *AlertEngine) {
 	known := map[string]string{}
+	baseline := false // containers seen in the first check are not new
 	var mu sync.Mutex
 
 	ticker := time.NewTicker(30 * time.Second)
@@ -61,8 +62,16 @@ func runHealthMonitor(cli *client.Client, onEvent HealthEventLogger, alerts *Ale
 			known[id] = health
 			mu.Unlock()
 
+			// A container that restarted passes through "starting" or drops out of
+			// the list, so check for open alerts on every change to healthy.
+			if health == "healthy" && prev != "healthy" && alerts != nil {
+				alerts.EmitRecovery(id, name, "healthy")
+			}
 			if !hadPrev {
-				continue
+				if !baseline || health != "unhealthy" {
+					continue
+				}
+				prev = "starting" // it failed before we first saw it
 			}
 			if prev == health {
 				continue
@@ -82,7 +91,6 @@ func runHealthMonitor(cli *client.Client, onEvent HealthEventLogger, alerts *Ale
 					onEvent(0, "system", "health_check_recovered", name, "Success",
 						"Docker health check recovered for "+name)
 					if alerts != nil {
-						alerts.EmitRecovery(id, name, image, containerSummaryLabels(summary), "healthy")
 						alerts.ProcessDockerEvent(id, name, image, containerSummaryLabels(summary), "healthy", 0)
 					}
 				}
@@ -96,6 +104,7 @@ func runHealthMonitor(cli *client.Client, onEvent HealthEventLogger, alerts *Ale
 			}
 		}
 		mu.Unlock()
+		baseline = true
 	}
 }
 

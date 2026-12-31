@@ -14,8 +14,8 @@ func (e *AlertEngine) ProcessK8sEvent(event models.K8sEvent) {
 	if e == nil {
 		return
 	}
-	eventType := normalizeK8sAlertEvent(event.Reason)
-	if eventType == "" {
+	eventTypes := k8sAlertEventTypes(event.Reason, event.Message)
+	if len(eventTypes) == 0 {
 		return
 	}
 	if !strings.EqualFold(strings.TrimSpace(event.Type), "Warning") {
@@ -39,7 +39,17 @@ func (e *AlertEngine) ProcessK8sEvent(event models.K8sEvent) {
 			continue
 		}
 		cfg, err := parseEventAlertConfig(rule.ConfigJSON)
-		if err != nil || !eventTypeMatches(cfg, eventType) {
+		if err != nil {
+			continue
+		}
+		eventType := ""
+		for _, candidate := range eventTypes {
+			if eventTypeMatches(cfg, candidate) {
+				eventType = candidate
+				break
+			}
+		}
+		if eventType == "" {
 			continue
 		}
 
@@ -66,6 +76,31 @@ func (e *AlertEngine) ProcessK8sEvent(event models.K8sEvent) {
 			URL: k8sEventAlertURL(namespace, event.InvolvedKind, resourceName),
 		})
 	}
+}
+
+// k8sAlertEventTypes lists the alert events that match a Kubernetes event, most
+// specific first. The kubelet reports crash loops and image pull failures under
+// the general reasons "BackOff" and "Failed"; only the message tells them apart.
+func k8sAlertEventTypes(reason, message string) []string {
+	general := normalizeK8sAlertEvent(reason)
+	if general == "" {
+		return nil
+	}
+	msg := strings.ToLower(message)
+	switch general {
+	case "backoff":
+		if strings.Contains(msg, "restarting failed container") {
+			return []string{"crash_loop_backoff", general}
+		}
+		if strings.Contains(msg, "pulling image") {
+			return []string{"image_pull_backoff", general}
+		}
+	case "failed":
+		if strings.Contains(msg, "failed to pull image") || strings.Contains(msg, "errimagepull") || strings.Contains(msg, "imagepullbackoff") {
+			return []string{"image_pull_backoff", general}
+		}
+	}
+	return []string{general}
 }
 
 func normalizeK8sAlertEvent(reason string) string {
@@ -130,4 +165,14 @@ func k8sEventDedupKey(event models.K8sEvent) string {
 	}
 	rv := strings.TrimSpace(event.ResourceVersion)
 	return event.Namespace + "/" + uid + "@" + rv + ":" + strconv.FormatInt(event.LastTimestamp, 10)
+}
+
+// wantsK8sEvent reports whether an enabled rule listens for the event.
+func (e *AlertEngine) wantsK8sEvent(eventType string) bool {
+	for _, rule := range e.rulesBySource(models.AlertSourceK8sEvents) {
+		if cfg, err := parseEventAlertConfig(rule.ConfigJSON); err == nil && eventTypeMatches(cfg, eventType) {
+			return true
+		}
+	}
+	return false
 }

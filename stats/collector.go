@@ -535,7 +535,8 @@ type dockerContainerStatPayload struct {
 	MemoryStats struct {
 		Usage uint64 `json:"usage"`
 		Stats struct {
-			Cache uint64 `json:"cache"`
+			Cache        uint64 `json:"cache"`
+			InactiveFile uint64 `json:"inactive_file"`
 		} `json:"stats"`
 	} `json:"memory_stats"`
 	Networks map[string]struct {
@@ -589,10 +590,7 @@ func fetchRawContainerStat(ctx context.Context, cli *client.Client, id string) (
 }
 
 func extractMemoryUsed(s dockerContainerStatPayload) uint64 {
-	if s.MemoryStats.Usage > s.MemoryStats.Stats.Cache {
-		return s.MemoryStats.Usage - s.MemoryStats.Stats.Cache
-	}
-	return s.MemoryStats.Usage
+	return dockerutil.MemoryUsed(s.MemoryStats.Usage, s.MemoryStats.Stats.Cache, s.MemoryStats.Stats.InactiveFile)
 }
 
 func collectSingleContainerStat(cli *client.Client, id string, now time.Time) {
@@ -627,11 +625,10 @@ func recordContainerStat(id string, cpuPercent float64, memUsed uint64, now time
 	Registry.PushContainer(id, cpuPercent, int64(memUsed), now)
 
 	fleetStatsMu.Lock()
-	entry := FleetContainerStat{
-		CPU:       cpuPercent,
-		Memory:    int64(memUsed),
-		UpdatedAt: now,
-	}
+	entry := liveFleetStats[id] // keep the last network and disk totals
+	entry.CPU = cpuPercent
+	entry.Memory = int64(memUsed)
+	entry.UpdatedAt = now
 	liveFleetStats[id] = entry
 	if len(id) > 12 {
 		liveFleetStats[id[:12]] = entry
@@ -772,11 +769,17 @@ func sampleLiveFleetContainer(ctx context.Context, cli *client.Client, id string
 }
 
 func sampleLiveFleetContainerFull(ctx context.Context, cli *client.Client, id string, now time.Time) (FleetContainerStat, bool) {
+	if cpu, mem, ok := getLiveContainerStat(id); ok {
+		entry := FleetContainerStat{CPU: cpu, Memory: mem, UpdatedAt: now}
+		if io, ok := getLiveContainerIO(id); ok {
+			entry.NetRx, entry.NetTx = io.NetRx, io.NetTx
+			entry.BlkRead, entry.BlkWrite = io.BlkRead, io.BlkWrite
+		}
+		return entry, true
+	}
+
 	s, ok := fetchRawContainerStat(ctx, cli, id)
 	if !ok {
-		if cpu, mem, okLive := getLiveContainerStat(id); okLive {
-			return FleetContainerStat{CPU: cpu, Memory: mem, UpdatedAt: now}, true
-		}
 		return FleetContainerStat{}, false
 	}
 

@@ -176,6 +176,7 @@
           Logs
         </router-link>
         <router-link
+          v-if="canViewSystem"
           to="/health"
           class="nav-link"
           :class="{ active: route.path === '/health' }"
@@ -400,7 +401,7 @@
         </div>
 
         <div class="header-right">
-          <div class="system-stats-global desktop-only">
+          <div v-if="canViewSystem" class="system-stats-global desktop-only">
             <div class="h-stat-global" v-if="sharedState.systemStats">
               <span class="h-label">SYS CPU</span>
               <span
@@ -1275,6 +1276,7 @@ import {
   dockerEnabled,
   swarmEnabled,
   kubernetesEnabled,
+  userCanViewSystem,
 } from "../utils/sharedState";
 import { secureStorage } from "../utils/storage";
 import { createAuthenticatedWebSocket } from "../utils/wsAuth";
@@ -1295,6 +1297,7 @@ import {
 
 const route = useRoute();
 const router = useRouter();
+const canViewSystem = computed(() => userCanViewSystem(sharedState.currentUser));
 const showUserMenu = ref(false);
 const globalSearchInputRef = ref(null);
 const spotlightInputRef = ref(null);
@@ -1338,9 +1341,13 @@ const allNavigationPages = computed(() => {
   }
 
   pages.push(
-    { name: "Live Logs", desc: "Real-time streaming container logs", path: "/logs", iconType: "logs", keywords: "logs stream console stdout stderr" },
-    { name: "System Health", desc: "Host CPU, memory and resource metrics", path: "/health", iconType: "health", keywords: "health cpu ram memory system metrics load" }
+    { name: "Live Logs", desc: "Real-time streaming container logs", path: "/logs", iconType: "logs", keywords: "logs stream console stdout stderr" }
   );
+  if (canViewSystem.value) {
+    pages.push(
+      { name: "System Health", desc: "Host CPU, memory and resource metrics", path: "/health", iconType: "health", keywords: "health cpu ram memory system metrics load" }
+    );
+  }
 
   if (!sharedState.isAuthDisabled && sharedState.currentUser?.is_admin) {
     pages.push(
@@ -1602,6 +1609,7 @@ const submitSpotlightToFleet = () => {
 let statsWs = null;
 let userInterval = null;
 let statsReconnectTimer = null;
+let syncSystemStats = null;
 let layoutMounted = false;
 let handleLayoutVisibilityChange = null;
 
@@ -1726,6 +1734,7 @@ const initializeLayoutData = () => {
   const connectSysStats = () => {
     if (typeof document !== "undefined" && document.hidden) return;
     closeStatsWs();
+    if (!canViewSystem.value) return;
     statsWs = createAuthenticatedWebSocket("/ws/system-stats");
 
     statsWs.onopen = () => {
@@ -1762,6 +1771,7 @@ const initializeLayoutData = () => {
   };
   document.addEventListener("visibilitychange", handleLayoutVisibilityChange);
 
+  syncSystemStats = connectSysStats;
   connectSysStats();
 
   if (userInterval) clearInterval(userInterval);
@@ -1832,6 +1842,11 @@ onMounted(async () => {
 
   window.addEventListener("online", handleOnline);
   window.addEventListener("offline", handleOffline);
+});
+
+// Open or close the host stats stream when an admin changes this permission.
+watch(canViewSystem, () => {
+  if (layoutMounted && !sharedState.forcePasswordChange) syncSystemStats?.();
 });
 
 const handleOnline = () => {

@@ -130,22 +130,21 @@ const guides = [
   {
     id: "teams",
     label: "Microsoft Teams",
-    summary: "Incoming webhook connector",
+    summary: "Workflows webhook",
     intro:
-      "Add an Incoming Webhook to a Teams channel. Newer Teams tenants may use Workflows instead of classic Connectors. Both produce a URL you can paste here.",
-    urlExample: "https://outlook.office.com/webhook/…  or  https://….webhook.office.com/webhookb2/…",
+      "Create a Workflows webhook for a Teams channel and paste its URL here. Microsoft has retired the older Office 365 Connectors.",
+    urlExample: "https://….api.powerplatform.com/…  or  https://….logic.azure.com/workflows/…",
     docsUrl: "https://learn.microsoft.com/en-us/microsoftteams/platform/webhooks-and-connectors/how-to/add-incoming-webhook",
     steps: [
       "In Microsoft Teams, open the <strong>channel</strong> where alerts should be posted.",
-      "Click <strong>⋯</strong> (More options) next to the channel name → <strong>Connectors</strong> or <strong>Workflows</strong> (depends on your Teams version).",
-      "<strong>Classic Connectors:</strong> search for <strong>Incoming Webhook</strong>, click <strong>Add</strong>, name it (e.g. <em>DockLog</em>), optionally upload an icon, then <strong>Create</strong>. Copy the URL.",
-      "<strong>Workflows (newer Teams):</strong> create a workflow triggered by <strong>When a webhook request is received</strong>, add a <strong>Post message in a chat or channel</strong> action, save, then copy the webhook URL from the trigger step.",
+      "Click <strong>⋯</strong> (More options) next to the channel name → <strong>Workflows</strong>.",
+      "Pick the template that <strong>sends webhook alerts to a channel</strong>, choose the team and channel, save, then copy the webhook URL.",
       "Paste the URL into the Microsoft Teams card on this page, enable the channel, select events, and click <strong>Save settings</strong>.",
     ],
     tips: [
       "The URL is tied to one channel. Create separate webhooks for #ops and #security if needed.",
-      "If Connectors are disabled by your org admin, ask them to allow Incoming Webhooks or use a Workflow-based URL.",
-      "Message format is sent as a Teams MessageCard; DockLog formats alerts automatically.",
+      "If you cannot see Workflows, ask your Teams admin to allow the Workflows app.",
+      "Alerts are sent as Adaptive Cards; DockLog formats them automatically.",
     ],
   },
   {

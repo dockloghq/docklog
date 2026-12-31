@@ -39,6 +39,7 @@ func authDisabledMiddleware() echo.MiddlewareFunc {
 				CanStop:            true,
 				CanRestart:         true,
 				CanDelete:          true,
+				CanViewSystem:      true,
 				IsActive:           true,
 			}
 			token := &jwt.Token{

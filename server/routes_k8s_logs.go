@@ -181,6 +181,7 @@ func (s *Server) handlePodLogsWebSocket(c echo.Context) error {
 		return err
 	}
 	defer ws.Close()
+	defer closeOnAccessLoss(c, ws, s.canSeePod(namespace, podName))()
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -249,6 +250,7 @@ func (s *Server) handlePodShellWebSocket(c echo.Context) error {
 		return err
 	}
 	defer ws.Close()
+	defer closeOnAccessLoss(c, ws, withShell(s.canSeePod(namespace, podName)))()
 
 	container := strings.TrimSpace(c.QueryParam("container"))
 	if container == "" {
@@ -358,15 +360,18 @@ func (r *wsInputReader) Read(p []byte) (int, error) {
 }
 
 type wsOutputWriter struct {
-	mu sync.Mutex
-	ws *websocket.Conn
+	mu     sync.Mutex
+	ws     *websocket.Conn
+	stream utf8Stream
 }
 
 func (w *wsOutputWriter) Write(p []byte) (int, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if err := w.ws.WriteMessage(websocket.TextMessage, p); err != nil {
-		return 0, err
+	if text := w.stream.next(p); len(text) > 0 {
+		if err := w.ws.WriteMessage(websocket.TextMessage, text); err != nil {
+			return 0, err
+		}
 	}
 	return len(p), nil
 }

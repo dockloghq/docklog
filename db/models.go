@@ -1,20 +1,48 @@
 package db
 
 import (
+	"context"
 	"database/sql"
+	"fmt"
 	"log"
 	"strings"
+	"sync/atomic"
 
 	_ "modernc.org/sqlite"
 )
 
 var DB *sql.DB
 
+var (
+	memoryKeepAlive *sql.Conn
+	memoryDatabases atomic.Int64
+)
+
+// connectionString makes every pooled connection wait for a lock instead of
+// failing at once. For ":memory:" it also names the database, because SQLite
+// otherwise gives each connection its own empty one.
+func connectionString(dataSourceName string) string {
+	const busyTimeout = "_pragma=busy_timeout(5000)"
+	if dataSourceName == ":memory:" {
+		return fmt.Sprintf("file:/docklog-%d?vfs=memdb&%s", memoryDatabases.Add(1), busyTimeout)
+	}
+	if strings.Contains(dataSourceName, "?") {
+		return dataSourceName + "&" + busyTimeout
+	}
+	return dataSourceName + "?" + busyTimeout
+}
+
 func InitDB(dataSourceName string) error {
 	var err error
-	DB, err = sql.Open("sqlite", dataSourceName)
+	DB, err = sql.Open("sqlite", connectionString(dataSourceName))
 	if err != nil {
 		return err
+	}
+	if dataSourceName == ":memory:" {
+		// The shared in-memory database lives only while a connection is open.
+		if memoryKeepAlive, err = DB.Conn(context.Background()); err != nil {
+			return err
+		}
 	}
 
 	// Optimize SQLite performance and auto-reclaim disk space
@@ -37,6 +65,7 @@ func InitDB(dataSourceName string) error {
 		can_restart BOOLEAN DEFAULT 0,
 		can_delete BOOLEAN DEFAULT 0,
 		can_shell BOOLEAN DEFAULT 0,
+		can_view_system BOOLEAN DEFAULT 0,
 		is_restricted_access BOOLEAN DEFAULT 1,
 		allowed_containers TEXT DEFAULT '.*',
 		is_active BOOLEAN DEFAULT 1,
@@ -89,6 +118,11 @@ func InitDB(dataSourceName string) error {
 	}
 
 	_, migErr = DB.Exec("ALTER TABLE users ADD COLUMN can_shell BOOLEAN DEFAULT 0")
+	if migErr != nil && !strings.Contains(migErr.Error(), "duplicate column") {
+		log.Printf("Migration note (safe to ignore): %v", migErr)
+	}
+
+	_, migErr = DB.Exec("ALTER TABLE users ADD COLUMN can_view_system BOOLEAN DEFAULT 0")
 	if migErr != nil && !strings.Contains(migErr.Error(), "duplicate column") {
 		log.Printf("Migration note (safe to ignore): %v", migErr)
 	}

@@ -47,7 +47,7 @@ func (e *AlertEngine) ProcessDockerEvent(containerID, name, image string, labels
 		})
 
 		if rule.RecoveryEnabled && isRecoverableEvent(eventType) {
-			e.trackRecovery(rule, name)
+			e.trackRecovery(rule, name, eventType)
 		}
 	}
 }
@@ -101,27 +101,43 @@ func (e *AlertEngine) eventTracker() *occurrenceTracker {
 	return e.sharedEventTracker
 }
 
-func (e *AlertEngine) trackRecovery(rule models.AlertRule, container string) {
+// pendingRecovery remembers which event an alert was about, so that only the
+// matching good news closes it.
+type pendingRecovery struct {
+	rule  models.AlertRule
+	event string
+}
+
+func (e *AlertEngine) trackRecovery(rule models.AlertRule, container, event string) {
 	key := rule.RuleKey + "|" + container
 	e.recoveryMu.Lock()
-	e.recoveryState[key] = rule
+	e.recoveryState[key] = pendingRecovery{rule: rule, event: event}
 	e.recoveryMu.Unlock()
 }
 
-func (e *AlertEngine) EmitRecovery(containerID, name, image string, labels map[string]string, recoveredEvent string) {
+// recoversFrom reports whether recoveredEvent ends the problem. "running" means
+// the container stayed up after a crash; a passing health check covers both.
+func recoversFrom(event, recoveredEvent string) bool {
+	switch recoveredEvent {
+	case "healthy":
+		return true
+	case "running":
+		return event == "exit_nonzero" || event == "oom"
+	default:
+		return false
+	}
+}
+
+// EmitRecovery sends a recovery notice for each open alert on the container
+// that recoveredEvent resolves.
+func (e *AlertEngine) EmitRecovery(containerID, name, recoveredEvent string) {
 	e.recoveryMu.Lock()
 	defer e.recoveryMu.Unlock()
-	for key, rule := range e.recoveryState {
-		if !strings.HasSuffix(key, "|"+name) {
+	for key, pending := range e.recoveryState {
+		if !strings.HasSuffix(key, "|"+name) || !recoversFrom(pending.event, recoveredEvent) {
 			continue
 		}
-		cfg, err := parseEventAlertConfig(rule.ConfigJSON)
-		if err != nil {
-			continue
-		}
-		if !eventTypeMatches(cfg, recoveredEvent) {
-			continue
-		}
+		rule := pending.rule
 		delete(e.recoveryState, key)
 		e.suppressor.clearRecovery(rule.RuleKey, name)
 		e.Emit(rule, models.AlertNotification{

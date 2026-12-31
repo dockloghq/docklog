@@ -6,9 +6,9 @@ import (
 	"time"
 
 	"docklog/containers"
-	"docklog/db"
 	"docklog/dockerutil"
 	"docklog/models"
+	"docklog/stats"
 
 	"github.com/moby/moby/client"
 )
@@ -105,22 +105,23 @@ func evaluateMetricRules(cli *client.Client, engine *AlertEngine) {
 	}
 }
 
+// latestContainerMetric reads the in-memory samples. The stats table holds only
+// averages that are written once an hour, which is too slow for alerts.
 func latestContainerMetric(cli *client.Client, ctx context.Context, containerID string) (cpu float64, memoryPercent float64, ok bool) {
-	var cpuVal float64
-	var memBytes int64
-	err := db.DB.QueryRow(`
-		SELECT cpu, memory FROM stats
-		WHERE container_id = ?
-		ORDER BY timestamp DESC
-		LIMIT 1`, containerID).Scan(&cpuVal, &memBytes)
-	if err != nil {
+	cpuVal, memBytes, ok := stats.RecentContainerSample(containerID, time.Now())
+	if !ok {
 		return 0, 0, false
 	}
 
-	memPct := 0.0
+	// Without a memory limit, compare with the host, as `docker stats` does.
+	limit := float64(stats.HostMemoryTotal())
 	inspect, err := cli.ContainerInspect(ctx, containerID, client.ContainerInspectOptions{})
 	if err == nil && inspect.Container.HostConfig != nil && inspect.Container.HostConfig.Memory > 0 {
-		memPct = (float64(memBytes) / float64(inspect.Container.HostConfig.Memory)) * 100
+		limit = float64(inspect.Container.HostConfig.Memory)
+	}
+	memPct := 0.0
+	if limit > 0 {
+		memPct = float64(memBytes) / limit * 100
 	}
 	return cpuVal, memPct, true
 }

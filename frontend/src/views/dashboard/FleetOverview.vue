@@ -99,7 +99,7 @@
         </div>
 
         <!-- Nodes (Swarm / Cluster) -->
-        <div v-if="isSwarmActive || k8sActive" class="stat-box" @click="activeTab = 'nodes'">
+        <div v-if="canViewSystem && (isSwarmActive || k8sActive)" class="stat-box" @click="activeTab = 'nodes'">
           <div class="stat-box-icon">
             <!-- Server / Nodes Icon -->
             <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2">
@@ -117,10 +117,10 @@
       </div>
 
       <!-- Divider -->
-      <div class="banner-divider"></div>
+      <div v-if="canViewSystem" class="banner-divider"></div>
 
       <!-- Right side: Resource Meters -->
-      <div class="banner-gauges">
+      <div v-if="canViewSystem" class="banner-gauges">
         <div class="resource-meter">
           <div class="meter-meta">
             <span class="meter-label">CPU</span>
@@ -154,7 +154,7 @@
     </section>
 
     <!-- Docker Disk Usage (docker system df) -->
-    <section v-if="dockerEnabled() && sharedState.dockerAvailable && dockerDf" class="docker-df-card">
+    <section v-if="canViewSystem && dockerEnabled() && sharedState.dockerAvailable && dockerDf" class="docker-df-card">
       <div class="df-head">
         <div class="df-title-group">
           <span class="df-eyebrow">DOCKER STORAGE</span>
@@ -445,7 +445,8 @@ import {
   normalizeContainerStats,
   formatBytes,
   showToast,
-  userCanDelete,
+  userCanViewSystem,
+  userCanManageStorage,
 } from '../../utils/sharedState';
 import { apiFetch } from '../../utils/apiFetch';
 import { useContainers, fetchContainers } from '../../composables/useContainers';
@@ -465,6 +466,7 @@ import {
 } from '../../composables/useKubernetes';
 
 const router = useRouter();
+const canViewSystem = computed(() => userCanViewSystem(sharedState.currentUser));
 
 // Active category tab: 'containers' | 'services' | 'pods' | 'nodes'
 const activeTab = ref('containers');
@@ -478,7 +480,7 @@ const tabs = computed(() => {
   if (k8sActive.value) {
     list.push({ id: 'pods', label: 'Pods' });
   }
-  if (isSwarmActive.value || k8sActive.value) {
+  if (canViewSystem.value && (isSwarmActive.value || k8sActive.value)) {
     list.push({ id: 'nodes', label: 'Nodes' });
   }
   return list;
@@ -894,9 +896,7 @@ const dfLoading = ref(false);
 const pruningTarget = ref(null);
 const pendingPruneTarget = ref(null);
 
-const canPruneDocker = computed(() =>
-  Boolean(sharedState.currentUser?.is_admin) || userCanDelete(sharedState.currentUser),
-);
+const canPruneDocker = computed(() => userCanManageStorage(sharedState.currentUser));
 
 const dockerDfItems = computed(() => {
   const df = dockerDf.value;
@@ -923,7 +923,7 @@ const dockerDfItems = computed(() => {
 });
 
 async function fetchDockerDf(force = false) {
-  if (!dockerEnabled() || !sharedState.dockerAvailable) return;
+  if (!canViewSystem.value || !dockerEnabled() || !sharedState.dockerAvailable) return;
   dfLoading.value = true;
   try {
     const res = await apiFetch(force ? '/api/system/docker-df?refresh=1' : '/api/system/docker-df');

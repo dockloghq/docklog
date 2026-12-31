@@ -9,7 +9,14 @@ const PLACEHOLDER_MARKERS = [
 
 const WEBHOOK_HOST_HINTS = {
   slack: ["hooks.slack.com", "hooks.slack-gov.com"],
-  teams: ["webhook.office.com", "outlook.office.com"],
+  teams: [
+    "logic.azure.com",
+    "api.powerplatform.com",
+    "api.powerautomate.com",
+    "flow.microsoft.com",
+    "webhook.office.com",
+    "outlook.office.com",
+  ],
   discord: ["discord.com", "discordapp.com"],
 };
 

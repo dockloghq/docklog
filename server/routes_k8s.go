@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -235,6 +236,9 @@ func (s *Server) handlePodAction(c echo.Context) error {
 
 	if err := k8s.ExecutePodAction(context.Background(), s.deps.K8s, namespace, podName, action); err != nil {
 		s.audit(user.ID, actor, action, target, "Error", err.Error())
+		if errors.Is(err, k8s.ErrPodUnmanaged) || errors.Is(err, k8s.ErrPodRunning) {
+			return c.JSON(http.StatusConflict, map[string]string{"error": err.Error()})
+		}
 		return k8sListError(c, err)
 	}
 	s.audit(user.ID, actor, action, target, "Success", "Pod action requested")
@@ -359,6 +363,7 @@ func (s *Server) handleListEvents(c echo.Context) error {
 }
 
 func (s *Server) handleK8sOverview(c echo.Context) error {
+	var allowed func(names ...string) bool
 	namespace := s.k8sNamespaceFromQuery(c)
 	token := c.Get("user").(*jwt.Token)
 	user := token.Claims.(*models.UserClaims)
@@ -367,8 +372,16 @@ func (s *Server) handleK8sOverview(c echo.Context) error {
 		if !access.NamespaceVisible(patterns, namespace) {
 			return c.JSON(http.StatusForbidden, map[string]string{"error": "Access Denied"})
 		}
+		allowed = func(names ...string) bool {
+			for _, name := range names {
+				if access.ResourceAllowed(patterns, namespace, name) {
+					return true
+				}
+			}
+			return false
+		}
 	}
-	overview, err := k8s.GetOverview(context.Background(), s.deps.K8s, namespace)
+	overview, err := k8s.GetOverview(context.Background(), s.deps.K8s, namespace, allowed)
 	if err != nil {
 		return k8sListError(c, err)
 	}

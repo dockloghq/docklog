@@ -530,18 +530,18 @@ func IssueTokenPair(claims *models.UserClaims) (string, string, error) {
 }
 
 func RefreshClaimsFromDB(claims *models.UserClaims) error {
-	var changed, active, isAdmin, canStart, canStop, canRestart, canDelete, canShell, isRestricted bool
+	var changed, active, isAdmin, canStart, canStop, canRestart, canDelete, canShell, canViewSystem, isRestricted bool
 	var dbPwdVersion int
 	var allowedContainers, username string
 
 	err := db.DB.QueryRow(
 		`SELECT password_changed, is_active, COALESCE(password_version, 1),
-		 is_admin, can_start, can_stop, can_restart, can_delete, can_shell, is_restricted_access, allowed_containers, username
+		 is_admin, can_start, can_stop, can_restart, can_delete, can_shell, COALESCE(can_view_system, 0), is_restricted_access, allowed_containers, username
 		 FROM users WHERE id = ?`,
 		claims.ID,
 	).Scan(
 		&changed, &active, &dbPwdVersion,
-		&isAdmin, &canStart, &canStop, &canRestart, &canDelete, &canShell, &isRestricted, &allowedContainers, &username,
+		&isAdmin, &canStart, &canStop, &canRestart, &canDelete, &canShell, &canViewSystem, &isRestricted, &allowedContainers, &username,
 	)
 	if err != nil {
 		return err
@@ -560,6 +560,7 @@ func RefreshClaimsFromDB(claims *models.UserClaims) error {
 	claims.CanRestart = canRestart
 	claims.CanDelete = canDelete
 	claims.CanShell = canShell
+	claims.CanViewSystem = isAdmin || canViewSystem
 	claims.IsRestrictedAccess = isRestricted
 	claims.AllowedContainers = allowedContainers
 	claims.IsActive = active

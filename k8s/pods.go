@@ -2,6 +2,7 @@ package k8s
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -192,6 +193,13 @@ func GetPodDetail(ctx context.Context, client kubernetes.Interface, namespace, p
 	}, nil
 }
 
+var (
+	// ErrPodUnmanaged means no controller would recreate the pod.
+	ErrPodUnmanaged = errors.New("this pod has no controller, so it would be deleted for good; use Remove if you want that")
+	// ErrPodRunning means there is nothing to start.
+	ErrPodRunning = errors.New("this pod is already running")
+)
+
 func ExecutePodAction(ctx context.Context, client kubernetes.Interface, namespace, podName, action string) error {
 	namespace = strings.TrimSpace(namespace)
 	podName = strings.TrimSpace(podName)
@@ -208,15 +216,52 @@ func ExecutePodAction(ctx context.Context, client kubernetes.Interface, namespac
 		return fmt.Errorf("invalid action")
 	}
 
-	// Kubernetes pods are typically controlled by a workload. Deleting a pod is
-	// the closest equivalent for stop/restart/remove, and for start we rely on
-	// controller reconciliation to recreate if needed.
-	propagation := metav1.DeletePropagationForeground
-	grace := int64(0)
+	pod, err := client.CoreV1().Pods(namespace).Get(ctx, podName, metav1.GetOptions{})
+	if err != nil {
+		return err
+	}
+	if action != "remove" && metav1.GetControllerOf(pod) == nil {
+		return ErrPodUnmanaged
+	}
+	if action == "start" && pod.Status.Phase == corev1.PodRunning {
+		return ErrPodRunning
+	}
+
+	// A pod cannot be stopped or started. Deleting it is the closest equivalent:
+	// its controller creates a new one. The UID guards against deleting that new
+	// pod, and the pod keeps its own grace period to shut down cleanly.
+	propagation := metav1.DeletePropagationBackground
 	return client.CoreV1().Pods(namespace).Delete(ctx, podName, metav1.DeleteOptions{
-		GracePeriodSeconds: &grace,
-		PropagationPolicy:  &propagation,
+		Preconditions:     metav1.NewUIDPreconditions(string(pod.UID)),
+		PropagationPolicy: &propagation,
 	})
+}
+
+// RecentOOMKills reports containers that ran out of memory after since, in the
+// form of warning events.
+func RecentOOMKills(ctx context.Context, client kubernetes.Interface, namespace string, since time.Time) ([]models.K8sEvent, error) {
+	pods, err := client.CoreV1().Pods(namespace).List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return nil, err
+	}
+	var kills []models.K8sEvent
+	for _, pod := range pods.Items {
+		for _, status := range pod.Status.ContainerStatuses {
+			for _, end := range []*corev1.ContainerStateTerminated{status.State.Terminated, status.LastTerminationState.Terminated} {
+				if end == nil || end.Reason != "OOMKilled" || end.FinishedAt.Time.Before(since) {
+					continue
+				}
+				kills = append(kills, models.K8sEvent{
+					Namespace: pod.Namespace, Name: pod.Name, UID: string(pod.UID) + "/" + status.Name,
+					Type: "Warning", Reason: "OOMKilled",
+					Message:      fmt.Sprintf("Container %s ran out of memory", status.Name),
+					InvolvedKind: "Pod", InvolvedName: pod.Name,
+					Count: 1, LastTimestamp: end.FinishedAt.Unix(),
+				})
+			}
+		}
+	}
+	return kills, nil
 }
 
 func summarizePod(pod corev1.Pod) models.K8sPod {

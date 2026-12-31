@@ -86,6 +86,7 @@
         </button>
 
         <button
+          v-if="canViewSystem"
           type="button"
           class="nav-tab-btn"
           :class="{ active: currentTab === 'storage' }"
@@ -672,33 +673,17 @@
           <!-- Actions & Shell Controls -->
           <div class="config-block">
             <div class="config-block-header">
-              <span class="config-kicker">CONTAINER EXECUTION CAPABILITIES</span>
+              <span class="config-kicker">YOUR PERMISSIONS</span>
               <span class="config-kicker-tag mono">RBAC.POLICY</span>
             </div>
 
-            <div class="config-row">
+            <div v-for="permission in myPermissions" :key="permission.name" class="config-row">
               <div class="setting-text-col">
-                <div class="inline-title-kbd">
-                  <span class="setting-name">Start, stop and restart</span>
-                  <span class="cap-role-badge operators">OPERATORS</span>
-                </div>
-                <span class="setting-caption">Allow privileged users to fix crashes and cycle containers from the UI.</span>
+                <span class="setting-name">{{ permission.name }}</span>
+                <span class="setting-caption">{{ permission.caption }}</span>
               </div>
-              <span class="status-pill" :class="(sharedState.envStartPermission || sharedState.envRestartPermission) ? 'pill-success' : 'pill-neutral'">
-                {{ (sharedState.envStartPermission || sharedState.envRestartPermission) ? "ENABLED" : "DISABLED" }}
-              </span>
-            </div>
-
-            <div class="config-row">
-              <div class="setting-text-col">
-                <div class="inline-title-kbd">
-                  <span class="setting-name">Interactive Shell Access</span>
-                  <span class="cap-role-badge admin-only">ADMIN ONLY</span>
-                </div>
-                <span class="setting-caption">Allow terminal exec into running containers via secure WebSocket.</span>
-              </div>
-              <span class="status-pill" :class="sharedState.envShellPermission ? 'pill-success' : 'pill-neutral'">
-                {{ sharedState.envShellPermission ? "ENABLED" : "DISABLED" }}
+              <span class="status-pill" :class="permission.allowed ? 'pill-success' : 'pill-neutral'">
+                {{ permission.allowed ? "ALLOWED" : permission.serverEnabled ? "NOT ALLOWED" : "OFF ON THIS SERVER" }}
               </span>
             </div>
 
@@ -765,7 +750,7 @@
         <section v-else-if="currentTab === 'storage'" class="settings-panel animate-fade-in">
           <div class="panel-header">
             <h2>Docker Storage</h2>
-            <p class="panel-subtitle">Inspect Docker disk usage across images, containers, volumes, and build cache, and reclaim unused space.</p>
+            <p class="panel-subtitle">Inspect Docker disk usage across images, containers, volumes, and build cache{{ canManageStorage ? ", and reclaim unused space" : "" }}.</p>
           </div>
 
           <div v-if="dockerDfError" class="storage-alert error">
@@ -796,7 +781,7 @@
                 {{ dockerDfLoading ? 'Refreshing...' : 'Refresh' }}
               </button>
               <button
-                v-if="selectedPruneTargets.length > 0"
+                v-if="canManageStorage && selectedPruneTargets.length > 0"
                 type="button"
                 class="btn-secondary-sm"
                 :disabled="!!dockerPruneBusy"
@@ -805,6 +790,7 @@
                 Prune Selected ({{ selectedPruneTargets.length }})
               </button>
               <button
+                v-if="canManageStorage"
                 type="button"
                 class="btn-danger-sm"
                 :disabled="!!dockerPruneBusy || !dockerDf || totalReclaimableBytes <= 0"
@@ -825,7 +811,7 @@
               ></div>
             </div>
 
-            <div class="storage-presets-bar">
+            <div v-if="canManageStorage" class="storage-presets-bar">
               <label class="storage-option-toggle">
                 <input type="checkbox" v-model="includeUnusedImages" :disabled="!!dockerPruneBusy" />
                 <span>Include all unused images (not just dangling)</span>
@@ -848,7 +834,7 @@
 
             <div class="storage-rows">
               <div v-for="item in dockerStorageItems" :key="item.key" class="storage-row">
-                <label class="storage-check-wrap">
+                <label v-if="canManageStorage" class="storage-check-wrap">
                   <input
                     type="checkbox"
                     :value="item.key"
@@ -866,6 +852,7 @@
                   <div class="storage-row-reclaim">Reclaimable: {{ formatStorageBytes(item.reclaimable) }}</div>
                 </div>
                 <button
+                  v-if="canManageStorage"
                   type="button"
                   class="btn-secondary-sm"
                   :disabled="!!dockerPruneBusy || item.reclaimable <= 0"
@@ -876,7 +863,7 @@
               </div>
             </div>
 
-            <div v-if="pruneHistory.length > 0" class="storage-history-card">
+            <div v-if="canManageStorage && pruneHistory.length > 0" class="storage-history-card">
               <div class="storage-history-head">
                 <span>RECENT CLEANUPS</span>
                 <button type="button" class="col-reset-btn" @click="clearPruneHistory">Clear</button>
@@ -936,6 +923,7 @@
                     {{ formatStorageBytes(item.size) }}
                   </div>
                   <button
+                    v-if="canManageStorage"
                     type="button"
                     class="btn-danger-sm"
                     :disabled="item.locked || deletingResourceId === item.deleteId"
@@ -1000,6 +988,7 @@
 
               <div class="about-link-row">
                 <button
+                  v-if="isAdmin"
                   type="button"
                   class="link-btn"
                   :disabled="checkingUpdate"
@@ -1015,7 +1004,7 @@
                   V{{ latestVersionClean }} AVAILABLE
                 </span>
                 <button
-                  v-if="updateAvailable"
+                  v-if="isAdmin && updateAvailable"
                   type="button"
                   class="btn-self-update"
                   :disabled="selfUpdating"
@@ -1038,7 +1027,7 @@
               <span class="config-kicker">INFRASTRUCTURE &amp; DAEMON TELEMETRY</span>
             </div>
 
-            <div class="telemetry-strip">
+            <div v-if="canViewSystem" class="telemetry-strip">
               <div class="telemetry-cell">
                 <span class="telemetry-lbl">DOCKER ENGINE</span>
                 <span class="telemetry-val mono">{{ dbStats.docker_version ? `v${dbStats.docker_version}` : '—' }}</span>
@@ -1087,7 +1076,7 @@
           </div>
 
           <!-- Section: Database Storage Health -->
-          <div class="config-block mt-6">
+          <div v-if="canViewSystem" class="config-block mt-6">
             <div class="config-block-header">
               <span class="config-kicker">DATABASE &amp; STORAGE HEALTH</span>
             </div>
@@ -1111,7 +1100,7 @@
               <span class="status-pill pill-neutral font-mono">{{ dbStats.stats_count !== undefined ? `${dbStats.stats_count} ROWS` : '...' }}</span>
             </div>
 
-            <div class="config-row">
+            <div v-if="isAdmin" class="config-row">
               <div class="setting-text-col">
                 <span class="setting-name">Compact &amp; Vacuum Database</span>
                 <span class="setting-caption">Release deleted SQLite pages and return unused disk blocks to OS</span>
@@ -1149,6 +1138,14 @@ import {
   saveGeneralConfig,
   applyTheme,
   showToast,
+  userIsAdmin,
+  userCanViewSystem,
+  userCanManageStorage,
+  userCanStart,
+  userCanStop,
+  userCanRestart,
+  userCanDelete,
+  userCanShell,
 } from "../utils/sharedState";
 import { secureStorage } from "../utils/storage";
 import { apiFetch } from "../utils/apiFetch";
@@ -1167,12 +1164,42 @@ const logoSrc = computed(() =>
   sharedState.theme === "light" ? "/logo-icon-light.png" : "/logo-icon-dark.png"
 );
 
-const currentTab = ref(route.query.tab || "general");
+const isAdmin = computed(() => userIsAdmin(sharedState.currentUser));
+const canViewSystem = computed(() => userCanViewSystem(sharedState.currentUser));
+const canManageStorage = computed(() => userCanManageStorage(sharedState.currentUser));
+
+const ADMIN_TABS = ["users", "audit", "notifications", "alerts"];
+function canOpenTab(tab) {
+  if (ADMIN_TABS.includes(tab)) return isAdmin.value;
+  if (tab === "storage") return canViewSystem.value;
+  return true;
+}
+
+const myPermissions = computed(() => {
+  const user = sharedState.currentUser;
+  return [
+    { name: "Start", caption: "Start stopped containers and pull newer images.", allowed: userCanStart(user), serverEnabled: sharedState.envStartPermission },
+    { name: "Stop", caption: "Stop running containers.", allowed: userCanStop(user), serverEnabled: sharedState.envStopPermission },
+    { name: "Restart", caption: "Restart containers and scale Swarm services.", allowed: userCanRestart(user), serverEnabled: sharedState.envRestartPermission },
+    { name: "Delete", caption: "Remove containers, pods and Swarm services.", allowed: userCanDelete(user), serverEnabled: sharedState.envDeletePermission },
+    { name: "Shell", caption: "Open a terminal inside running containers.", allowed: userCanShell(user), serverEnabled: sharedState.envShellPermission },
+    { name: "System stats", caption: "View host stats, Docker storage and Swarm nodes.", allowed: canViewSystem.value, serverEnabled: true },
+  ];
+});
+
+const requestedTab = ref(route.query.tab || "general");
+// A link to a tab this user may not open falls back to General.
+const currentTab = computed({
+  get: () => (canOpenTab(requestedTab.value) ? requestedTab.value : "general"),
+  set: (tab) => {
+    requestedTab.value = tab;
+  },
+});
 const showAdvanced = ref(true);
 const showAdvancedLogs = ref(true);
 
 const displayVersion = computed(() => {
-  const v = sharedState.appVersion || "1.1.0";
+  const v = sharedState.appVersion || "1.1.1";
   return v.startsWith("v") ? v.slice(1) : v;
 });
 
@@ -1252,19 +1279,20 @@ async function runSelfUpdate() {
       showToast("Update Failed", data.error || `Failed (${res.status})`, "error", 5000);
       return;
     }
-    showToast("Image Pulled", data.message || "Latest DockLog image pulled.", "success", 5000);
+    showToast("Update Started", data.message || "DockLog is restarting on the latest image.", "success", 15000);
   } catch (err) {
-    showToast("Update Failed", "Failed to pull latest DockLog image.", "error", 4000);
+    showToast("Update Failed", "Failed to start the DockLog update.", "error", 4000);
   } finally {
     selfUpdating.value = false;
   }
 }
 
 onMounted(() => {
-  checkVersionUpdate(true);
+  if (isAdmin.value) checkVersionUpdate(true);
 });
 
 async function fetchDbStats() {
+  if (!canViewSystem.value) return;
   try {
     const res = await apiFetch("/api/system/db-stats");
     if (res.ok) {
@@ -1644,7 +1672,9 @@ const headerSubtitle = computed(() => {
     return "Log pattern and resource threshold alerts.";
   }
   if (currentTab.value === "storage") {
-    return "Docker disk usage, prune, and resource cleanup.";
+    return canManageStorage.value
+      ? "Docker disk usage, prune, and resource cleanup."
+      : "Docker disk usage.";
   }
   if (currentTab.value === "about") {
     return "Version info, updates, and engine status.";
@@ -3154,27 +3184,6 @@ function openChangePasswordModal() {
   color: var(--text-main);
   border-color: var(--border-active);
   background: var(--bg-subtle);
-}
-
-.cap-role-badge {
-  font-size: 0.62rem;
-  font-weight: 800;
-  letter-spacing: 0.05em;
-  padding: 0.14rem 0.44rem;
-  border-radius: 5px;
-  border: 1px solid transparent;
-}
-
-.cap-role-badge.operators {
-  background: rgba(14, 165, 233, 0.12);
-  border-color: rgba(56, 189, 248, 0.25);
-  color: #38bdf8;
-}
-
-.cap-role-badge.admin-only {
-  background: rgba(245, 158, 11, 0.12);
-  border-color: rgba(245, 158, 11, 0.28);
-  color: #f59e0b;
 }
 
 /* About Telemetry 4-Column Strip */

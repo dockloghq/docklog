@@ -26,9 +26,12 @@ func (s *Server) registerWebSocketRoutes() {
 
 	s.echo.GET("/ws/system-stats", func(c echo.Context) error {
 		if !config.AuthDisabled {
-			_, err := middleware.AuthenticateWS(c)
+			userClaims, err := middleware.AuthenticateWS(c)
 			if err != nil {
 				return middleware.WSAuthError(c, err)
+			}
+			if !canViewSystem(userClaims) {
+				return c.JSON(http.StatusForbidden, map[string]string{"error": "System stats are not permitted for this account."})
 			}
 		}
 
@@ -37,6 +40,7 @@ func (s *Server) registerWebSocketRoutes() {
 			return err
 		}
 		defer ws.Close()
+		defer closeOnAccessLoss(c, ws, canViewSystem)()
 
 		stats.RegisterSystemStatsSubscriber()
 		defer stats.UnregisterSystemStatsSubscriber()
@@ -95,6 +99,7 @@ func (s *Server) registerWebSocketRoutes() {
 			return err
 		}
 		defer ws.Close()
+		defer closeOnAccessLoss(c, ws, sameScope(userClaims))()
 
 		stats.RegisterFleetStatsSubscriber()
 		defer stats.UnregisterFleetStatsSubscriber()
@@ -201,6 +206,7 @@ func (s *Server) registerWebSocketRoutes() {
 			return err
 		}
 		defer ws.Close()
+		defer closeOnAccessLoss(c, ws, sameScope(userClaims))()
 
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
@@ -238,6 +244,11 @@ func (s *Server) registerWebSocketRoutes() {
 					if !authorized {
 						continue
 					}
+				}
+
+				// Docker puts the command line in exec events ("exec_start: sh -c ...").
+				if !canSeeCommands(userClaims) && strings.HasPrefix(string(msg.Action), "exec_") {
+					continue
 				}
 
 				if err := ws.WriteJSON(msg); err != nil {
@@ -294,6 +305,7 @@ func (s *Server) registerWebSocketRoutes() {
 			return err
 		}
 		defer ws.Close()
+		defer closeOnAccessLoss(c, ws, canSeeResource(containerName))()
 
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
@@ -390,6 +402,7 @@ func (s *Server) registerWebSocketRoutes() {
 			return err
 		}
 		defer ws.Close()
+		defer closeOnAccessLoss(c, ws, canSeeResource(containerName))()
 
 		wsCtx, cancelWS := context.WithCancel(c.Request().Context())
 		defer cancelWS()
@@ -541,6 +554,7 @@ func (s *Server) registerWebSocketRoutes() {
 			return err
 		}
 		defer ws.Close()
+		defer closeOnAccessLoss(c, ws, withShell(canSeeResource(containerName)))()
 
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
@@ -587,12 +601,12 @@ func (s *Server) registerWebSocketRoutes() {
 
 		go func() {
 			buf := make([]byte, 4096)
+			var stream utf8Stream
 			for {
 				n, err := attachResult.Reader.Read(buf)
-				if n > 0 {
-					err = ws.WriteMessage(websocket.TextMessage, buf[:n])
-					if err != nil {
-						errChan <- err
+				if text := stream.next(buf[:n]); len(text) > 0 {
+					if writeErr := ws.WriteMessage(websocket.TextMessage, text); writeErr != nil {
+						errChan <- writeErr
 						return
 					}
 				}

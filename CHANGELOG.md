@@ -7,6 +7,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.1.1] - Unreleased
+
+### 🔐 Access Control
+- **System stats permission**: Host stats, System Health, Docker Storage, Swarm nodes and instance details are now visible only to administrators and to staff granted the new **System stats** permission (`can_view_system`, off by default). The API and `/ws/system-stats` enforce it.
+- **Buttons follow permissions**: Prune, delete, pull, recreate, update and vacuum controls appear only for accounts allowed to use them.
+- **Pull and recreate**: Now check `ALLOW_START` / `ALLOW_DELETE`, the user's permissions and their allowed containers, and are written to the audit log.
+- **Prune and storage delete**: Fixed the `ALLOW_DELETE` check, which always refused staff and was skipped for administrators. It now applies to every account.
+- **Admin-only operations**: Compacting the database and saving the shared default preferences now need an administrator. Other users keep their preferences in their own browser.
+- **Swarm and Kubernetes totals**: Overview counts now include only the resources a restricted user can open.
+- **Swarm service details**: Environment values from a service's previous version are now masked too, and refused scale or delete attempts are written to the audit log.
+- **Open sessions**: Terminals, logs and stats that are already open now close within about 10 seconds when the user's access is removed.
+- **Environment values**: The container details API returned the unmasked values to every user next to the masked ones. They are now removed.
+- **Commands and processes**: Start commands, health checks and running processes are now shown only to administrators and users with the Shell permission, because they can contain passwords.
+- **Your permissions**: Settings > Security now lists what the signed-in account can do, instead of the server-wide switches.
+- **Process list**: The container page now loads running processes on open. A startup error stopped it before.
+- **Blank container pattern**: A new restricted user with no pattern now sees no containers instead of all of them.
+
+### 🐛 Fixes
+- **Dashboard Docker Storage**: The storage card now appears for users who can view system stats. It never appeared before.
+- **Recreate**: Rolls back if the new container fails, and keeps networks and anonymous volumes.
+- **Self-update**: Runs through a helper container and rolls back if the new version exits.
+- **SECRET_KEY**: The public default values are replaced by a generated key stored next to the database.
+- **Passwords**: Passwords over 72 bytes are rejected.
+- **Microsoft Teams**: Teams Workflows webhooks are accepted and sent as Adaptive Cards.
+- **Restart alerts**: Containers restarted by their Docker restart policy now count as restarts, so restart loop rules fire.
+- **Recovery alerts**: Sent when a container passes its health check again, or stays up for two minutes after a crash.
+- **Unhealthy alerts**: A container that is already unhealthy at its first check now raises an alert.
+- **Label rules**: Alert rules limited by label now match start, stop, exit, restart and out-of-memory events.
+- **Log alerts**: Case-insensitive patterns keep the meaning of `\D`, `\W` and `\S`, invalid patterns are refused, and logs are followed again after a restart without repeating old lines.
+- **CPU and memory alerts**: Use the live one-minute readings. Memory is compared with the host total when a container has no limit, and a changed reading no longer bypasses the cooldown.
+- **Kubernetes alerts**: Crash loop, image pull and out-of-memory rules now fire, and old events are not sent again.
+- **Memory readings**: Page cache is left out on cgroup v2 hosts, so values match `docker stats`.
+- **Pull Image**: A failed pull is now reported and written to the audit log as an error.
+- **Kubernetes pods**: Stop and restart use the pod's own grace period, and are refused for pods that nothing would recreate.
+- **Shell**: Accented characters, symbols and emoji no longer close the session.
+- **Log search**: Searching for words such as `span` or `class` no longer breaks the log lines.
+- **Container networks**: Removed the "IPs in use" value, which was not a real count.
+- **Database**: Writes wait up to five seconds for a lock instead of failing. `DB_PATH=:memory:` no longer loses tables.
+- **Version**: The version set at build time is now the one DockLog reports.
+
+---
+
 ## [1.1.0] - 2026-11-19
 
 ### 🐝 New Features

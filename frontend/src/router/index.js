@@ -1,6 +1,14 @@
 import { createRouter, createWebHistory } from 'vue-router';
 import { secureStorage, parseJwt } from '../utils/storage';
-import { sharedState, dockerEnabled, kubernetesEnabled, swarmEnabled } from '../utils/sharedState';
+import {
+  sharedState,
+  dockerEnabled,
+  kubernetesEnabled,
+  swarmEnabled,
+  fetchCurrentUser,
+  userIsAdmin,
+  userCanViewSystem,
+} from '../utils/sharedState';
 import { apiFetch } from '../utils/apiFetch';
 
 const routes = [
@@ -77,7 +85,7 @@ const routes = [
     path: '/health', 
     name: 'Health', 
     component: () => import('../views/Health.vue'),
-    meta: { requiresAuth: true, layout: 'main', title: 'System Health' }
+    meta: { requiresAuth: true, layout: 'main', title: 'System Health', requiresSystemView: true }
   },
   { 
     path: '/admin', 
@@ -151,6 +159,7 @@ router.beforeEach(async (to, from, next) => {
         sharedState.swarmActive = data.swarm_active === true;
         sharedState.k8sNamespaces = Array.isArray(data.k8s_namespaces) ? data.k8s_namespaces : [];
         sharedState.k8sDefaultNs = data.k8s_default_ns || 'default';
+        sharedState.dockerAvailable = data.docker_available === true;
         sharedState.k8sAvailable = data.k8s_available === true;
         sharedState.k8sError = data.k8s_error || '';
       }
@@ -164,6 +173,19 @@ router.beforeEach(async (to, from, next) => {
   const baseTitle = 'DockLog';
   document.title = to.meta.title ? `${to.meta.title} | ${baseTitle}` : baseTitle;
 
+  const token = secureStorage.getItem('token');
+  const claims = parseJwt(token);
+  const isExpired = claims?.exp ? (claims.exp * 1000 < Date.now()) : false;
+
+  // Views decide what to show from the user's permissions, so load them first.
+  if (
+    to.meta.requiresAuth &&
+    !sharedState.currentUser &&
+    (sharedState.isAuthDisabled || (token && !isExpired))
+  ) {
+    await fetchCurrentUser();
+  }
+
   if (sharedState.isAuthDisabled) {
     if (to.path === '/login') {
       next('/dashboard');
@@ -173,10 +195,9 @@ router.beforeEach(async (to, from, next) => {
     return;
   }
 
-  const token = secureStorage.getItem('token');
-  const claims = parseJwt(token);
-  const isAdmin = claims?.is_admin === true;
-  const isExpired = claims?.exp ? (claims.exp * 1000 < Date.now()) : false;
+  const isAdmin = sharedState.currentUser
+    ? userIsAdmin(sharedState.currentUser)
+    : claims?.is_admin === true;
 
   if (to.meta.requiresAuth && (!token || isExpired)) {
     if (isExpired) {
@@ -185,6 +206,8 @@ router.beforeEach(async (to, from, next) => {
     }
     next('/login');
   } else if (to.meta.requiresAdmin && !isAdmin) {
+    next('/dashboard');
+  } else if (to.meta.requiresSystemView && !userCanViewSystem(sharedState.currentUser)) {
     next('/dashboard');
   } else if (to.meta.requiresDocker && !dockerEnabled()) {
     next(kubernetesEnabled() ? '/kubernetes' : '/dashboard');

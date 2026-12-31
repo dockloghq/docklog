@@ -14,7 +14,10 @@ import (
 	"k8s.io/client-go/kubernetes"
 )
 
-const k8sEventPollInterval = 45 * time.Second
+const (
+	k8sEventPollInterval = 45 * time.Second
+	oomLookback          = 5 * time.Minute
+)
 
 // StartK8sEventMonitor polls Kubernetes warning events for enabled k8s alert rules.
 func StartK8sEventMonitor(client kubernetes.Interface, engine *AlertEngine) {
@@ -46,17 +49,30 @@ func runK8sEventMonitor(client kubernetes.Interface, engine *AlertEngine) {
 			return
 		}
 
+		current := make(map[string]struct{})
+		complete := true
+		watchOOM := engine.wantsK8sEvent("oom_killed")
 		for _, ns := range namespaces {
 			events, err := appk8s.ListEvents(ctx, client, ns.Name)
 			if err != nil {
 				config.Debugf("K8s event monitor: list events in %s: %v", ns.Name, err)
+				complete = false
 				continue
+			}
+			if watchOOM {
+				// Kubernetes sends no event for this, so read it from the pod status.
+				kills, err := appk8s.RecentOOMKills(ctx, client, ns.Name, time.Now().Add(-oomLookback))
+				if err != nil {
+					config.Debugf("K8s event monitor: list pods in %s: %v", ns.Name, err)
+				}
+				events = append(events, kills...)
 			}
 			for _, event := range events {
 				if !strings.EqualFold(strings.TrimSpace(event.Type), "Warning") {
 					continue
 				}
 				key := k8sEventDedupKey(event)
+				current[key] = struct{}{}
 				seenMu.Lock()
 				if _, ok := seen[key]; ok {
 					seenMu.Unlock()
@@ -77,8 +93,9 @@ func runK8sEventMonitor(client kubernetes.Interface, engine *AlertEngine) {
 		}
 
 		seenMu.Lock()
-		if len(seen) > 5000 {
-			seen = make(map[string]struct{})
+		if len(seen) > 5000 && complete {
+			// Drop only what the cluster no longer lists; the rest must not alert again.
+			seen = current
 		}
 		seenMu.Unlock()
 	}

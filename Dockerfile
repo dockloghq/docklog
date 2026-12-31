@@ -17,7 +17,7 @@ COPY --from=frontend-builder /app/frontend/dist ./frontend/dist
 
 ARG TARGETOS=linux
 ARG TARGETARCH
-ARG DOCKLOG_VERSION=1.1.0
+ARG DOCKLOG_VERSION=1.1.1
 RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
     go build -ldflags="-s -w -X 'docklog/cli.Version=${DOCKLOG_VERSION}'" -o docklog .
 

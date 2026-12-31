@@ -7,7 +7,7 @@ DockLog is built with security as a first-class citizen. It implements a multi-l
 DockLog uses **JWT (JSON Web Tokens)** for stateless authentication.
 - **Token Issue**: Tokens are issued upon successful login at `/api/token`.
 - **Encryption**: Tokens are signed using the `SECRET_KEY` environment variable.
-- **Expiry**: Tokens are valid for 24 hours by default.
+- **Expiry**: Access tokens are valid for 7 days and refresh tokens for 30 days. Permissions are read from the database on every request, so a permission change applies without a new login. Terminals, logs and stats that are already open close within about 10 seconds.
 
 ### Generating a Secure Secret Key
 For production deployments, you **must** generate a unique secret key. You can use the following command:
@@ -18,7 +18,7 @@ Pass this value to the `SECRET_KEY` environment variable.
 
 ## 🔐 Role-Based Access Control (RBAC)
 
-Permissions are divided into two categories: **Visibility** and **Actions**.
+Permissions are divided into three categories: **Visibility**, **Actions** and **System stats**. The server enforces all of them, and the web UI hides what an account cannot use.
 
 ### 1. Visibility (Regex Filtering)
 Administrators can restrict which containers a user can see using **Allowed Containers** patterns.
@@ -36,11 +36,23 @@ Container actions use the same two-layer model as shell access:
 2. **User DB flags**: every account (including administrators) also needs the matching `can_*` permission.
 
 Action flags:
-- `can_start`: Start stopped containers (requires `ALLOW_START=true`).
+- `can_start`: Start stopped containers and pull a newer image (requires `ALLOW_START=true`).
 - `can_stop`: Stop running containers (requires `ALLOW_STOP=true`).
 - `can_restart`: Restart containers (requires `ALLOW_RESTART=true`).
-- `can_delete`: Remove containers (requires `ALLOW_DELETE=true`).
+- Container start commands and running processes are hidden from staff without `can_shell`, because a command line can contain a password.
+- `can_delete`: Remove containers (requires `ALLOW_DELETE=true`). Recreating a container needs both `can_start` and `can_delete`.
 - `can_shell`: Interactive shell (requires `ALLOW_SHELL=true` or `ALLOW_BASH=true`).
+
+### 3. System Stats
+Host-level data is hidden from staff accounts unless an administrator grants **System stats** (`can_view_system`) under **Users**. Administrators always have it. It covers:
+- Host CPU, memory and disk usage, and the System Health page
+- Docker Storage (disk usage, images, volumes and networks)
+- Swarm nodes
+- DockLog database and Docker engine details
+
+Pruning storage or deleting an image, volume or network needs `can_view_system`, `can_delete` and `ALLOW_DELETE=true`. This applies to administrators too.
+
+Compacting the database, updating DockLog and saving the shared default preferences are for administrators only.
 
 ## 🕵️ Audit Logging
 

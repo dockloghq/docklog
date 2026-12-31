@@ -8,6 +8,9 @@ import (
 	"sync"
 	"time"
 
+	"docklog/dockerutil"
+	"docklog/stats"
+
 	"github.com/moby/moby/client"
 )
 
@@ -46,7 +49,8 @@ type dockerLiveStatsPayload struct {
 		Usage uint64 `json:"usage"`
 		Limit uint64 `json:"limit"`
 		Stats struct {
-			Cache uint64 `json:"cache"`
+			Cache        uint64 `json:"cache"`
+			InactiveFile uint64 `json:"inactive_file"`
 		} `json:"stats"`
 	} `json:"memory_stats"`
 	Networks map[string]struct {
@@ -157,6 +161,14 @@ func (h *liveStatsHub) latestFresh(longID string, maxAge time.Duration) (float64
 	return stream.last.CPU, stream.last.Memory, true
 }
 
+func (h *liveStatsHub) latestIO(longID string, maxAge time.Duration) (stats.ContainerIO, bool) {
+	last, ok := h.latestFullFresh(longID, maxAge)
+	if !ok {
+		return stats.ContainerIO{}, false
+	}
+	return stats.ContainerIO{NetRx: last.NetRx, NetTx: last.NetTx, BlkRead: last.BlkRead, BlkWrite: last.BlkWrite}, true
+}
+
 func (h *liveStatsHub) latestFullFresh(longID string, maxAge time.Duration) (liveContainerStat, bool) {
 	h.mu.Lock()
 	stream := h.streams[longID]
@@ -250,12 +262,7 @@ func (s *containerStatsStream) run(ctx context.Context, cli *client.Client, long
 			cpuPercent = (cpuDelta / systemDelta) * onlineCPUs * 100.0
 		}
 
-		var memUsed int64
-		if v.MemoryStats.Usage > v.MemoryStats.Stats.Cache {
-			memUsed = int64(v.MemoryStats.Usage - v.MemoryStats.Stats.Cache)
-		} else {
-			memUsed = int64(v.MemoryStats.Usage)
-		}
+		memUsed := int64(dockerutil.MemoryUsed(v.MemoryStats.Usage, v.MemoryStats.Stats.Cache, v.MemoryStats.Stats.InactiveFile))
 
 		memLimit := defaultMemLimit
 		if v.MemoryStats.Limit > 0 && (memLimit <= 0 || int64(v.MemoryStats.Limit) < memLimit) {

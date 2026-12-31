@@ -8,7 +8,8 @@ services:
       - "8888:8000"
     environment:
       - DB_PATH=${DB_PATH:-/app/data/docklog.db}
-      - SECRET_KEY=${SECRET_KEY:-secret-key-change-this}
+      # Left empty, DockLog generates a key and keeps it next to the database
+      - SECRET_KEY=${SECRET_KEY:-}
       - DISABLE_AUTH=${DISABLE_AUTH:-false}
       - ALLOW_START=${ALLOW_START:-false}
       - ALLOW_STOP=${ALLOW_STOP:-false}

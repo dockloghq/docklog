@@ -19,6 +19,11 @@ const (
 	containerStopDelay   = 2 * time.Second
 	containerEmitDedup   = 5 * time.Second
 	dockerEventUsername  = "docker"
+
+	// Docker waits at most one minute before it restarts a crashed container.
+	autoRestartWindow = 70 * time.Second
+	// recoveryUptime is how long a container must stay up to count as recovered.
+	recoveryUptime = 2 * time.Minute
 )
 
 type ContainerEventLogger func(userID int, username, action, resource, status, message string)
@@ -67,6 +72,11 @@ type containerEventTracker struct {
 	mu          sync.Mutex
 	pending     map[string]*pendingContainerStop
 	recentEmits map[string]time.Time
+
+	// exitedAt holds containers that exited without being asked to stop.
+	exitedAt         map[string]time.Time
+	reportedRestarts map[string]bool
+	recoveryTimers   map[string]*time.Timer
 }
 
 type pendingContainerStop struct {
@@ -81,6 +91,10 @@ func newContainerEventTracker(onEvent ContainerEventLogger, alerts *AlertEngine)
 		alerts:      alerts,
 		pending:     make(map[string]*pendingContainerStop),
 		recentEmits: make(map[string]time.Time),
+
+		exitedAt:         make(map[string]time.Time),
+		reportedRestarts: make(map[string]bool),
+		recoveryTimers:   make(map[string]*time.Timer),
 	}
 }
 
@@ -103,20 +117,25 @@ func (t *containerEventTracker) handle(msg events.Message) {
 
 	switch action {
 	case "start":
-		t.handleStart(containerID, name, image)
+		t.handleStart(containerID, name, image, msg.Actor.Attributes)
 	case "stop", "kill":
-		t.scheduleStop(containerID, name, image)
+		t.scheduleStop(containerID, name, image, msg.Actor.Attributes)
 	case "restart":
 		t.clearPending(containerID)
 		t.emit(containerID, "restart", name, "Restarted via Docker host")
-		t.notifyAlerts(containerID, name, image, msg.Actor.Attributes, "restart", 0)
+		// Docker sends "restart" after the "start" that handleStart already reported.
+		if !t.takeReportedRestart(containerID) {
+			t.notifyAlerts(containerID, name, image, msg.Actor.Attributes, "restart", 0)
+		}
 	case "die":
 		exitCode := eventExitCode(msg)
+		t.recordExit(containerID)
 		t.notifyAlerts(containerID, name, image, msg.Actor.Attributes, "die", exitCode)
 	case "oom":
 		t.notifyAlerts(containerID, name, image, msg.Actor.Attributes, "oom", 137)
 	case "destroy", "remove":
 		t.clearPending(containerID)
+		t.forget(containerID)
 		t.emit(containerID, "remove", name, "Removed via Docker host")
 	}
 }
@@ -137,23 +156,24 @@ func (t *containerEventTracker) notifyAlerts(containerID, name, image string, at
 	if t.alerts == nil {
 		return
 	}
-	labels := map[string]string{}
-	for key, value := range attrs {
-		if strings.HasPrefix(key, "label.") {
-			labels[strings.TrimPrefix(key, "label.")] = value
-		}
-	}
-	t.alerts.ProcessDockerEvent(containerID, name, image, labels, action, exitCode)
-	if action == "start" || action == "healthy" {
-		t.alerts.EmitRecovery(containerID, name, image, labels, "healthy")
-	}
+	t.alerts.ProcessDockerEvent(containerID, name, image, eventLabels(attrs), action, exitCode)
 }
 
-func (t *containerEventTracker) handleStart(containerID, name, image string) {
-	if containers.IsExcludedContainer(name, image) {
-		return
+// eventLabels returns the container labels. Docker mixes them with its own
+// attributes in one map.
+func eventLabels(attrs map[string]string) map[string]string {
+	labels := make(map[string]string, len(attrs))
+	for key, value := range attrs {
+		switch key {
+		case "name", "image", "exitCode", "signal", "execDuration":
+		default:
+			labels[key] = value
+		}
 	}
+	return labels
+}
 
+func (t *containerEventTracker) handleStart(containerID, name, image string, attrs map[string]string) {
 	t.mu.Lock()
 	pending := t.pending[containerID]
 	if pending != nil {
@@ -161,22 +181,82 @@ func (t *containerEventTracker) handleStart(containerID, name, image string) {
 		if pending.timer != nil {
 			pending.timer.Stop()
 		}
-		t.mu.Unlock()
-		t.emit(containerID, "restart", name, "Restarted via Docker host")
-		t.notifyAlerts(containerID, name, image, map[string]string{}, "restart", 0)
-		return
+	}
+	exitedAt, exited := t.exitedAt[containerID]
+	exited = exited && time.Since(exitedAt) <= autoRestartWindow
+	delete(t.exitedAt, containerID)
+	if pending != nil || exited {
+		t.reportedRestarts[containerID] = true
+	} else {
+		delete(t.reportedRestarts, containerID)
 	}
 	t.mu.Unlock()
 
-	t.emit(containerID, "start", name, "Started via Docker host")
-	t.notifyAlerts(containerID, name, image, map[string]string{}, "start", 0)
+	switch {
+	case pending != nil:
+		t.emit(containerID, "restart", name, "Restarted via Docker host")
+		t.notifyAlerts(containerID, name, image, attrs, "restart", 0)
+	case exited:
+		// The restart policy sends no "restart" event, only "die" and "start".
+		t.emit(containerID, "restart", name, "Restarted after it exited")
+		t.notifyAlerts(containerID, name, image, attrs, "restart", 0)
+	default:
+		t.emit(containerID, "start", name, "Started via Docker host")
+		t.notifyAlerts(containerID, name, image, attrs, "start", 0)
+	}
+	t.scheduleRecovery(containerID, name)
 }
 
-func (t *containerEventTracker) scheduleStop(containerID, name, image string) {
-	if containers.IsExcludedContainer(name, image) {
+// recordExit notes an exit that nobody asked for. A requested stop sends "kill"
+// first, which leaves a pending stop.
+func (t *containerEventTracker) recordExit(containerID string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.cancelRecovery(containerID)
+	if t.pending[containerID] == nil {
+		t.exitedAt[containerID] = time.Now()
+	}
+}
+
+func (t *containerEventTracker) takeReportedRestart(containerID string) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	reported := t.reportedRestarts[containerID]
+	delete(t.reportedRestarts, containerID)
+	return reported
+}
+
+// scheduleRecovery closes crash alerts once the container has stayed up for a
+// while; a crash loop also starts the container again and again.
+func (t *containerEventTracker) scheduleRecovery(containerID, name string) {
+	if t.alerts == nil {
 		return
 	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.cancelRecovery(containerID)
+	t.recoveryTimers[containerID] = time.AfterFunc(recoveryUptime, func() {
+		t.alerts.EmitRecovery(containerID, name, "running")
+	})
+}
 
+// cancelRecovery must be called with t.mu held.
+func (t *containerEventTracker) cancelRecovery(containerID string) {
+	if timer := t.recoveryTimers[containerID]; timer != nil {
+		timer.Stop()
+		delete(t.recoveryTimers, containerID)
+	}
+}
+
+func (t *containerEventTracker) forget(containerID string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.cancelRecovery(containerID)
+	delete(t.exitedAt, containerID)
+	delete(t.reportedRestarts, containerID)
+}
+
+func (t *containerEventTracker) scheduleStop(containerID, name, image string, attrs map[string]string) {
 	t.mu.Lock()
 	if existing := t.pending[containerID]; existing != nil && existing.timer != nil {
 		existing.timer.Stop()
@@ -193,7 +273,7 @@ func (t *containerEventTracker) scheduleStop(containerID, name, image string) {
 		delete(t.pending, containerID)
 		t.mu.Unlock()
 		t.emit(containerID, "stop", name, "Stopped via Docker host")
-		t.notifyAlerts(containerID, name, image, map[string]string{}, "stop", 0)
+		t.notifyAlerts(containerID, name, image, attrs, "stop", 0)
 	})
 	t.pending[containerID] = entry
 	t.mu.Unlock()

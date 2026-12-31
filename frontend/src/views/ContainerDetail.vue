@@ -148,7 +148,7 @@
               </div>
             </div>
 
-            <div class="actions-cluster-row" v-if="userCanStart(sharedState.currentUser) || userCanStop(sharedState.currentUser) || userCanRestart(sharedState.currentUser) || userCanDelete(sharedState.currentUser)">
+            <div class="actions-cluster-row" v-if="hasContainerActions">
               <div class="action-segment-group">
                 <button
                   v-if="userCanStart(sharedState.currentUser) && container.state !== 'running'"
@@ -272,6 +272,7 @@
             <span class="tab-count">{{ envItems.length }}</span>
           </button>
           <button
+            v-if="canSeeCommands"
             type="button"
             class="inspect-tab"
             :class="{ active: activeTab === 'processes' }"
@@ -343,7 +344,7 @@
               </div>
             </div>
 
-            <div class="command-block">
+            <div v-if="canSeeCommands" class="command-block">
               <div class="command-head-row">
                 <span class="command-label">&gt;_ Command</span>
                 <button
@@ -424,7 +425,7 @@
                   </span>
                 </button>
                 <button
-                  v-if="updateStatus && updateStatus.update_available"
+                  v-if="updateStatus && updateStatus.update_available && canPullImage"
                   type="button"
                   class="btn-pull-update"
                   :disabled="pullingImage || recreatingContainer"
@@ -433,7 +434,7 @@
                   {{ pullingImage ? 'Pulling...' : 'Pull Image' }}
                 </button>
                 <button
-                  v-if="imagePulled"
+                  v-if="imagePulled && canRecreate"
                   type="button"
                   class="btn-recreate"
                   :disabled="pullingImage || recreatingContainer"
@@ -661,10 +662,6 @@
                     <span class="cell-label">Gateway</span>
                     <span class="cell-value mono">{{ net.gateway || "—" }}</span>
                   </div>
-                  <div class="net-cell" v-if="net.ipCount">
-                    <span class="cell-label">IPs in use</span>
-                    <span class="cell-value mono net-ip-usage">{{ net.ipCount }}</span>
-                  </div>
                 </div>
               </div>
             </div>
@@ -873,7 +870,7 @@
       </section>
 
       <!-- SECTION: PROCESSES (docker top) -->
-      <section v-if="activeTab === 'all' || activeTab === 'processes'" class="inspect-section">
+      <section v-if="canSeeCommands && (activeTab === 'all' || activeTab === 'processes')" class="inspect-section">
         <div class="card section-card">
           <div class="section-card-header">
             <h3>Running Processes</h3>
@@ -992,6 +989,9 @@ import {
   userCanRestart,
   userCanDelete,
   userCanShell,
+  userCanPullImage,
+  userCanRecreate,
+  userCanSeeCommands,
 } from "../utils/sharedState";
 
 const route = useRoute();
@@ -1023,6 +1023,7 @@ const updateStatus = ref(null);
 const checkingUpdate = ref(false);
 const activeTab = ref("all");
 const topTitles = ref([]);
+const canSeeCommands = computed(() => userCanSeeCommands(sharedState.currentUser));
 const topProcesses = ref([]);
 const topLoading = ref(false);
 const healthStatus = computed(() => {
@@ -1078,7 +1079,7 @@ async function pullContainerUpdate() {
     }
     const data = await res.json();
     imagePulled.value = true;
-    pullImageMsg.value = `Pulled latest ${data.image || "image"}. Click Recreate to apply it.`;
+    pullImageMsg.value = `Pulled latest ${data.image || "image"}.${canRecreate.value ? " Click Recreate to apply it." : ""}`;
   } catch (e) {
     pullImageError.value = e?.message || "Failed to pull image.";
   } finally {
@@ -1087,7 +1088,7 @@ async function pullContainerUpdate() {
 }
 
 async function loadContainerTop() {
-  if (container.value?.state !== "running") return;
+  if (!canSeeCommands.value || container.value?.state !== "running") return;
   const id = route.params.id;
   if (!id) return;
   topLoading.value = true;
@@ -1108,15 +1109,6 @@ async function loadContainerTop() {
   }
 }
 
-watch(
-  () => container.value?.state,
-  (st) => {
-    if (st === "running" && topProcesses.value.length === 0 && !topLoading.value) {
-      loadContainerTop();
-    }
-  },
-  { immediate: true }
-);
 const labelSearch = ref("");
 const envSearch = ref("");
 const maskHashes = ref(false);
@@ -1141,6 +1133,16 @@ const container = computed(() => {
   );
 });
 
+watch(
+  () => container.value?.state,
+  (st) => {
+    if (st === "running" && topProcesses.value.length === 0 && !topLoading.value) {
+      loadContainerTop();
+    }
+  },
+  { immediate: true }
+);
+
 const handleContainerLogs = () => {
   if (!container.value) return;
   router.push(logsRouteForContainer(container.value));
@@ -1157,6 +1159,18 @@ const resolvedInspect = computed(() => {
 
 const hasMaskedEnv = computed(() => {
   return envItems.value.some((item) => item.value === "••••••••••••");
+});
+
+const canPullImage = computed(() => userCanPullImage(sharedState.currentUser));
+const canRecreate = computed(() => userCanRecreate(sharedState.currentUser));
+const hasContainerActions = computed(() => {
+  const user = sharedState.currentUser;
+  const running = container.value?.state === "running";
+  return (
+    (running ? userCanStop(user) : userCanStart(user)) ||
+    userCanRestart(user) ||
+    userCanDelete(user)
+  );
 });
 
 const canShell = computed(() => {
@@ -1301,20 +1315,12 @@ const networksList = computed(() => {
       }
     }
 
-    let ipCount = "";
-    if (prefix === 16) {
-      ipCount = "4 / 65,536";
-    } else if (prefix === 24) {
-      ipCount = "4 / 256";
-    }
-
     result.push({
       name,
       driver,
       ip: ip || "",
       gateway: gateway || "",
       subnet: subnet || "",
-      ipCount,
       expanded: true,
     });
   }
@@ -2474,10 +2480,6 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   gap: 0.22rem;
-}
-
-.net-ip-usage {
-  color: #10b981;
 }
 
 /* MOUNTS CARD */

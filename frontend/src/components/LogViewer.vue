@@ -471,6 +471,7 @@ import { sharedState, userCanShell } from "../utils/sharedState";
 import { secureStorage } from "../utils/storage";
 import { createAuthenticatedWebSocket } from "../utils/wsAuth";
 import { apiFetch } from "../utils/apiFetch";
+import { highlightLog } from "../utils/logHighlight";
 
 const props = defineProps({
   container: Object,
@@ -613,14 +614,6 @@ let batchBuffer = [];
 let rafPending = false;
 let historyFetchId = 0;
 let viewerMounted = false;
-
-const escapeHtml = (str) =>
-  str
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
 
 const LOG_TIMESTAMP_RE =
   /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z)\s?(.*)$/s;
@@ -791,27 +784,8 @@ const isErrorLog = (text) => {
   return /(ERROR|ERR|Fail|Failed|Exception|Fatal)/i.test(text);
 };
 
-const formatLog = (text) => {
-  const { message } = parseLogLine(text);
-  let cleanText = message;
-
-  let formatted = escapeHtml(cleanText.replace(/\033\[[0-9;]*m/g, ""))
-    .replace(/(ERROR|ERR|Fail|Failed)/gi, '<span class="text-error">$1</span>')
-    .replace(/(WARN|Warning)/gi, '<span class="text-warning">$1</span>')
-    .replace(/(INFO|OK|Success)/gi, '<span class="text-success">$1</span>');
-
-  if (debouncedSearchQuery.value && debouncedSearchQuery.value.length >= 2) {
-    const regex = new RegExp(
-      `(${debouncedSearchQuery.value.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, "\\$&")})`,
-      "gi",
-    );
-    formatted = formatted.replace(
-      regex,
-      '<mark class="log-highlight">$1</mark>',
-    );
-  }
-  return formatted;
-};
+const formatLog = (text) =>
+  highlightLog(parseLogLine(text).message, debouncedSearchQuery.value);
 
 const MAX_RENDERED_LOGS = 2000;
 

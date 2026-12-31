@@ -41,9 +41,9 @@ var channelCatalog = []models.NotificationChannelTypeInfo{
 		},
 	},
 	{
-		Type: models.ChannelTypeTeams, Label: "Microsoft Teams", Description: "Incoming webhook", Available: true,
+		Type: models.ChannelTypeTeams, Label: "Microsoft Teams", Description: "Workflows webhook", Available: true,
 		ConfigFields: []models.NotificationChannelField{
-			{Key: "webhook_url", Label: "Webhook URL", Secret: true, Placeholder: "https://outlook.office.com/webhook/..."},
+			{Key: "webhook_url", Label: "Webhook URL", Secret: true, Placeholder: "https://....powerplatform.com/..."},
 		},
 	},
 	{
@@ -683,7 +683,7 @@ func (s *NotificationService) deliver(channelType string, config map[string]stri
 		if webhookURL == "" {
 			return fmt.Errorf("webhook URL is not configured")
 		}
-		return s.postWebhook(webhookURL, buildTeamsPayload(event))
+		return s.postWebhook(webhookURL, buildTeamsPayload(webhookURL, event))
 	case models.ChannelTypeDiscord:
 		if webhookURL == "" {
 			return fmt.Errorf("webhook URL is not configured")
@@ -846,8 +846,8 @@ func validateWebhookURLForChannel(channelType, raw string) error {
 			return fmt.Errorf("expected a Slack hooks URL (hooks.slack.com)")
 		}
 	case models.ChannelTypeTeams:
-		if host != "outlook.office.com" && !strings.HasSuffix(host, ".webhook.office.com") {
-			return fmt.Errorf("expected a Microsoft Teams / Office 365 webhook URL")
+		if !isTeamsConnectorHost(host) && !isTeamsWorkflowHost(host) {
+			return fmt.Errorf("expected a Microsoft Teams webhook URL (Workflows or Office 365 connector)")
 		}
 	case models.ChannelTypeDiscord:
 		if host != "discord.com" && host != "discordapp.com" {
@@ -942,22 +942,15 @@ func buildSlackPayload(event models.AuditNotificationEvent) map[string]interface
 	}
 }
 
-func buildTeamsPayload(event models.AuditNotificationEvent) map[string]interface{} {
+func buildTeamsPayload(webhookURL string, event models.AuditNotificationEvent) map[string]interface{} {
 	title, themeColor := notificationPresentation(event)
-	return map[string]interface{}{
-		"@type": "MessageCard", "@context": "https://schema.org/extensions",
-		"summary": title, "themeColor": themeColor, "title": "DockLog",
-		"sections": []map[string]interface{}{{
-			"activityTitle": title,
-			"facts": []map[string]string{
-				{"name": "User", "value": displayUsername(event.Username)},
-				{"name": "Action", "value": event.Action},
-				{"name": "Resource", "value": event.Resource},
-				{"name": "Status", "value": event.Status},
-				{"name": "Details", "value": event.Message},
-			},
-		}},
-	}
+	return teamsPayload(webhookURL, "DockLog", title, themeColor, []teamsFact{
+		{"User", displayUsername(event.Username)},
+		{"Action", event.Action},
+		{"Resource", event.Resource},
+		{"Status", event.Status},
+		{"Details", event.Message},
+	})
 }
 
 func buildDiscordPayload(event models.AuditNotificationEvent) map[string]interface{} {

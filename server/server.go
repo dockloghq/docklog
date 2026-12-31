@@ -36,6 +36,9 @@ func New(deps Deps) *Server {
 	stats.SetLiveContainerStatProvider(func(id string) (float64, int64, bool) {
 		return containerLiveStatsHub.latestFresh(id, 5*time.Second)
 	})
+	stats.SetLiveContainerIOProvider(func(id string) (stats.ContainerIO, bool) {
+		return containerLiveStatsHub.latestIO(id, 5*time.Second)
+	})
 	return &Server{
 		echo: e,
 		deps: deps,

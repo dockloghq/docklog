@@ -36,6 +36,7 @@ type UserClaims struct {
 	CanRestart         bool   `json:"can_restart"`
 	CanDelete          bool   `json:"can_delete"`
 	CanShell           bool   `json:"can_shell"`
+	CanViewSystem      bool   `json:"can_view_system"`
 	AllowedContainers  string `json:"allowed_containers"`
 	IsActive           bool   `json:"is_active"`
 	PasswordVersion    int    `json:"password_version"`
@@ -53,6 +54,7 @@ type User struct {
 	CanRestart         bool   `json:"can_restart"`
 	CanDelete          bool   `json:"can_delete"`
 	CanShell           bool   `json:"can_shell"`
+	CanViewSystem      bool   `json:"can_view_system"`
 	IsRestrictedAccess bool   `json:"is_restricted_access"`
 	AllowedContainers  string `json:"allowed_containers"`
 	IsActive           bool   `json:"is_active"`

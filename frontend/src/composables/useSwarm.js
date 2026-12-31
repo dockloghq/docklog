@@ -1,6 +1,6 @@
 import { ref, computed } from 'vue';
 import { secureStorage } from '../utils/storage';
-import { sharedState, swarmEnabled } from '../utils/sharedState';
+import { sharedState, swarmEnabled, userCanViewSystem } from '../utils/sharedState';
 import { apiFetch } from '../utils/apiFetch';
 
 export const swarmOverview = ref(null);
@@ -67,7 +67,9 @@ export async function fetchSwarmData() {
 
       const [servicesData, nodesData, tasksData] = await Promise.all([
         apiGet('/api/swarm/services').catch(() => []),
-        apiGet('/api/swarm/nodes').catch(() => []),
+        userCanViewSystem(sharedState.currentUser)
+          ? apiGet('/api/swarm/nodes').catch(() => [])
+          : [],
         apiGet('/api/swarm/tasks').catch(() => []),
       ]);
 

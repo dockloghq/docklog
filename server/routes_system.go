@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -16,12 +15,10 @@ import (
 	"docklog/cli"
 	"docklog/config"
 	"docklog/db"
-	"docklog/middleware"
-	"docklog/models"
+	"docklog/dockerutil"
 	"docklog/services"
 	"docklog/stats"
 
-	"github.com/golang-jwt/jwt/v5"
 	"github.com/labstack/echo/v4"
 	"github.com/moby/moby/client"
 	"gopkg.in/yaml.v3"
@@ -251,7 +248,7 @@ func (s *Server) registerSystemRoutes(r *echo.Group) {
 		}
 
 		return c.JSON(http.StatusOK, current)
-	})
+	}, requireAdmin)
 
 	r.GET("/system/general", func(c echo.Context) error {
 		cfg := readGeneralConfig()
@@ -283,7 +280,7 @@ func (s *Server) registerSystemRoutes(r *echo.Group) {
 		}
 
 		return c.JSON(http.StatusOK, current)
-	})
+	}, requireAdmin)
 
 	r.GET("/system/history", func(c echo.Context) error {
 		daysStr := c.QueryParam("days")
@@ -339,7 +336,7 @@ func (s *Server) registerSystemRoutes(r *echo.Group) {
 		}
 
 		return c.JSON(http.StatusOK, history)
-	})
+	}, requireSystemView)
 
 	r.GET("/system/stats", func(c echo.Context) error {
 		data, ok := stats.LatestSystemStats()
@@ -347,7 +344,7 @@ func (s *Server) registerSystemRoutes(r *echo.Group) {
 			return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "Stats not ready"})
 		}
 		return c.JSON(http.StatusOK, data)
-	})
+	}, requireSystemView)
 
 	var dockerDFMu sync.Mutex
 	var dockerDFCached map[string]interface{}
@@ -419,35 +416,12 @@ func (s *Server) registerSystemRoutes(r *echo.Group) {
 		dockerDFMu.Unlock()
 
 		return c.JSON(http.StatusOK, payload)
-	})
+	}, requireSystemView)
 
 	r.POST("/system/docker-prune", func(c echo.Context) error {
 		dockerCli := s.deps.Docker
 		if dockerCli == nil {
 			return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "Docker daemon is not available."})
-		}
-
-		userClaims := &models.UserClaims{IsAdmin: true, Username: "admin"}
-		if !config.AuthDisabled {
-			userToken, ok := c.Get("user").(*jwt.Token)
-			if !ok || userToken == nil {
-				return c.JSON(http.StatusUnauthorized, map[string]string{"error": "Authentication required."})
-			}
-			claims, ok := userToken.Claims.(*models.UserClaims)
-			if !ok {
-				return c.JSON(http.StatusUnauthorized, map[string]string{"error": "Invalid token claims."})
-			}
-			userClaims = claims
-		}
-
-		if !userClaims.IsAdmin {
-			if !middleware.ContainerActionEnvAllowed("delete") {
-				return c.JSON(http.StatusForbidden, map[string]string{"error": "Delete/prune actions are disabled by server policy."})
-			}
-			var canDelete bool
-			if err := db.DB.QueryRow("SELECT COALESCE(can_delete, 0) FROM users WHERE id = ? AND is_active = 1", userClaims.ID).Scan(&canDelete); err != nil || !canDelete {
-				return c.JSON(http.StatusForbidden, map[string]string{"error": "Insufficient permissions to prune Docker storage."})
-			}
 		}
 
 		var req struct {
@@ -517,11 +491,7 @@ func (s *Server) registerSystemRoutes(r *echo.Group) {
 		dockerDFCached = nil
 		dockerDFMu.Unlock()
 
-		actor := userClaims.Username
-		if actor == "" {
-			actor = "admin"
-		}
-		s.audit(userClaims.ID, actor, "docker_prune", "docker:"+target, "Success", fmt.Sprintf("Pruned Docker %s and reclaimed %s", target, formatByteSize(reclaimed)))
+		s.auditRequest(c, "docker_prune", "docker:"+target, "Success", fmt.Sprintf("Pruned Docker %s and reclaimed %s", target, formatByteSize(reclaimed)))
 
 		return c.JSON(http.StatusOK, map[string]interface{}{
 			"success":         true,
@@ -530,7 +500,7 @@ func (s *Server) registerSystemRoutes(r *echo.Group) {
 			"reclaimed_human": formatByteSize(reclaimed),
 			"message":         fmt.Sprintf("Reclaimed %s from Docker %s.", formatByteSize(reclaimed), strings.ReplaceAll(target, "_", " ")),
 		})
-	})
+	}, requireSystemView, s.requireAction("docker_prune", func(echo.Context) string { return "docker:storage" }, "remove"))
 
 	r.GET("/system/version", func(c echo.Context) error {
 		current, latest, updateAvailable, _ := services.CheckVersionStatus(cli.Version)
@@ -546,20 +516,6 @@ func (s *Server) registerSystemRoutes(r *echo.Group) {
 		if dockerCli == nil {
 			return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "Docker daemon is not available."})
 		}
-
-		userClaims := &models.UserClaims{IsAdmin: true, Username: "admin"}
-		if !config.AuthDisabled {
-			userToken, ok := c.Get("user").(*jwt.Token)
-			if !ok || userToken == nil {
-				return c.JSON(http.StatusUnauthorized, map[string]string{"error": "Authentication required."})
-			}
-			claims, ok := userToken.Claims.(*models.UserClaims)
-			if !ok || !claims.IsAdmin {
-				return c.JSON(http.StatusForbidden, map[string]string{"error": "Admin privileges required to update DockLog."})
-			}
-			userClaims = claims
-		}
-		_ = userClaims
 
 		ctx, cancel := context.WithTimeout(c.Request().Context(), 2*time.Minute)
 		defer cancel()
@@ -578,48 +534,36 @@ func (s *Server) registerSystemRoutes(r *echo.Group) {
 			return c.JSON(http.StatusBadRequest, map[string]string{"error": "Unable to determine DockLog container image."})
 		}
 
-		reader, err := dockerCli.ImagePull(ctx, image, client.ImagePullOptions{})
+		executable, err := os.Executable()
 		if err != nil {
+			return c.JSON(http.StatusInternalServerError, map[string]string{"error": "Unable to locate the DockLog program: " + err.Error()})
+		}
+		updaterID, err := dockerutil.PrepareSelfUpdate(ctx, dockerCli, insp.Container, executable)
+		if err != nil {
+			return c.JSON(http.StatusBadGateway, map[string]string{"error": "Failed to prepare the update: " + err.Error()})
+		}
+
+		reader, err := dockerCli.ImagePull(ctx, image, client.ImagePullOptions{})
+		if err == nil {
+			err = reader.Wait(ctx)
+			reader.Close()
+		}
+		if err != nil {
+			dockerutil.CancelSelfUpdate(ctx, dockerCli, updaterID)
 			return c.JSON(http.StatusBadGateway, map[string]string{"error": "Failed to pull latest DockLog image: " + err.Error()})
 		}
-		defer reader.Close()
-		_, _ = io.Copy(io.Discard, reader)
 
-		name := strings.TrimPrefix(insp.Container.Name, "/")
-		backupName := name + "-backup-" + fmt.Sprintf("%d", time.Now().Unix())
-		if _, err := dockerCli.ContainerRename(ctx, insp.Container.ID, client.ContainerRenameOptions{NewName: backupName}); err != nil {
-			return c.JSON(http.StatusBadGateway, map[string]string{"error": "Pulled image, but failed to prepare backup container: " + err.Error()})
+		if _, err := dockerCli.ContainerStart(ctx, updaterID, client.ContainerStartOptions{}); err != nil {
+			dockerutil.CancelSelfUpdate(ctx, dockerCli, updaterID)
+			return c.JSON(http.StatusBadGateway, map[string]string{"error": "Pulled image, but failed to start the update: " + err.Error()})
 		}
 
-		rollback := func(reason string) error {
-			_, _ = dockerCli.ContainerRename(ctx, insp.Container.ID, client.ContainerRenameOptions{NewName: name})
-			_, _ = dockerCli.ContainerStart(ctx, insp.Container.ID, client.ContainerStartOptions{})
-			return c.JSON(http.StatusBadGateway, map[string]string{"error": reason + " (rolled back to previous container)"})
-		}
-
-		created, err := dockerCli.ContainerCreate(ctx, client.ContainerCreateOptions{
-			Name:       name,
-			Config:     insp.Container.Config,
-			HostConfig: insp.Container.HostConfig,
-		})
-		if err != nil {
-			return rollback("Failed to create updated container: " + err.Error())
-		}
-
-		_, _ = dockerCli.ContainerStop(ctx, insp.Container.ID, client.ContainerStopOptions{})
-		if _, err := dockerCli.ContainerStart(ctx, created.ID, client.ContainerStartOptions{}); err != nil {
-			_, _ = dockerCli.ContainerRemove(ctx, created.ID, client.ContainerRemoveOptions{Force: true})
-			return rollback("Failed to start updated container: " + err.Error())
-		}
-
-		_, _ = dockerCli.ContainerRemove(ctx, insp.Container.ID, client.ContainerRemoveOptions{Force: true})
-
-		return c.JSON(http.StatusOK, map[string]string{
-			"status":  "updated",
+		return c.JSON(http.StatusAccepted, map[string]string{
+			"status":  "updating",
 			"image":   image,
-			"message": "DockLog updated and recreated with the latest image.",
+			"message": "DockLog is restarting on the latest image. Reload this page in about a minute. If the new version does not start, the previous one is restored.",
 		})
-	})
+	}, requireAdmin)
 
 	r.GET("/system/db-stats", func(c echo.Context) error {
 		var dbSizeBytes int64
@@ -658,7 +602,7 @@ func (s *Server) registerSystemRoutes(r *echo.Group) {
 			"architecture":       architecture,
 			"uptime_seconds":     int64(time.Since(serverStartTime).Seconds()),
 		})
-	})
+	}, requireSystemView)
 
 	r.POST("/system/vacuum", func(c echo.Context) error {
 		_, err := db.DB.Exec("VACUUM;")
@@ -676,7 +620,7 @@ func (s *Server) registerSystemRoutes(r *echo.Group) {
 			"db_size_bytes": newSize,
 			"db_size_human": fmt.Sprintf("%.2f MB", float64(newSize)/(1024*1024)),
 		})
-	})
+	}, requireAdmin)
 
 	r.GET("/system/docker-resources", func(c echo.Context) error {
 		dockerCli := s.deps.Docker
@@ -768,34 +712,12 @@ func (s *Server) registerSystemRoutes(r *echo.Group) {
 			"volumes":  volumes,
 			"networks": networks,
 		})
-	})
+	}, requireSystemView)
 
 	r.DELETE("/system/docker-resources/:type/:id", func(c echo.Context) error {
 		dockerCli := s.deps.Docker
 		if dockerCli == nil {
 			return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "Docker daemon is not available."})
-		}
-
-		userClaims := &models.UserClaims{IsAdmin: true, Username: "admin"}
-		if !config.AuthDisabled {
-			userToken, ok := c.Get("user").(*jwt.Token)
-			if !ok || userToken == nil {
-				return c.JSON(http.StatusUnauthorized, map[string]string{"error": "Authentication required."})
-			}
-			claims, ok := userToken.Claims.(*models.UserClaims)
-			if !ok {
-				return c.JSON(http.StatusUnauthorized, map[string]string{"error": "Invalid token claims."})
-			}
-			userClaims = claims
-		}
-		if !userClaims.IsAdmin {
-			if !middleware.ContainerActionEnvAllowed("delete") {
-				return c.JSON(http.StatusForbidden, map[string]string{"error": "Delete actions are disabled by server policy."})
-			}
-			var canDelete bool
-			if err := db.DB.QueryRow("SELECT COALESCE(can_delete, 0) FROM users WHERE id = ? AND is_active = 1", userClaims.ID).Scan(&canDelete); err != nil || !canDelete {
-				return c.JSON(http.StatusForbidden, map[string]string{"error": "Insufficient permissions to delete Docker resources."})
-			}
 		}
 
 		resType := strings.ToLower(strings.TrimSpace(c.Param("type")))
@@ -824,8 +746,9 @@ func (s *Server) registerSystemRoutes(r *echo.Group) {
 			return c.JSON(http.StatusBadRequest, map[string]string{"error": "Unsupported resource type."})
 		}
 
+		s.auditRequest(c, "docker_delete", resType+":"+resID, "Success", "Deleted Docker "+strings.TrimSuffix(resType, "s"))
 		return c.JSON(http.StatusOK, map[string]string{"status": "deleted"})
-	})
+	}, requireSystemView, s.requireAction("docker_delete", func(c echo.Context) string { return c.Param("type") + ":" + c.Param("id") }, "remove"))
 }
 
 func normalizeSQLiteTimestamp(raw string, endOfDay bool) string {

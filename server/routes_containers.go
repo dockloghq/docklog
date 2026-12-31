@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -217,6 +218,16 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 					maskedEnv[i] = parts[0] + "=••••••••••••"
 				}
 				container.Container.Config.Env = maskedEnv
+			}
+		}
+
+		// Raw is Docker's full reply, with the values hidden here still in it.
+		container.Raw = nil
+		if !canSeeCommands(requestClaims(c)) {
+			container.Container.Path = ""
+			container.Container.Args = nil
+			if cfg := container.Container.Config; cfg != nil {
+				cfg.Cmd, cfg.Entrypoint, cfg.Healthcheck = nil, nil, nil
 			}
 		}
 
@@ -626,11 +637,7 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 		if systemDelta > 0 && cpuDelta > 0 {
 			cpuPercent = (cpuDelta / systemDelta) * onlineCPUs * 100.0
 		}
-		cache := v2.MemoryStats.Stats["cache"]
-		memUsed := v2.MemoryStats.Usage
-		if memUsed > cache {
-			memUsed -= cache
-		}
+		memUsed := dockerutil.MemoryUsed(v2.MemoryStats.Usage, v2.MemoryStats.Stats["cache"], v2.MemoryStats.Stats["inactive_file"])
 
 		return c.JSON(http.StatusOK, map[string]interface{}{
 			"cpu":    cpuPercent,
@@ -639,6 +646,9 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 	})
 
 	r.GET("/containers/:id/top", func(c echo.Context) error {
+		if !canSeeCommands(requestClaims(c)) {
+			return c.JSON(http.StatusForbidden, map[string]string{"error": "Viewing processes needs the Shell permission."})
+		}
 		id := c.Param("id")
 		token := c.Get("user").(*jwt.Token)
 		userClaims := token.Claims.(*models.UserClaims)
@@ -686,25 +696,16 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 
 	r.POST("/containers/:id/pull-update", func(c echo.Context) error {
 		id := c.Param("id")
-		token := c.Get("user").(*jwt.Token)
-		userClaims := token.Claims.(*models.UserClaims)
-
-		if !userClaims.IsAdmin {
-			var canStart bool
-			if err := db.DB.QueryRow("SELECT COALESCE(can_start, 0) FROM users WHERE id = ? AND is_active = 1", userClaims.ID).Scan(&canStart); err != nil || !canStart {
-				return c.JSON(http.StatusForbidden, map[string]string{"error": "Insufficient permissions to pull container images."})
+		container, image, _, statusCode, errMsg := inspectAuthorizedContainer(c, cli, id)
+		if errMsg != "" {
+			if statusCode == http.StatusForbidden {
+				s.auditRequest(c, "pull", id, "Forbidden", errMsg)
 			}
+			return c.JSON(statusCode, map[string]string{"error": errMsg})
 		}
-
-		container, err := cli.ContainerInspect(context.Background(), id, client.ContainerInspectOptions{})
-		if err != nil {
-			return c.JSON(http.StatusNotFound, map[string]string{"error": "Container not found"})
-		}
-		image := ""
-		if container.Container.Config != nil {
-			image = strings.TrimSpace(container.Container.Config.Image)
-		}
-		if image == "" || containers.InspectContainerExcluded(container.Container.Name, image) {
+		name := strings.TrimPrefix(container.Container.Name, "/")
+		image = strings.TrimSpace(image)
+		if image == "" {
 			return c.JSON(http.StatusBadRequest, map[string]string{"error": "Container image cannot be pulled."})
 		}
 
@@ -715,79 +716,61 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 			return c.JSON(http.StatusBadGateway, map[string]string{"error": "Failed to pull image: " + err.Error()})
 		}
 		defer reader.Close()
-		_, _ = io.Copy(io.Discard, reader)
+		if err := reader.Wait(ctx); err != nil {
+			s.auditRequest(c, "pull", name, "Error", "Failed to pull image "+image+": "+err.Error())
+			return c.JSON(http.StatusBadGateway, map[string]string{"error": "Failed to pull image: " + err.Error()})
+		}
 
+		s.auditRequest(c, "pull", name, "Success", "Pulled image "+image)
 		return c.JSON(http.StatusOK, map[string]string{
 			"status": "pulled",
 			"image":  image,
 		})
-	})
+	}, s.requireAction("pull", containerParam, "start"))
 
 	r.POST("/containers/:id/recreate", func(c echo.Context) error {
 		id := c.Param("id")
-		token := c.Get("user").(*jwt.Token)
-		userClaims := token.Claims.(*models.UserClaims)
-
-		if !userClaims.IsAdmin {
-			var canStart, canDelete bool
-			err := db.DB.QueryRow("SELECT COALESCE(can_start, 0), COALESCE(can_delete, 0) FROM users WHERE id = ? AND is_active = 1", userClaims.ID).Scan(&canStart, &canDelete)
-			if err != nil || !canStart || !canDelete {
-				return c.JSON(http.StatusForbidden, map[string]string{"error": "Insufficient permissions to recreate containers."})
-			}
-		}
-
-		ctx, cancel := context.WithTimeout(c.Request().Context(), 2*time.Minute)
+		// Closing the browser tab must not interrupt a half-finished swap.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request().Context()), 3*time.Minute)
 		defer cancel()
 
-		insp, err := cli.ContainerInspect(ctx, id, client.ContainerInspectOptions{})
-		if err != nil {
-			return c.JSON(http.StatusNotFound, map[string]string{"error": "Container not found"})
+		insp, _, _, statusCode, errMsg := inspectAuthorizedContainer(c, cli, id)
+		if errMsg != "" {
+			if statusCode == http.StatusForbidden {
+				s.auditRequest(c, "recreate", id, "Forbidden", errMsg)
+			}
+			return c.JSON(statusCode, map[string]string{"error": errMsg})
 		}
 		ctr := insp.Container
-		image := ""
 		if ctr.Config != nil {
-			image = strings.TrimSpace(ctr.Config.Image)
 			if _, isSwarm := ctr.Config.Labels["com.docker.swarm.service.id"]; isSwarm {
 				return c.JSON(http.StatusBadRequest, map[string]string{"error": "Swarm service containers should be updated via Swarm, not standalone recreate."})
 			}
 		}
-		if containers.InspectContainerExcluded(ctr.Name, image) {
-			return c.JSON(http.StatusNotFound, map[string]string{"error": "Container not found"})
-		}
 
 		name := strings.TrimPrefix(ctr.Name, "/")
-		wasRunning := ctr.State != nil && ctr.State.Running
-
-		if wasRunning {
-			if _, err := cli.ContainerStop(ctx, id, client.ContainerStopOptions{}); err != nil {
-				return c.JSON(http.StatusBadGateway, map[string]string{"error": "Failed to stop container: " + err.Error()})
-			}
-		}
-		if _, err := cli.ContainerRemove(ctx, id, client.ContainerRemoveOptions{}); err != nil {
-			return c.JSON(http.StatusBadGateway, map[string]string{"error": "Failed to remove old container: " + err.Error()})
-		}
-
-		created, err := cli.ContainerCreate(ctx, client.ContainerCreateOptions{
-			Name:       name,
-			Config:     ctr.Config,
-			HostConfig: ctr.HostConfig,
-		})
+		replaced, err := dockerutil.RecreateContainer(ctx, cli, ctr, dockerutil.RecreateOptions{})
 		if err != nil {
-			return c.JSON(http.StatusBadGateway, map[string]string{"error": "Failed to create container: " + err.Error()})
-		}
-
-		if wasRunning {
-			if _, err := cli.ContainerStart(ctx, created.ID, client.ContainerStartOptions{}); err != nil {
-				return c.JSON(http.StatusBadGateway, map[string]string{"error": "Container recreated but failed to start: " + err.Error()})
+			s.auditRequest(c, "recreate", name, "Error", "Failed to recreate container: "+err.Error())
+			status := http.StatusBadGateway
+			if errors.Is(err, dockerutil.ErrAutoRemove) {
+				status = http.StatusConflict
 			}
+			return c.JSON(status, map[string]string{"error": "Failed to recreate container: " + err.Error()})
 		}
 
+		detail := "Container recreated"
+		if replaced.Warning != "" {
+			detail += ". " + replaced.Warning
+		}
+		s.auditRequest(c, "recreate", name, "Success", detail)
 		return c.JSON(http.StatusOK, map[string]string{
-			"status": "recreated",
-			"new_id": created.ID,
-			"name":   name,
+			"status":  "recreated",
+			"new_id":  replaced.ID,
+			"name":    replaced.Name,
+			"warning": replaced.Warning,
 		})
-	})
+	}, s.requireAction("recreate", containerParam, "start", "remove"))
 
 	r.GET("/containers/:id/history", func(c echo.Context) error {
 		id := c.Param("id")

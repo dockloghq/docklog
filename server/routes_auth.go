@@ -26,11 +26,11 @@ func (s *Server) registerAuthRoutes() {
 		var id int
 		var storedUsername string
 		var hashedPassword string
-		var isAdmin, passwordChanged, canStart, canStop, canRestart, canDelete, canShell, isRestricted, isActive bool
+		var isAdmin, passwordChanged, canStart, canStop, canRestart, canDelete, canShell, canViewSystem, isRestricted, isActive bool
 		var allowedContainers string
 		var passwordVersion int
-		err := db.DB.QueryRow(`SELECT id, username, password, is_admin, password_changed, can_start, can_stop, can_restart, can_delete, can_shell, is_restricted_access, allowed_containers, is_active, COALESCE(password_version, 1) FROM users WHERE lower(username) = lower(?) LIMIT 1`, username).Scan(
-			&id, &storedUsername, &hashedPassword, &isAdmin, &passwordChanged, &canStart, &canStop, &canRestart, &canDelete, &canShell, &isRestricted, &allowedContainers, &isActive, &passwordVersion,
+		err := db.DB.QueryRow(`SELECT id, username, password, is_admin, password_changed, can_start, can_stop, can_restart, can_delete, can_shell, COALESCE(can_view_system, 0), is_restricted_access, allowed_containers, is_active, COALESCE(password_version, 1) FROM users WHERE lower(username) = lower(?) LIMIT 1`, username).Scan(
+			&id, &storedUsername, &hashedPassword, &isAdmin, &passwordChanged, &canStart, &canStop, &canRestart, &canDelete, &canShell, &canViewSystem, &isRestricted, &allowedContainers, &isActive, &passwordVersion,
 		)
 		if err != nil || bcrypt.CompareHashAndPassword([]byte(hashedPassword), []byte(password)) != nil {
 			middleware.LoginRateLimit.RecordFailure(ip)
@@ -53,6 +53,7 @@ func (s *Server) registerAuthRoutes() {
 			CanRestart:         canRestart,
 			CanDelete:          canDelete,
 			CanShell:           canShell,
+			CanViewSystem:      isAdmin || canViewSystem,
 			AllowedContainers:  allowedContainers,
 			IsActive:           isActive,
 			PasswordVersion:    passwordVersion,
