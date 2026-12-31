@@ -373,6 +373,8 @@ watch(
 );
 
 onMounted(() => {
+  // On a phone the tabs are one row, and the open one may be out of sight.
+  document.querySelector('.nav-tab-btn.active')?.scrollIntoView({ inline: 'center', block: 'nearest' });
   if (currentTab.value === 'storage' && !dockerDf.value && !dockerDfLoading.value) {
     loadDockerDf();
   }
@@ -668,6 +670,8 @@ function resetToDefaults() {
 @media (max-width: 900px) {
   .settings-layout {
     flex-direction: column;
+    align-items: stretch;
+    gap: 1.25rem;
   }
 }
 
@@ -694,6 +698,9 @@ function resetToDefaults() {
     flex-direction: row;
     overflow-x: auto;
     padding-bottom: 0.75rem;
+  }
+  .nav-tab-btn {
+    flex-shrink: 0;
   }
 }
 
@@ -856,8 +863,15 @@ function resetToDefaults() {
 }
 
 @media (max-width: 900px) {
+  .sidebar-category-label,
   .shortcuts-card {
     display: none;
+  }
+}
+
+@media (max-width: 600px) {
+  .settings-page {
+    padding: 0 0 2rem;
   }
 }
 </style>

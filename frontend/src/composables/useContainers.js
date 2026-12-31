@@ -62,6 +62,14 @@ export async function fetchContainers() {
   if (Object.keys(errors).length && subscriberCount > 0) scheduleRefresh(10000);
   containers.value = names.length > 1 ? found.sort((a, b) => a.name.localeCompare(b.name)) : found;
   loading.value = false;
+  if (sharedState.hostError && !errors[hostState.active]) await leaveHostError();
+}
+
+// The host was unreachable when the page opened, so its settings are missing.
+// Once it answers again, start afresh to load them.
+async function leaveHostError() {
+  const config = await apiFetch('/api/config').catch(() => null);
+  if (config?.ok) window.location.reload();
 }
 
 function scheduleRefresh(delay = 300) {
@@ -210,6 +218,7 @@ export function useContainers(options = {}) {
   const pendingId = ref(null);
   const pendingAction = ref('');
   const actionPending = ref(false);
+  const pendingName = computed(() => containers.value.find((c) => c.id === pendingId.value)?.name || '');
 
   const actionClass = computed(() => {
     if (pendingAction.value === 'start') return 'success';
@@ -379,6 +388,7 @@ export function useContainers(options = {}) {
     liveStats,
     showConfirm,
     pendingAction,
+    pendingName,
     actionPending,
     actionClass,
     fetchContainers,

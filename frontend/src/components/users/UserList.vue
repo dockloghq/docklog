@@ -167,4 +167,24 @@ defineProps([
   gap: 0.3rem;
   margin-left: 0.25rem;
 }
+@media (max-width: 700px) {
+  .compact-list-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.5rem;
+  }
+
+  .list-row-left {
+    flex-wrap: wrap;
+  }
+
+  .list-username {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .list-actions {
+    margin-left: auto;
+  }
+}
 </style>

@@ -114,6 +114,16 @@ function disposeTerminal() {
   fitAddon = null;
 }
 
+function terminalTheme(theme) {
+  const isLight = theme === "light";
+  return {
+    background: isLight ? "#f8fafc" : "#070c12",
+    foreground: isLight ? "#065f46" : "#34d399",
+    cursor: isLight ? "#047857" : "#34d399",
+    selectionBackground: isLight ? "rgba(5, 150, 105, 0.25)" : "rgba(16, 185, 129, 0.35)",
+  };
+}
+
 function initTerminal() {
   disposeTerminal();
   terminal = new Terminal({
@@ -121,12 +131,7 @@ function initTerminal() {
     fontFamily: "JetBrains Mono, monospace",
     fontSize: 13,
     lineHeight: 1.35,
-    theme: {
-      background: "#070c12",
-      foreground: "#34d399",
-      cursor: "#34d399",
-      selectionBackground: "rgba(16, 185, 129, 0.35)",
-    },
+    theme: terminalTheme(sharedState.theme),
     allowProposedApi: true,
   });
   fitAddon = new FitAddon();
@@ -138,7 +143,6 @@ function initTerminal() {
       socket.send(data);
     }
   });
-  terminal.writeln(`\x1b[1;36m[DockLog]\x1b[0m Connecting to ${isPodShell.value ? "pod" : "container"} shell...`);
 }
 
 function fitTerminal() {
@@ -202,8 +206,8 @@ function connectWebSocket() {
     initTerminal();
   } else {
     terminal.clear();
-    terminal.writeln(`\x1b[1;36m[DockLog]\x1b[0m Connecting to ${isPodShell.value ? "pod" : "container"} shell...`);
   }
+  terminal.writeln(`\x1b[1;36m[DockLog]\x1b[0m Connecting to ${isPodShell.value ? "pod" : "container"} shell...`);
 
   const shell = encodeURIComponent(selectedShell.value);
   const path = isPodShell.value
@@ -267,13 +271,7 @@ watch(
   () => sharedState.theme,
   (theme) => {
     if (!terminal) return;
-    const isLight = theme === "light";
-    terminal.options.theme = {
-      background: isLight ? "#f8fafc" : "#070c12",
-      foreground: isLight ? "#065f46" : "#34d399",
-      cursor: isLight ? "#047857" : "#34d399",
-      selectionBackground: isLight ? "rgba(5, 150, 105, 0.25)" : "rgba(16, 185, 129, 0.35)",
-    };
+    terminal.options.theme = terminalTheme(theme);
   },
 );
 

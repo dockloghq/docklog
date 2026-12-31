@@ -34,8 +34,8 @@
         <span class="config-kicker">AUTHENTICATION MODE</span>
       </div>
 
-      <div class="config-row">
-        <div class="flex items-center gap-3">
+      <div class="config-row auth-status-row">
+        <div class="auth-identity">
           <div class="shield-badge" :class="sharedState.isAuthDisabled ? 'open' : 'locked'">
             <svg v-if="sharedState.isAuthDisabled" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
               <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
@@ -209,6 +209,12 @@ function openChangePasswordModal() {
   border: 1px solid rgba(245, 158, 11, 0.3);
 }
 
+.auth-identity {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
 .auth-action-group {
   display: flex;
   align-items: center;
@@ -231,5 +237,11 @@ function openChangePasswordModal() {
   background: #fffbeb;
   border-top-color: #fde68a;
   color: #b45309;
+}
+@media (max-width: 600px) {
+  .auth-status-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
 }
 </style>

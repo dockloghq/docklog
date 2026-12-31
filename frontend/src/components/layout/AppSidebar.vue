@@ -147,7 +147,7 @@
       <router-link
         to="/logs"
         class="nav-link"
-        :class="{ active: route.path === '/logs' }"
+        :class="{ active: route.path.startsWith('/logs') }"
         :data-tooltip="isSidebarCollapsed ? 'Logs' : null"
       >
         <svg

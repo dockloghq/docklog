@@ -153,7 +153,7 @@
                   {{ service.ID?.substring(0, 12) }}
                 </span>
               </div>
-              <div class="overview-cell">
+              <div class="overview-cell image-cell">
                 <span class="cell-label">Image</span>
                 <span class="cell-value mono">{{ serviceImage }}</span>
               </div>
@@ -763,7 +763,7 @@ onMounted(() => {
 
 .overview-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   row-gap: 1.25rem;
   column-gap: 1.5rem;
   margin-bottom: 1.25rem;
@@ -771,7 +771,7 @@ onMounted(() => {
 
 @media (max-width: 768px) {
   .overview-grid {
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -779,6 +779,13 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
+  min-width: 0;
+}
+
+/* An image with its digest is far longer than the other values. */
+.image-cell {
+  grid-column: 1 / -1;
+  order: 1;
 }
 
 .cell-label {
@@ -791,6 +798,7 @@ onMounted(() => {
   font-size: 0.95rem;
   font-weight: 700;
   color: var(--text-main);
+  overflow-wrap: anywhere;
 }
 
 .cell-value.highlight {
@@ -1271,5 +1279,11 @@ onMounted(() => {
 
 .scale-btn-apply:hover {
   filter: brightness(1.1);
+}
+@media (max-width: 600px) {
+  .header-actions {
+    flex-shrink: 1;
+    max-width: 100%;
+  }
 }
 </style>

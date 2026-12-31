@@ -35,6 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Releases**: Tests run before an image is published.
 - **Code**: The five largest screens (Settings, container details, layout, alerts and users) are split into smaller files. They look and work as before.
 - **Password form**: It is empty each time it opens.
+- **Dashboard**: The Docker Storage card is gone, and the dashboard no longer asks Docker for its disk usage, which is slow and costs CPU on hosts with many images. It is still under Settings > Docker Storage.
+- **Docker Storage**: Tells administrators to set `ALLOW_DELETE=true` when delete and prune are turned off on the server.
 - **Shell**: Opens bash where the image has it and sh everywhere else, instead of always bash.
 - **Docker library**: The old `github.com/docker/docker` module and its open security alerts are gone.
 
@@ -45,6 +47,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Docker outage**: Pages say that Docker is not answering and recover by themselves, instead of showing no containers.
 - **Log colours**: Error and warning colours use the same rules as the level filter.
 - **Stream labels**: STDOUT and STDERR come from Docker, not from words in the line.
+- **Phone layout**: The search button, settings, Swarm tabs, log viewer, column menu, search results and user list fit the screen.
+- **Paused containers**: Start resumes them. Docker refused it before.
+- **Compose projects**: The arrow of a closed project points the right way.
+- **Unreachable host**: Its pages load by themselves once the host answers again.
+- **Notifications**: The readiness list no longer shows steps as done while delivery is off.
+- **Swarm**: Replica counts stay on one line, and the full image name of a service is shown.
+- **Shell**: Uses light colours in the light theme from the start.
 - **Password change**: DockLog asks you to sign in again, because a new password ends every session.
 
 ---

@@ -1698,4 +1698,10 @@ watch(auditSearch, () => {
     padding: 0.2rem 0.5rem 0.2rem 0.2rem;
   }
 }
+@media (max-width: 850px) {
+  .action-badge,
+  .resource-code {
+    align-self: flex-start;
+  }
+}
 </style>

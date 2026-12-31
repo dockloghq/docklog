@@ -2327,10 +2327,13 @@ watch(() => route.query, syncStateFromUrl, { immediate: true });
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  color: var(--text-main);
+}
+
+div.tree-item-name {
   display: flex;
   align-items: center;
   gap: 0.35rem;
-  color: var(--text-main);
 }
 
 .mini-tag {

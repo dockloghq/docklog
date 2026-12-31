@@ -5,6 +5,10 @@
       <p class="panel-subtitle">Inspect Docker disk usage across images, containers, volumes, and build cache{{ canManageStorage ? ", and reclaim unused space" : "" }}.</p>
     </div>
 
+    <div v-if="deleteTurnedOff" class="storage-alert info">
+      Delete and prune are turned off on this server, also for administrators. To use them, set
+      <code>ALLOW_DELETE=true</code> for the DockLog container and recreate it.
+    </div>
     <div v-if="dockerDfError" class="storage-alert error">
       {{ dockerDfError }}
     </div>
@@ -228,6 +232,7 @@
 <script setup>
 import { ref, computed } from "vue";
 import { apiFetch } from "../../utils/apiFetch";
+import { sharedState, userIsAdmin } from "../../utils/sharedState";
 
 const { dockerDf, loadDockerDf, dockerResources, loadDockerResources } = defineProps([
   "canManageStorage",
@@ -239,6 +244,9 @@ const { dockerDf, loadDockerDf, dockerResources, loadDockerResources } = defineP
   "loadDockerResources",
 ]);
 const dockerDfError = defineModel("dockerDfError");
+
+// Only administrators can act on it; staff may simply lack the permission.
+const deleteTurnedOff = computed(() => userIsAdmin(sharedState.currentUser) && !sharedState.envDeletePermission);
 
 const dockerPruneBusy = ref('');
 const dockerPruneResult = ref('');
@@ -562,13 +570,25 @@ async function pruneDockerStorage(target) {
 .storage-alert.error {
   background: rgba(239, 68, 68, 0.12);
   border: 1px solid rgba(239, 68, 68, 0.3);
-  color: #fca5a5;
+  color: var(--error);
+}
+
+.storage-alert.info {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+  line-height: 1.5;
+}
+
+.storage-alert.info code {
+  color: var(--text-main);
+  overflow-wrap: anywhere;
 }
 
 .storage-alert.success {
   background: rgba(16, 185, 129, 0.12);
   border: 1px solid rgba(16, 185, 129, 0.3);
-  color: #6ee7b7;
+  color: var(--success);
 }
 
 .storage-loading {

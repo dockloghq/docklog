@@ -158,7 +158,10 @@
         </div>
       </div>
 
-      <p v-for="(message, host) in hostErrors" :key="host" class="host-error" role="alert">{{ message }}</p>
+      <template v-for="(message, host) in hostErrors" :key="host">
+        <!-- The layout already says so for the host that the page shows. -->
+        <p v-if="message !== sharedState.hostError" class="host-error" role="alert">{{ message }}</p>
+      </template>
 
       <ContainerTable
         :visible-columns="visibleColumns"
@@ -614,5 +617,20 @@ const filters = computed(() => [
 .col-picker-item input[type="checkbox"] {
   accent-color: var(--accent, #38bdf8);
   cursor: pointer;
+}
+@media (max-width: 600px) {
+  .search-box {
+    flex: 1 1 100%;
+    order: -1;
+  }
+
+  /* The button can be anywhere in the row, so place the menu by the toolbar. */
+  .toolbar-right {
+    position: relative;
+  }
+
+  .col-picker-wrap {
+    position: static;
+  }
 }
 </style>

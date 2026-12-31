@@ -2034,13 +2034,14 @@ watch(
   .header-right {
     width: 100%;
     gap: 0.5rem;
+    flex-wrap: wrap;
     justify-content: space-between;
   }
   .header-stats-live {
     display: none;
   }
   .log-search {
-    flex: 1;
+    flex: 1 1 100%;
     min-width: 0;
   }
   .search-input {
@@ -2052,8 +2053,12 @@ watch(
   .log-line {
     gap: 0.75rem;
   }
+  .log-line {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
   .line-time {
-    width: 9.5rem;
+    width: 100%;
     font-size: 0.6rem;
   }
   .line-text {
@@ -2068,10 +2073,6 @@ watch(
 @media (max-width: 400px) {
   .log-content {
     padding: 0.75rem;
-  }
-  .line-time {
-    width: 8.5rem;
-    font-size: 0.55rem;
   }
   .line-text {
     font-size: 0.65rem;

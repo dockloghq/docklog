@@ -470,4 +470,9 @@ const toggleUserStatus = async (user) => {
     border-radius: 12px;
   }
 }
+@media (max-width: 850px) {
+  .role-badge {
+    align-self: flex-start;
+  }
+}
 </style>

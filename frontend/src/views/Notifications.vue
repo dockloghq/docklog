@@ -23,8 +23,8 @@
             <span class="page-hero-stat-val">{{ activeChannelCount }}</span>
             <span class="page-hero-stat-lbl">Active channels</span>
           </div>
-          <div class="page-hero-stat" :class="validation.ready || !form.enabled ? 'success' : 'warning'">
-            <span class="page-hero-stat-val">{{ validation.ready || !form.enabled ? "Ready" : "Fix" }}</span>
+          <div class="page-hero-stat" :class="configurationState.tone">
+            <span class="page-hero-stat-val">{{ configurationState.label }}</span>
             <span class="page-hero-stat-lbl">Configuration</span>
           </div>
         </div>
@@ -58,16 +58,16 @@
           <div class="sidebar-block">
             <h3>Readiness</h3>
             <ul class="checklist">
-              <li :class="{ ok: form.enabled || activeChannelCount === 0 }">
+              <li :class="{ ok: form.enabled }">
                 Delivery enabled for live alerts
               </li>
-              <li :class="{ ok: !form.enabled || activeChannelCount > 0 }">
+              <li :class="{ ok: activeChannelCount > 0 }">
                 At least one channel with a webhook
               </li>
-              <li :class="{ ok: !form.enabled || eventRouteCount > 0 }">
+              <li :class="{ ok: eventRouteCount > 0 }">
                 At least one channel routing events
               </li>
-              <li :class="{ ok: !form.enabled || channelIssues.length === 0 }">
+              <li :class="{ ok: channelIssues.length === 0 }">
                 No validation errors
               </li>
               <li :class="{ ok: !dirty }">
@@ -589,6 +589,12 @@ const channelHasWebhook = (type) => {
 
 const canTestChannel = (type) =>
   channelForms[type]?.enabled && channelHasWebhook(type) && !dirty.value;
+
+const configurationState = computed(() => {
+  if (channelIssues.value.length > 0 || (form.enabled && !validation.value.ready)) return { label: "Fix", tone: "warning" };
+  if (activeChannelCount.value === 0) return { label: "None", tone: "muted" };
+  return { label: "Ready", tone: "success" };
+});
 
 const statusLabel = (channelType) => {
   const status = channelStatus(channelType, channelForms[channelType.type], isConfigured);
@@ -1638,5 +1644,16 @@ onMounted(loadSettings);
   margin-top: 0.75rem;
   font-size: 0.75rem;
   color: var(--text-dim);
+}
+@media (max-width: 480px) {
+  .page-hero-stat {
+    padding: 0.65rem 0.3rem;
+    text-align: center;
+  }
+
+  .page-hero-stat-lbl {
+    font-size: 0.56rem;
+    letter-spacing: 0;
+  }
 }
 </style>

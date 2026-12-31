@@ -1222,4 +1222,20 @@ const submitSpotlightToFleet = () => {
     transform: scale(1) translateY(0);
   }
 }
+@media (max-width: 600px) {
+  .spotlight-type-tag,
+  .spotlight-platform-tag,
+  .spotlight-hints,
+  .spotlight-action-btn span {
+    display: none;
+  }
+
+  .spotlight-item-name {
+    min-width: 0;
+  }
+
+  .spotlight-footer {
+    justify-content: flex-end;
+  }
+}
 </style>

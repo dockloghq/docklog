@@ -150,6 +150,7 @@ const updatePassword = async () => {
 
 <style scoped>
 .modal-content h3 {
+  text-align: center;
   margin-bottom: 0.5rem;
 }
 

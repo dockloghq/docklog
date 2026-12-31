@@ -1021,6 +1021,8 @@ const activeTabLabel = computed(() => {
   const n = activeListLength.value;
   if (activeTab.value === 'nodes') return n === 1 ? 'node' : 'nodes';
   if (activeTab.value === 'tasks') return n === 1 ? 'task' : 'tasks';
+  if (activeTab.value === 'secrets') return n === 1 ? 'secret' : 'secrets';
+  if (activeTab.value === 'configs') return n === 1 ? 'config' : 'configs';
   return n === 1 ? 'service' : 'services';
 });
 
@@ -1451,6 +1453,11 @@ onUnmounted(() => {
   overflow-x: auto;
 }
 
+.table-scroll .premium-table th,
+.table-scroll .premium-table td {
+  padding-inline: 0.7rem;
+}
+
 .mono {
   font-family: var(--font-mono);
 }
@@ -1608,6 +1615,7 @@ onUnmounted(() => {
   align-items: center;
   gap: 0.42rem;
   font-size: 0.82rem;
+  white-space: nowrap;
   color: var(--text-main);
   font-variant-numeric: tabular-nums;
 }
@@ -2493,6 +2501,20 @@ onUnmounted(() => {
     width: 100%;
   }
 
+  .toolbar-left {
+    min-width: 0;
+  }
+
+  .filter-pills {
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .filter-pill {
+    flex-shrink: 0;
+  }
+
   .search-box {
     flex: 1;
     min-width: 0;
@@ -2507,6 +2529,11 @@ onUnmounted(() => {
     width: 100%;
     flex-wrap: wrap;
     justify-content: space-between;
+  }
+}
+@media (max-width: 600px) {
+  .search-box {
+    flex: 1 1 100%;
   }
 }
 </style>

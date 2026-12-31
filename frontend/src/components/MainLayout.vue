@@ -54,7 +54,7 @@
           </router-link>
 
           <div class="title-group desktop-only">
-            <h2>{{ route.name === "SavedLogs" ? "Saved logs" : route.name || "DockLog" }}</h2>
+            <h2>{{ PAGE_HEADINGS[route.name] || route.name || "DockLog" }}</h2>
           </div>
         </div>
 
@@ -224,6 +224,18 @@ import AppSidebar from "./layout/AppSidebar.vue";
 import ToastMessage from "./layout/ToastMessage.vue";
 import SpotlightSearch from "./layout/SpotlightSearch.vue";
 import PasswordModal from "./layout/PasswordModal.vue";
+
+// Pages whose route name is not what the menu calls them.
+const PAGE_HEADINGS = {
+  SavedLogs: "Saved logs",
+  ContainerDetail: "Container",
+  ContainerMetrics: "Container metrics",
+  SwarmServiceDetail: "Swarm service",
+  PodDetail: "Pod",
+  Health: "System Health",
+  Admin: "Users",
+  Audit: "Audit Logs",
+};
 
 const route = useRoute();
 const router = useRouter();
@@ -662,6 +674,22 @@ onUnmounted(() => {
   }
   .m-logo-text {
     font-size: 0.95rem;
+  }
+  .header-right {
+    gap: 0.5rem;
+    min-width: 0;
+  }
+  .header-right .nav-icon-btn {
+    flex-shrink: 0;
+  }
+  .host-select {
+    min-width: 0;
+    max-width: 7.5rem;
+    text-overflow: ellipsis;
+  }
+  /* The logo alone leaves room for the host picker. */
+  .main-header:has(.host-select) .m-logo-text {
+    display: none;
   }
   .layout-body {
     padding: 1rem;

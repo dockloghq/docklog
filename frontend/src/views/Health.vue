@@ -1726,7 +1726,7 @@ onUnmounted(() => {
 /* 3. Charts Grid */
 .health-charts-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.85rem;
 }
 
@@ -2212,7 +2212,7 @@ onUnmounted(() => {
     grid-template-columns: repeat(2, 1fr);
   }
   .health-charts-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .chart-inner-wrap {
     height: 245px;
@@ -2228,7 +2228,15 @@ onUnmounted(() => {
   }
   .health-top-card {
     flex-direction: column;
-    align-items: flex-start;
+    flex-wrap: nowrap;
+    align-items: stretch;
+  }
+  .filter-pill-group {
+    width: 100%;
+  }
+  .filter-pill-item {
+    flex: 1;
+    padding: 0.4rem 0.3rem;
   }
   .card-number.compact-num {
     font-size: 0.95rem;

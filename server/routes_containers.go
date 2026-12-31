@@ -30,6 +30,17 @@ import (
 	"github.com/moby/moby/client"
 )
 
+// startContainer also resumes a paused container, which Docker refuses to start.
+func startContainer(ctx context.Context, cli client.APIClient, id string) error {
+	if found, err := cli.ContainerInspect(ctx, id, client.ContainerInspectOptions{}); err == nil &&
+		found.Container.State != nil && found.Container.State.Paused {
+		_, err = cli.ContainerUnpause(ctx, id, client.ContainerUnpauseOptions{})
+		return err
+	}
+	_, err := cli.ContainerStart(ctx, id, client.ContainerStartOptions{})
+	return err
+}
+
 func (s *Server) registerContainerRoutes(r *echo.Group) {
 	cli := s.deps.Docker
 
@@ -209,7 +220,7 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 		audit.SuppressContainerEvent(containerID, action, 2*time.Minute)
 		switch action {
 		case "start":
-			_, err = cli.ContainerStart(ctx, id, client.ContainerStartOptions{})
+			err = startContainer(ctx, cli, id)
 		case "stop":
 			_, err = cli.ContainerStop(ctx, id, client.ContainerStopOptions{Timeout: &timeout})
 		case "restart":

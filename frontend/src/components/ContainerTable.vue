@@ -33,7 +33,7 @@
             <td :colspan="visibleColCount">
               <ComposeGroupHeader
                 :group="headers.get(c.id)"
-                :collapsed="collapsed.has(headers.get(c.id).project)"
+                :collapsed="collapsed.has(headers.get(c.id).key)"
                 @toggle="toggleGroup(headers.get(c.id).key)"
               />
             </td>
@@ -252,7 +252,7 @@
           v-if="headers.get(c.id)"
           class="project-row"
           :group="headers.get(c.id)"
-          :collapsed="collapsed.has(headers.get(c.id).project)"
+          :collapsed="collapsed.has(headers.get(c.id).key)"
           @toggle="toggleGroup(headers.get(c.id).key)"
         />
         <div
@@ -432,7 +432,7 @@
             </div>
             <div class="modal-text-center">
               <h3>Confirm Operation</h3>
-              <p>Are you sure you want to <strong>{{ pendingAction }}</strong> this container? This may affect active services.</p>
+              <p>Are you sure you want to <strong>{{ pendingAction }}</strong> <strong class="confirm-name">{{ pendingName || "this container" }}</strong>? This may affect active services.</p>
             </div>
             <div class="modal-divider"></div>
             <div class="modal-actions">
@@ -541,7 +541,7 @@ const props = defineProps({
 
 const {
   loading, filteredContainers, activeLiveId, liveStats,
-  showConfirm, pendingAction, actionPending, actionClass,
+  showConfirm, pendingAction, pendingName, actionPending, actionClass,
   startLiveStats, stopLiveStats, goToLogs, goToShell, goToDetail, triggerConfirm, closeConfirm, executeAction,
   formatDate,
 } = useContainers();
@@ -1479,6 +1479,10 @@ const handleCardMouseLeave = () => {
   white-space: nowrap;
 }
 
+.confirm-name {
+  overflow-wrap: anywhere;
+}
+
 .list-id-pill {
   display: inline-flex;
   align-items: center;
@@ -1804,6 +1808,28 @@ const handleCardMouseLeave = () => {
 
   .premium-table tbody tr td:first-child::before {
     display: none;
+  }
+
+  .date-label {
+    align-self: flex-start;
+  }
+
+  /* The project's name is a heading above the cards, not a card itself. */
+  .premium-table tbody tr.project-row {
+    padding: 0;
+    margin-bottom: 0.5rem;
+    background: none;
+    border: none;
+    box-shadow: none;
+  }
+
+  .premium-table tbody tr.project-row td {
+    padding: 0;
+  }
+
+  .list-name {
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 }
 
