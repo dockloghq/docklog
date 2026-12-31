@@ -6,7 +6,7 @@
 
 # Docker / compose (build uses Dockerfile from context metadata, not COPY)
 Dockerfile
-docker-compose.yaml
+docker-compose*.yaml
 .dockerignore
 
 # Local env and secrets

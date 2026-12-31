@@ -224,7 +224,8 @@ When `RUNTIME_MODE` is `kubernetes` or `both`:
 | Variable             | Description                                                                                             | Default                       |
 | -------------------- | ------------------------------------------------------------------------------------------------------- | ----------------------------- |
 | `SECRET_KEY`         | JWT signing secret. **Required in production.** If empty, a key is generated next to the database.      | *(generated)*                 |
-| `DB_PATH`            | SQLite database path                                                                                    | `docklog.db`                  |
+| `ADMIN_PASSWORD`     | Password for the first `admin` account. Used only when no admin exists yet.                             | *(random, printed in the log)* |
+| `DB_PATH`            | SQLite database path                                                                                    | `/app/data/docklog.db` in the image |
 | `PORT`               | HTTP listen port                                                                                        | `8000`                        |
 | `DOCKER_HOST`        | Docker daemon socket                                                                                    | `unix:///var/run/docker.sock` |
 | `RUNTIME_MODE`       | Runtime backend mode (`docker`, `kubernetes`, `both`). Controls which APIs and UI sections are enabled. | `docker`                      |
@@ -271,7 +272,13 @@ Legacy env-based webhook URLs are migrated into `notification_channels` on first
 
 When `RUNTIME_MODE` is `kubernetes` or `both`, DockLog needs API access to a cluster. Without a kubeconfig, DockLog **starts anyway** and shows a warning; the Pods page reports the connection error.
 
-**Option A — mount your local kubeconfig:**
+**Option A — mount your local kubeconfig.** With this repository, add the Kubernetes file:
+
+```bash
+docker compose -f docker-compose.yaml -f docker-compose.k8s.yaml up -d
+```
+
+Or add the same settings to your own compose file:
 
 ```yaml
 environment:
@@ -297,7 +304,7 @@ openssl rand -base64 32
 2. Set `ENV=production` (or `GO_ENV=production`).
 3. Keep `CLIENT_ACCESS=strict`.
 4. Run behind Nginx, Traefik, or Caddy with HTTPS and set `TRUST_PROXY=true`.
-5. Change the default `admin` / `admin123` password on first login.
+5. Sign in as `admin` with the password from the first start log, and choose a new one.
 6. Restrict network access to trusted users only (Docker socket access is high privilege).
 
 ### Client access
@@ -343,14 +350,15 @@ Users only see containers matching their assigned rules.
 
 # 🚀 Getting Started
 
-## 🔑 Default Login
+## 🔑 First Login
 
-| Username | Password   |
-| -------- | ---------- |
-| `admin`  | `admin123` |
+DockLog creates the `admin` account on its first start and prints a random password once:
 
-> [!WARNING]
-> Change the default administrator password immediately after first login.
+```bash
+docker logs docklog 2>&1 | grep "First start"
+```
+
+You choose a new password when you sign in. To set the first password yourself, start DockLog with `ADMIN_PASSWORD` (at least 8 characters). Lost it? Run `docker exec docklog docklog reset-password admin 'NewSecurePass1'`.
 
 ---
 

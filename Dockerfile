@@ -29,5 +29,8 @@ COPY --from=backend-builder /app/docklog /usr/local/bin/docklog
 COPY --from=backend-builder /app/frontend/dist ./frontend/dist
 COPY --from=backend-builder /app/settings ./settings
 
+# Keeps users and settings in a volume, even when none was given
+VOLUME /app/data
+
 EXPOSE 8000
 CMD ["docklog", "server"]

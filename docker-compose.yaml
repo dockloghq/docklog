@@ -10,6 +10,8 @@ services:
       - DB_PATH=${DB_PATH:-/app/data/docklog.db}
       # Left empty, DockLog generates a key and keeps it next to the database
       - SECRET_KEY=${SECRET_KEY:-}
+      # Password for the first admin account. Left empty, a random one is printed in the log
+      - ADMIN_PASSWORD=${ADMIN_PASSWORD:-}
       - DISABLE_AUTH=${DISABLE_AUTH:-false}
       - ALLOW_START=${ALLOW_START:-false}
       - ALLOW_STOP=${ALLOW_STOP:-false}
@@ -22,6 +24,7 @@ services:
       - TRUST_PROXY=${TRUST_PROXY:-false}
       - DEBUG_MODE=${DEBUG_MODE:-false}
       - HOST_PROC=/host/proc
+      # For Kubernetes, add docker-compose.k8s.yaml (see the top of that file)
       - RUNTIME_MODE=${RUNTIME_MODE:-docker}
       - K8S_NAMESPACES=${K8S_NAMESPACES:-}
       - K8S_CONTEXT=${K8S_CONTEXT:-}
@@ -33,6 +36,4 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
       - /proc:/host/proc:ro
       - ./data:/app/data
-      # Mount host kubeconfig when RUNTIME_MODE=kubernetes or both (set KUBECONFIG=/app/kube/config in .env)
-      - ${HOME}/.kube:/app/kube:ro
     restart: unless-stopped

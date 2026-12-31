@@ -70,7 +70,7 @@ Administrators can view these logs directly in the **Admin Panel**.
 
 1.  **Reverse Proxy**: Always run DockLog behind a reverse proxy (Nginx, Traefik, Caddy) to handle SSL/TLS termination.
 2.  **Docker Socket**: Be careful with mounting the Docker socket. Only expose DockLog to trusted networks or use a VPN.
-3.  **Password Policy**: Minimum 8 characters. First login requires a password change. Default credentials are `admin` / `admin123`. Change immediately after first login.
+3.  **Password Policy**: Minimum 8 characters. First login requires a password change. The first `admin` password is random and printed once in the log, or taken from `ADMIN_PASSWORD`.
 
 ### Emergency password reset (CLI)
 

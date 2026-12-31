@@ -4,16 +4,29 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 )
 
 var ErrDBNotFound = errors.New("database file not found")
 
+const fileName = "docklog.db"
+
+// imageDataDir is the volume declared in the Dockerfile. A variable for tests.
+var imageDataDir = "/app/data"
+
 func DefaultPath() string {
 	if path := strings.TrimSpace(os.Getenv("DB_PATH")); path != "" {
 		return path
 	}
-	return "docklog.db"
+	// An existing file in the working directory wins, so older installs keep their data.
+	if _, err := os.Stat(fileName); err == nil {
+		return fileName
+	}
+	if info, err := os.Stat(imageDataDir); err == nil && info.IsDir() {
+		return filepath.Join(imageDataDir, fileName)
+	}
+	return fileName
 }
 
 func ServerPath(authDisabled bool) string {
@@ -23,7 +36,7 @@ func ServerPath(authDisabled bool) string {
 	if authDisabled {
 		return ":memory:"
 	}
-	return "docklog.db"
+	return DefaultPath()
 }
 
 // OpenExisting opens the database without creating a new file on disk.

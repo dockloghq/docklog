@@ -1,0 +1,11 @@
+# Adds Kubernetes access. It gives DockLog read access to your ~/.kube folder,
+# credentials included, so use it only when you need it:
+#
+#   docker compose -f docker-compose.yaml -f docker-compose.k8s.yaml up -d
+services:
+  docklog:
+    environment:
+      - RUNTIME_MODE=${RUNTIME_MODE:-both}
+      - KUBECONFIG=${KUBECONFIG_IN_CONTAINER:-/app/kube/config}
+    volumes:
+      - ${HOME}/.kube:/app/kube:ro
