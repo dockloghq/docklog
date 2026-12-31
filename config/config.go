@@ -13,6 +13,8 @@ var (
 	CanRestart   bool
 	CanDelete    bool
 	AllowShell   bool
+	// AllowCompose lets administrators read, change and deploy Compose files.
+	AllowCompose bool
 	DebugMode    bool
 	RuntimeMode   string
 	K8sNamespaces []string
@@ -41,6 +43,7 @@ func LoadActionFlags() {
 	CanRestart = getEnvBool("ALLOW_RESTART", false)
 	CanDelete = getEnvBool("ALLOW_DELETE", false)
 	AllowShell = getEnvBool("ALLOW_SHELL", false) || getEnvBool("ALLOW_BASH", false)
+	AllowCompose = getEnvBool("ALLOW_COMPOSE", false)
 }
 
 func LoadAuthDisabled() {

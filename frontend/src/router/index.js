@@ -27,6 +27,12 @@ const routes = [
     meta: { requiresAuth: true, layout: 'main', title: 'Container Management', requiresDocker: true }
   },
   {
+    path: '/compose',
+    name: 'Compose',
+    component: () => import('../views/Compose.vue'),
+    meta: { requiresAuth: true, layout: 'main', title: 'Docker Compose', requiresDocker: true }
+  },
+  {
     path: '/swarm',
     name: 'Swarm',
     component: () => import('../views/Swarm.vue'),

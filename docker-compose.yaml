@@ -18,6 +18,8 @@ services:
       - ALLOW_RESTART=${ALLOW_RESTART:-false}
       - ALLOW_DELETE=${ALLOW_DELETE:-false}
       - ALLOW_SHELL=${ALLOW_SHELL:-false}
+      # Lets administrators edit and deploy Compose files, which is full access to this server
+      - ALLOW_COMPOSE=${ALLOW_COMPOSE:-false}
       - EXCLUDE_CONTAINERS=${EXCLUDE_CONTAINERS:-}
       - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-}
       - CLIENT_ACCESS=${CLIENT_ACCESS:-strict}

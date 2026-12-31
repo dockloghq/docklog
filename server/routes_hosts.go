@@ -25,7 +25,7 @@ import (
 // forwarded lists what the main DockLog may ask another host. Users, sign-in
 // and the list of hosts itself always stay on the main one.
 var forwarded = []string{
-	"config", "containers", "log-archive", "swarm", "system",
+	"config", "containers", "compose", "log-archive", "swarm", "system",
 	"k8s", "namespaces", "pods", "deployments", "services", "hpas", "events",
 	"admin/audit", "admin/alerts", "admin/notifications",
 }

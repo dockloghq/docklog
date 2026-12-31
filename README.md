@@ -321,6 +321,8 @@ Google sends no username, so set `OIDC_USERNAME_CLAIM=email`. With a public prov
 | `ALLOW_RESTART`      | Allow restart action                                                                                    | `false`                       |
 | `ALLOW_DELETE`       | Allow delete action                                                                                     | `false`                       |
 | `ALLOW_SHELL`        | Allow interactive shell over WebSocket (`ALLOW_BASH` is an alias)                                       | `false`                       |
+| `ALLOW_COMPOSE`      | Let administrators open, edit and deploy Compose files. This is full access to the server               | `false`                       |
+| `COMPOSE_STACKS_DIR` | Where the files of stacks made in DockLog are kept. Must be in a volume                                  | `compose_stacks` next to the database |
 | `EXCLUDE_CONTAINERS` | Comma-separated container names to hide from the dashboard                                              | _(empty)_                     |
 | `HOST_PROC`          | Host `/proc` mount path for real host CPU/RAM stats inside Docker (e.g. `/host/proc`)                   | auto (`/host/proc` if mounted) |
 

@@ -30,6 +30,8 @@ type permissionEnv struct {
 	mu        sync.Mutex
 	mutations []string
 	audits    []string
+	// containers is what Docker lists, as JSON.
+	containers string
 }
 
 func newPermissionEnv(t *testing.T) *permissionEnv {
@@ -62,6 +64,8 @@ func newPermissionEnv(t *testing.T) *permissionEnv {
 			name := path[strings.LastIndex(path, "/")+1:]
 			spec := fmt.Sprintf(`{"Name":%q,"Mode":{"Replicated":{"Replicas":1}},"TaskTemplate":{"ContainerSpec":{"Args":["s3cret"],"Env":["PASSWORD=hunter2"]}}}`, name)
 			fmt.Fprintf(w, `{"ID":%q,"Spec":%s,"PreviousSpec":%s}`, name, spec, spec)
+		case strings.HasSuffix(path, "/containers/json") && env.containers != "":
+			fmt.Fprint(w, env.containers)
 		case strings.HasSuffix(path, "/containers/create"):
 			w.WriteHeader(http.StatusCreated)
 			fmt.Fprint(w, `{"Id":"new-id"}`)
@@ -92,6 +96,7 @@ func newPermissionEnv(t *testing.T) *permissionEnv {
 	env.server.setupAPIMiddleware(api)
 	env.server.registerSystemRoutes(api)
 	env.server.registerContainerRoutes(api)
+	env.server.registerComposeRoutes(api)
 	env.server.registerUserRoutes(api)
 	env.server.registerAdminRoutes(api)
 	env.server.registerSwarmRoutes(api)

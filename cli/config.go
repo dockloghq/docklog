@@ -41,6 +41,7 @@ func PrintConfig(rt Runtime) {
 	fmt.Printf("  allow_delete         %s\n", boolEnv("ALLOW_DELETE", false))
 	allowShell := boolEnv("ALLOW_SHELL", false) == "true" || boolEnv("ALLOW_BASH", false) == "true"
 	fmt.Printf("  allow_shell          %t\n", allowShell)
+	fmt.Printf("  allow_compose        %s\n", boolEnv("ALLOW_COMPOSE", false))
 	printNotificationConfigLines()
 	if hosts := strings.TrimSpace(os.Getenv("DOCKLOG_HOSTS")); hosts != "" {
 		fmt.Printf("  hosts                %s\n", hosts)

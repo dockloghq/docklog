@@ -110,6 +110,22 @@
       </router-link>
 
       <router-link
+        v-if="dockerEnabled()"
+        to="/compose"
+        class="nav-link"
+        :class="{ active: route.path === '/compose' }"
+        :data-tooltip="isSidebarCollapsed ? 'Compose' : null"
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3">
+          <rect x="3" y="3" width="8" height="8" rx="1.5"></rect>
+          <rect x="13" y="3" width="8" height="8" rx="1.5"></rect>
+          <rect x="3" y="13" width="8" height="8" rx="1.5"></rect>
+          <rect x="13" y="13" width="8" height="8" rx="1.5"></rect>
+        </svg>
+        Compose
+      </router-link>
+
+      <router-link
         v-if="swarmEnabled()"
         to="/swarm"
         class="nav-link"

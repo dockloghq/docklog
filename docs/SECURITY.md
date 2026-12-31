@@ -43,6 +43,18 @@ Action flags:
 - `can_delete`: Remove containers (requires `ALLOW_DELETE=true`). Recreating a container needs both `can_start` and `can_delete`.
 - `can_shell`: Interactive shell (requires `ALLOW_SHELL=true` or `ALLOW_BASH=true`).
 
+#### Compose stacks
+Buttons for a whole stack need the same permissions as for a single container (**Update** needs `can_start` and `can_delete`), and act only on the containers that the user may see.
+
+Opening, changing or deploying a Compose **file** is different: whoever can deploy one can mount any folder of the server. So it is full access to the server and needs all of these:
+- `ALLOW_COMPOSE=true` on the server where the stack runs (off by default)
+- an administrator account with the start, stop, restart and delete permissions, and their `ALLOW_*` settings
+- sign-in turned on (not with `DISABLE_AUTH`)
+
+Everyone else sees a description made from the containers they may see, with values of variables hidden without the Shell permission.
+
+DockLog reads and writes only the `.yml` and `.yaml` files that the containers of a stack name, only if they are Compose files, and never those in system folders. It does this in a short-lived container of its own image that has just the folders of that stack. It never shows `.env` files, and its own settings are not available to a Compose file. The audit log records who opened, changed or deployed a file, but not what is in it. Files of stacks made in DockLog are in the data volume and are not encrypted.
+
 ### 3. System Stats
 Host-level data is hidden from staff accounts unless an administrator grants **System stats** (`can_view_system`) under **Users**. Administrators always have it. It covers:
 - Host CPU, memory and disk usage, and the System Health page

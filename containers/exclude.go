@@ -5,6 +5,10 @@ import (
 	"strings"
 )
 
+// ComposeHelperPrefix starts the names of the short-lived containers that read,
+// write and deploy Compose files.
+const ComposeHelperPrefix = "docklog-compose-helper-"
+
 var excludedContainerNames []string
 
 func Init() {
@@ -27,7 +31,7 @@ func Init() {
 
 func isDockLogSelfContainer(name, image string) bool {
 	name = strings.TrimPrefix(strings.TrimSpace(name), "/")
-	if name != "" && strings.EqualFold(name, "docklog") {
+	if strings.EqualFold(name, "docklog") || strings.HasPrefix(name, ComposeHelperPrefix) {
 		return true
 	}
 	return strings.Contains(strings.ToLower(image), "docklog")

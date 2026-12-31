@@ -593,6 +593,10 @@ const allNavigationPages = computed(() => {
     { name: "Containers", desc: "Manage Docker containers", path: "/containers", iconType: "containers", keywords: "docker containers list manage" },
   ];
 
+  if (dockerEnabled()) {
+    pages.push({ name: "Docker Compose", desc: "Manage Compose stacks and services", path: "/compose", iconType: "containers", keywords: "docker compose stacks projects services deploy" });
+  }
+
   if (swarmEnabled()) {
     pages.push({
       name: "Docker Swarm",

@@ -17,6 +17,8 @@ type ContainerSpecs struct {
 	SwarmService   string
 	ComposeProject string
 	ComposeService string
+	ComposeDir     string
+	ComposeFiles   string
 	PortList       []string
 	FetchedAt      time.Time
 }
@@ -56,6 +58,8 @@ func GetOrInspectSpecs(ctx context.Context, cli *client.Client, id string) Conta
 		}
 		specs.ComposeProject = inspect.Container.Config.Labels["com.docker.compose.project"]
 		specs.ComposeService = inspect.Container.Config.Labels["com.docker.compose.service"]
+		specs.ComposeDir = inspect.Container.Config.Labels["com.docker.compose.project.working_dir"]
+		specs.ComposeFiles = inspect.Container.Config.Labels["com.docker.compose.project.config_files"]
 	}
 
 	if inspect.Container.HostConfig != nil {

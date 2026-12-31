@@ -26,6 +26,8 @@ type Container struct {
 	SwarmService   string   `json:"swarm_service,omitempty"`
 	ComposeProject string   `json:"compose_project,omitempty"`
 	ComposeService string   `json:"compose_service,omitempty"`
+	ComposeDir     string `json:"compose_dir,omitempty"`
+	ComposeFiles   string `json:"compose_files,omitempty"`
 	Ports          []string `json:"ports,omitempty"`
 }
 

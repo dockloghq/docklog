@@ -139,6 +139,8 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 					SwarmService:   specs.SwarmService,
 					ComposeProject: specs.ComposeProject,
 					ComposeService: specs.ComposeService,
+					ComposeDir:     specs.ComposeDir,
+					ComposeFiles:   specs.ComposeFiles,
 					Ports:          specs.PortList,
 				})
 			}

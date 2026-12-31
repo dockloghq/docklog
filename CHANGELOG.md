@@ -9,7 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### ⚠️ Before you update
+- **Compose files**: Opening, changing and deploying Compose files is off by default. Set `ALLOW_COMPOSE=true` to turn it on. It gives administrators full access to the server, see [Security](docs/SECURITY.md).
+
 ### ✨ Added
+- **Compose page**: Shows every Compose stack with its services, on one or all hosts. Start, stop, restart, update or delete a whole stack. A user acts only on the containers they may see, with the same permissions as for a single container.
+- **Compose files**: With `ALLOW_COMPOSE=true`, administrators can open, edit and deploy the Compose file of a stack, and make new stacks. DockLog checks the file before it replaces the old one, keeps `.env` files and relative folders working, and needs no extra mounts. The image now contains the Docker CLI and Compose.
 - **Add hosts in Settings**: Administrators can add, test, edit and remove other Docker hosts under Settings > Hosts, without editing the Compose file or restarting. DockLog makes the secret and gives the command for the other server. Hosts in `DOCKLOG_HOSTS` keep working.
 
 ---

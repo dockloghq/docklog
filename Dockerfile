@@ -28,7 +28,8 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 # Stage 3: Final runtime image
 FROM alpine:3.21
 WORKDIR /app
-RUN apk add --no-cache ca-certificates
+# The Docker CLI and Compose deploy the stacks of the Compose page
+RUN apk add --no-cache ca-certificates docker-cli docker-cli-compose
 COPY --from=backend-builder /app/docklog /usr/local/bin/docklog
 COPY --from=frontend-builder /app/frontend/dist ./frontend/dist
 COPY --from=backend-builder /app/settings ./settings
