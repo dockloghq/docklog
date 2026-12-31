@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"os"
 	"runtime"
 	"runtime/debug"
@@ -74,13 +75,12 @@ type containerAggItem struct {
 	memSum uint64
 }
 
-func getRetentionDays() int {
-	if val := os.Getenv("STATS_RETENTION_DAYS"); val != "" {
-		if d, err := strconv.Atoi(val); err == nil && d > 0 {
-			return d
-		}
+// envDays reads a number of days from the environment, or uses fallback.
+func envDays(name string, fallback int) int {
+	if days, err := strconv.Atoi(os.Getenv(name)); err == nil && days > 0 {
+		return days
 	}
-	return 7 // Default to 7 days
+	return fallback
 }
 
 // RegisterSystemStatsSubscriber wakes the on-demand system stats sampler while at least one client is watching.
@@ -264,16 +264,31 @@ func flushHourlyAggregates() {
 	hourlyContainerAgg.Unlock()
 }
 
+// deleteOldEvents limits the audit log and the alert history.
+func deleteOldEvents(days int) {
+	age := fmt.Sprintf("-%d days", days)
+	for _, query := range []string{
+		"DELETE FROM audit_logs WHERE timestamp < datetime('now', ?)",
+		"DELETE FROM alert_deliveries WHERE alert_history_id IN (SELECT id FROM alert_history WHERE created_at < datetime('now', ?))",
+		"DELETE FROM alert_history WHERE created_at < datetime('now', ?)",
+	} {
+		if _, err := db.DB.Exec(query, age); err != nil {
+			log.Printf("Database: cleanup failed: %v", err)
+		}
+	}
+}
+
 func runDBCleanupAndVacuum(cli *client.Client) {
-	days := getRetentionDays()
+	days := envDays("STATS_RETENTION_DAYS", 7)
 	retentionClause := fmt.Sprintf("-%d days", days)
 
 	_, _ = db.DB.Exec("DELETE FROM stats WHERE timestamp < datetime('now', ?)", retentionClause)
 	_, _ = db.DB.Exec("DELETE FROM system_stats WHERE timestamp < datetime('now', ?)", retentionClause)
-	_, _ = db.DB.Exec("DELETE FROM audit_logs WHERE timestamp < datetime('now', '-90 days')")
+	deleteOldEvents(envDays("AUDIT_RETENTION_DAYS", 90))
 
-	// Reclaim free pages back to the operating system
-	_, _ = db.DB.Exec("PRAGMA incremental_vacuum(500);")
+	if err := db.ReclaimSpace(); err != nil {
+		log.Printf("Database: could not free disk space: %v", err)
+	}
 
 	if cli != nil {
 		if res, err := cli.ContainerList(context.Background(), client.ContainerListOptions{All: true}); err == nil {

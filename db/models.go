@@ -45,11 +45,10 @@ func InitDB(dataSourceName string) error {
 		}
 	}
 
-	// Optimize SQLite performance and auto-reclaim disk space
+	enableAutoVacuum()
 	_, _ = DB.Exec(`
 		PRAGMA journal_mode = WAL;
 		PRAGMA synchronous = NORMAL;
-		PRAGMA auto_vacuum = INCREMENTAL;
 	`)
 
 	// Create tables
