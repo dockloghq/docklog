@@ -320,8 +320,8 @@ onUnmounted(() => {
 .shell-page {
   display: flex;
   flex-direction: column;
-  height: calc(100vh - 64px);
-  min-height: 480px;
+  height: 100%;
+  min-height: 300px;
   background: var(--log-bg);
 }
 
@@ -458,10 +458,6 @@ onUnmounted(() => {
 }
 
 @media (max-width: 768px) {
-  .shell-page {
-    height: calc(100vh - 56px);
-  }
-
   .shell-toolbar {
     align-items: flex-start;
   }

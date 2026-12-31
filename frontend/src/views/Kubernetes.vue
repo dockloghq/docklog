@@ -302,7 +302,7 @@
       </div>
 
       <div v-if="activeTab !== 'overview'" class="premium-table-container embedded">
-        <table v-if="activeTab === 'pods'" class="premium-table containers-table">
+        <table v-if="activeTab === 'pods'" class="premium-table containers-table card-table">
           <thead>
             <tr>
               <th>Pod</th>
@@ -463,7 +463,7 @@
           </tbody>
         </table>
 
-        <table v-else-if="activeTab === 'deployments'" class="premium-table">
+        <table v-else-if="activeTab === 'deployments'" class="premium-table card-table">
           <thead>
             <tr>
               <th>Name</th>
@@ -482,20 +482,20 @@
           </tbody>
           <tbody v-else-if="filteredDeployments.length">
             <tr v-for="dep in filteredDeployments" :key="dep.uid || dep.name">
-              <td>
+              <td data-label="Name">
                 <strong>{{ dep.name }}</strong>
               </td>
-              <td>
+              <td data-label="Replicas">
                 {{ dep.ready }}/{{ dep.replicas }} ready ·
                 {{ dep.available }} available
               </td>
-              <td>{{ dep.strategy }}</td>
-              <td>
+              <td data-label="Strategy">{{ dep.strategy }}</td>
+              <td data-label="Images">
                 <span v-for="img in dep.images" :key="img" class="image-chip">{{
                   img
                 }}</span>
               </td>
-              <td>
+              <td data-label="Status">
                 <span class="status-pill">{{ dep.status }}</span>
               </td>
             </tr>
@@ -507,7 +507,7 @@
           </tbody>
         </table>
 
-        <table v-else-if="activeTab === 'hpas'" class="premium-table">
+        <table v-else-if="activeTab === 'hpas'" class="premium-table card-table">
           <thead>
             <tr>
               <th>Name</th>
@@ -526,18 +526,18 @@
           </tbody>
           <tbody v-else-if="filteredHPAs.length">
             <tr v-for="hpa in filteredHPAs" :key="hpa.uid || hpa.name">
-              <td>
+              <td data-label="Name">
                 <strong>{{ hpa.name }}</strong>
               </td>
-              <td>{{ hpa.target_kind }}/{{ hpa.target_name }}</td>
-              <td>
+              <td data-label="Target">{{ hpa.target_kind }}/{{ hpa.target_name }}</td>
+              <td data-label="Replicas">
                 {{ hpa.current_replicas }} → {{ hpa.desired_replicas }}
                 <span class="sub-text"
                   >({{ hpa.min_replicas }}-{{ hpa.max_replicas }})</span
                 >
               </td>
-              <td>{{ hpa.metrics }}</td>
-              <td>
+              <td data-label="Metrics">{{ hpa.metrics }}</td>
+              <td data-label="Status">
                 <span
                   :class="[
                     'status-pill',
@@ -560,7 +560,7 @@
           </tbody>
         </table>
 
-        <table v-else-if="activeTab === 'services'" class="premium-table">
+        <table v-else-if="activeTab === 'services'" class="premium-table card-table">
           <thead>
             <tr>
               <th>Name</th>
@@ -579,13 +579,13 @@
           </tbody>
           <tbody v-else-if="filteredServices.length">
             <tr v-for="svc in filteredServices" :key="svc.uid || svc.name">
-              <td>
+              <td data-label="Name">
                 <strong>{{ svc.name }}</strong>
               </td>
-              <td>{{ svc.type }}</td>
-              <td>{{ svc.cluster_ip }}</td>
-              <td>{{ svc.ports }}</td>
-              <td class="sub-text">{{ svc.selector || "—" }}</td>
+              <td data-label="Type">{{ svc.type }}</td>
+              <td data-label="Cluster IP">{{ svc.cluster_ip }}</td>
+              <td data-label="Ports">{{ svc.ports }}</td>
+              <td class="sub-text" data-label="Selector">{{ svc.selector || "—" }}</td>
             </tr>
           </tbody>
           <tbody v-else>
@@ -595,7 +595,7 @@
           </tbody>
         </table>
 
-        <table v-else-if="activeTab === 'events'" class="premium-table">
+        <table v-else-if="activeTab === 'events'" class="premium-table card-table">
           <thead>
             <tr>
               <th>Type</th>
@@ -615,7 +615,7 @@
           </tbody>
           <tbody v-else-if="filteredEvents.length">
             <tr v-for="event in filteredEvents" :key="event.name">
-              <td>
+              <td data-label="Type">
                 <span
                   :class="[
                     'status-pill',
@@ -624,11 +624,11 @@
                   >{{ event.type }}</span
                 >
               </td>
-              <td>{{ event.reason }}</td>
-              <td>{{ event.involved_kind }}/{{ event.involved_name }}</td>
-              <td class="message-cell">{{ event.message }}</td>
-              <td>{{ event.count }}</td>
-              <td>{{ formatDate(event.last_timestamp) }}</td>
+              <td data-label="Reason">{{ event.reason }}</td>
+              <td data-label="Object">{{ event.involved_kind }}/{{ event.involved_name }}</td>
+              <td class="message-cell" data-label="Message">{{ event.message }}</td>
+              <td data-label="Count">{{ event.count }}</td>
+              <td data-label="Last seen">{{ formatDate(event.last_timestamp) }}</td>
             </tr>
           </tbody>
           <tbody v-else>

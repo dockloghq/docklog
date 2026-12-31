@@ -175,7 +175,7 @@
 
         <!-- Services Table View -->
         <div v-else-if="viewMode === 'table'" class="table-scroll">
-          <table class="premium-table">
+          <table class="premium-table card-table">
             <thead>
               <tr>
                 <th style="min-width: 190px;">Service</th>
@@ -404,7 +404,7 @@
         </div>
 
         <div v-else-if="viewMode === 'table'" class="table-scroll">
-          <table class="premium-table">
+          <table class="premium-table card-table">
             <thead>
               <tr>
                 <th>Hostname</th>
@@ -514,7 +514,7 @@
         </div>
 
         <div v-else-if="viewMode === 'table'" class="table-scroll">
-          <table class="premium-table">
+          <table class="premium-table card-table">
             <thead>
               <tr>
                 <th>Service / Slot</th>
@@ -597,7 +597,7 @@
 
       <div v-if="activeTab === 'secrets'" class="swarm-content-area">
         <div class="premium-table-container">
-          <table class="premium-table swarm-table">
+          <table class="premium-table swarm-table card-table">
             <thead>
               <tr>
                 <th>Name</th>
@@ -608,10 +608,10 @@
             </thead>
             <tbody v-if="filteredSecrets.length > 0">
               <tr v-for="sec in filteredSecrets" :key="sec.id">
-                <td><strong class="mono">{{ sec.name }}</strong></td>
-                <td><span class="mono text-muted">{{ sec.id.slice(0, 12) }}</span></td>
-                <td><span class="mono text-muted">{{ sec.created_at ? new Date(sec.created_at).toLocaleString() : '—' }}</span></td>
-                <td><span class="mono text-muted">{{ sec.updated_at ? new Date(sec.updated_at).toLocaleString() : '—' }}</span></td>
+                <td data-label="Name"><strong class="mono">{{ sec.name }}</strong></td>
+                <td data-label="ID"><span class="mono text-muted">{{ sec.id.slice(0, 12) }}</span></td>
+                <td data-label="Created"><span class="mono text-muted">{{ sec.created_at ? new Date(sec.created_at).toLocaleString() : '—' }}</span></td>
+                <td data-label="Updated"><span class="mono text-muted">{{ sec.updated_at ? new Date(sec.updated_at).toLocaleString() : '—' }}</span></td>
               </tr>
             </tbody>
             <tbody v-else>
@@ -625,7 +625,7 @@
 
       <div v-if="activeTab === 'configs'" class="swarm-content-area">
         <div class="premium-table-container">
-          <table class="premium-table swarm-table">
+          <table class="premium-table swarm-table card-table">
             <thead>
               <tr>
                 <th>Name</th>
@@ -636,10 +636,10 @@
             </thead>
             <tbody v-if="filteredConfigs.length > 0">
               <tr v-for="cfg in filteredConfigs" :key="cfg.id">
-                <td><strong class="mono">{{ cfg.name }}</strong></td>
-                <td><span class="mono text-muted">{{ cfg.id.slice(0, 12) }}</span></td>
-                <td><span class="mono text-muted">{{ cfg.created_at ? new Date(cfg.created_at).toLocaleString() : '—' }}</span></td>
-                <td><span class="mono text-muted">{{ cfg.updated_at ? new Date(cfg.updated_at).toLocaleString() : '—' }}</span></td>
+                <td data-label="Name"><strong class="mono">{{ cfg.name }}</strong></td>
+                <td data-label="ID"><span class="mono text-muted">{{ cfg.id.slice(0, 12) }}</span></td>
+                <td data-label="Created"><span class="mono text-muted">{{ cfg.created_at ? new Date(cfg.created_at).toLocaleString() : '—' }}</span></td>
+                <td data-label="Updated"><span class="mono text-muted">{{ cfg.updated_at ? new Date(cfg.updated_at).toLocaleString() : '—' }}</span></td>
               </tr>
             </tbody>
             <tbody v-else>

@@ -1987,13 +1987,14 @@ watch(
   left: 0;
   width: 100vw;
   height: 100vh;
+  height: 100dvh;
   z-index: 9999;
   border-radius: 0;
   background: var(--log-bg);
 }
 
 .log-viewer.fullscreen .viewer-body {
-  height: calc(100vh - 70px);
+  height: calc(100dvh - 70px);
 }
 
 @container (max-width: 820px) {
@@ -2064,9 +2065,18 @@ watch(
   .line-text {
     font-size: 0.7rem;
   }
+  /* All buttons share one line, also on the smallest phones. */
+  .action-buttons {
+    width: 100%;
+    gap: 0.3rem;
+  }
   .action-buttons .icon-btn {
-    width: 28px;
-    height: 28px;
+    flex: 1;
+    width: auto;
+    min-width: 0;
+    max-width: 44px;
+    height: 36px;
+    min-height: 0;
   }
 }
 

@@ -1,7 +1,7 @@
 <template>
   <div class="swarm-service-table" :class="{ embedded }">
     <div class="premium-table-container" :class="{ embedded }">
-      <table class="premium-table">
+      <table class="premium-table card-table">
         <thead>
           <tr>
             <th style="min-width: 180px;">Service</th>
@@ -22,7 +22,7 @@
         </tbody>
         <tbody v-else-if="visibleServices.length">
           <tr v-for="svc in visibleServices" :key="svc.id">
-            <td class="name-cell">
+            <td class="name-cell" data-label="Service">
               <router-link :to="`/swarm/services/${svc.id}`" class="service-identity" style="text-decoration: none; color: inherit;">
                 <span class="service-dot" :class="svcDotClass(svc)" aria-hidden="true"></span>
                 <div>
@@ -31,18 +31,18 @@
                 </div>
               </router-link>
             </td>
-            <td class="image-cell">
+            <td class="image-cell" data-label="Image">
               <div class="image-pill-box" :title="svc.image">
                 <span class="image-name">{{ formatImageName(svc.image) }}</span>
                 <span v-if="formatImageTag(svc.image)" class="image-tag">{{ formatImageTag(svc.image) }}</span>
               </div>
             </td>
-            <td>
+            <td data-label="Mode">
               <span class="badge" :class="svc.mode === 'global' ? 'badge-info' : 'badge-primary'">
                 {{ svc.mode }}
               </span>
             </td>
-            <td>
+            <td data-label="Replicas">
               <div class="replica-status">
                 <span
                   class="status-indicator"
@@ -51,16 +51,16 @@
                 <strong class="replica-count">{{ svc.running }} / {{ svc.mode === 'global' ? 'global' : svc.replicas }}</strong>
               </div>
             </td>
-            <td>
+            <td data-label="Ports">
               <span v-if="svc.ports && svc.ports.length > 0" class="ports-badge">
                 {{ svc.ports.join(', ') }}
               </span>
               <span v-else class="text-muted">—</span>
             </td>
-            <td class="date-cell">
+            <td class="date-cell" data-label="Created">
               <span class="date-label">{{ formatSwarmDate(svc.created_at) }}</span>
             </td>
-            <td class="text-right action-cell">
+            <td class="text-right action-cell" data-label="Actions">
               <div class="action-group justify-end" @click.stop>
                 <div class="action-cluster">
                   <router-link

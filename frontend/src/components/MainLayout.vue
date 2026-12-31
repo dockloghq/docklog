@@ -20,7 +20,6 @@
           <!-- Mobile Menu Trigger -->
           <button
             class="nav-icon-btn mobile-only"
-            v-if="!isFullBleedPage"
             @click="isMobileMenuOpen = true"
             aria-label="Open menu"
           >
@@ -68,31 +67,7 @@
           >
             <option v-for="name in hostState.names" :key="name" :value="name">{{ name }}</option>
           </select>
-          <div v-if="canViewSystem" class="system-stats-global desktop-only">
-            <div class="h-stat-global" v-if="sharedState.systemStats">
-              <span class="h-label">SYS CPU</span>
-              <span
-                class="h-value"
-                :style="{
-                  color: getStatColor(sharedState.systemStats.cpu || 0),
-                }"
-              >
-                {{ parseFloat(sharedState.systemStats.cpu || 0).toFixed(2) }}%
-                <small v-if="sharedState.systemStats.cores">
-                  / {{ sharedState.systemStats.cores }} Core{{
-                    sharedState.systemStats.cores > 1 ? "s" : ""
-                  }}
-                </small>
-              </span>
-            </div>
-            <div class="h-stat-global" v-if="sharedState.systemStats">
-              <span class="h-label">SYS MEM</span>
-              <span class="h-value">
-                {{ formatBytes(sharedState.systemStats.memory || 0) }} / 
-                {{ formatBytes(sharedState.systemStats.total_memory || 0) }}
-              </span>
-            </div>
-          </div>
+          <HeaderStats v-if="canViewSystem" class="desktop-only" :connected="statsConnected" />
 
           <button
             class="nav-icon-btn glass"
@@ -162,6 +137,8 @@
         </div>
       </header>
 
+      <HeaderStats v-if="canViewSystem" class="mobile-only" :connected="statsConnected" />
+
       <p v-if="sharedState.hostError" class="host-banner" role="alert">{{ sharedState.hostError }}</p>
 
       <div
@@ -210,7 +187,6 @@ import {
   fetchLogcConfig,
   fetchGeneralConfig,
   showToast,
-  formatBytes,
   toggleTheme,
   kubernetesEnabled,
   userCanViewSystem,
@@ -220,6 +196,7 @@ import { createAuthenticatedWebSocket } from "../utils/wsAuth";
 import { fetchContainers } from "../composables/useContainers";
 import { fetchSwarmData } from "../composables/useSwarm";
 import { fetchKubernetesData, fetchNamespaces } from "../composables/useKubernetes";
+import HeaderStats from "./layout/HeaderStats.vue";
 import AppSidebar from "./layout/AppSidebar.vue";
 import ToastMessage from "./layout/ToastMessage.vue";
 import SpotlightSearch from "./layout/SpotlightSearch.vue";
@@ -257,6 +234,7 @@ const closeSpotlight = () => {
   isSpotlightOpen.value = false;
 };
 let statsWs = null;
+const statsConnected = ref(false);
 let userInterval = null;
 let statsReconnectTimer = null;
 let syncSystemStats = null;
@@ -270,13 +248,6 @@ const logoSrc = computed(() =>
 const themeToggleLabel = computed(() =>
   sharedState.theme === "dark" ? "Switch to light mode" : "Switch to dark mode",
 );
-
-const getStatColor = (val) => {
-  const v = parseFloat(val);
-  if (v > 80) return "var(--error)";
-  if (v > 50) return "var(--warning)";
-  return "var(--accent)";
-};
 
 const toggleDashboardSidebar = () => {
   isMobileMenuOpen.value = !isMobileMenuOpen.value;
@@ -335,11 +306,13 @@ const initializeLayoutData = () => {
       try {
         const data = JSON.parse(event.data);
         sharedState.systemStats = data;
+        statsConnected.value = true;
       } catch (e) {}
     };
 
     statsWs.onclose = () => {
       statsWs = null;
+      statsConnected.value = false;
       if (!layoutMounted || (typeof document !== "undefined" && document.hidden)) return;
       statsReconnectTimer = setTimeout(connectSysStats, 3000);
     };
@@ -502,6 +475,7 @@ onUnmounted(() => {
 <style scoped>
 .app-layout {
   height: 100vh;
+  height: 100dvh;
   display: flex;
   overflow: hidden;
   background: var(--bg-main);
@@ -684,7 +658,8 @@ onUnmounted(() => {
   }
   .host-select {
     min-width: 0;
-    max-width: 7.5rem;
+    max-width: 9.5rem;
+    padding: 0 0.3rem 0 0.5rem;
     text-overflow: ellipsis;
   }
   /* The logo alone leaves room for the host picker. */
@@ -728,37 +703,5 @@ img.m-logo-img {
   background: transparent;
   border: none;
   padding: 0;
-}
-.system-stats-global {
-  display: flex;
-  gap: 1.5rem;
-  padding-right: 1.5rem;
-}
-
-.h-stat-global {
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-}
-
-.h-stat-global .h-label {
-  font-size: 0.65rem;
-  font-weight: 900;
-  color: var(--text-mute);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-}
-
-.h-stat-global .h-value {
-  font-size: 0.85rem;
-  font-weight: 850;
-  color: var(--text-main);
-  font-family: "JetBrains Mono", monospace;
-}
-
-@media (max-width: 1100px) {
-  .system-stats-global {
-    display: none;
-  }
 }
 </style>

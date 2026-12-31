@@ -529,6 +529,7 @@ import { useSwarm } from "../composables/useSwarm";
 import { secureStorage } from "../utils/storage";
 import { apiFetch } from "../utils/apiFetch";
 import { createAuthenticatedWebSocket } from "../utils/wsAuth";
+import { canHover } from "../utils/device";
 import ContainerHoverCard from "../components/ContainerHoverCard.vue";
 import LogViewer from "../components/LogViewer.vue";
 
@@ -565,6 +566,7 @@ const handleViewerStats = (data) => {
 };
 
 const handleContainerMouseEnter = (c, event) => {
+  if (!canHover()) return;
   if (hoverLeaveTimeout) {
     clearTimeout(hoverLeaveTimeout);
     hoverLeaveTimeout = null;
@@ -1432,7 +1434,7 @@ watch(() => route.query, syncStateFromUrl, { immediate: true });
 <style scoped>
 .logs-container-layout {
   display: flex;
-  height: calc(100vh - 80px);
+  height: 100%;
   position: relative;
   overflow: hidden;
   background: var(--bg-main);

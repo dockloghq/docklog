@@ -903,6 +903,12 @@ onUnmounted(() => {
 }
 
 @media (max-width: 768px) {
+  .header-left,
+  .header-actions {
+    width: 100%;
+    min-width: 0;
+  }
+
   .overview-grid {
     grid-template-columns: repeat(2, 1fr);
   }

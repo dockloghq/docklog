@@ -101,7 +101,7 @@
       </div>
 
       <div class="premium-table-container embedded">
-        <table class="premium-table pods-table">
+        <table class="premium-table pods-table card-table">
           <thead>
             <tr>
               <th>Pod</th>

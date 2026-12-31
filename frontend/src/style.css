@@ -239,6 +239,7 @@ body {
 .main-sidebar {
   width: 252px;
   height: 100vh;
+  height: 100dvh;
   background: var(--bg-sidebar);
   border-right: 1px solid var(--border);
   display: flex;

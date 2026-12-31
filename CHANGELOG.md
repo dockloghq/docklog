@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Peaks in charts**: The last 24 hours are kept minute by minute, and older averages keep their peak.
 - **Retention**: `AUDIT_RETENTION_DAYS` (90) limits the audit log and the alert history. `STATS_RETENTION_DAYS` (7) is now documented.
 - **Swarm secrets and configs**: Listed by name for users with the System stats permission.
+- **System stats in the header**: Live CPU, memory and disk use of the selected host on every page and screen size, for users with the System stats permission.
 
 ### 🔧 Changed
 - **Default data volume**: The image keeps its data in `/app/data` even when no volume or `DB_PATH` is given.
@@ -37,6 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Password form**: It is empty each time it opens.
 - **Dashboard**: The Docker Storage card is gone, and the dashboard no longer asks Docker for its disk usage, which is slow and costs CPU on hosts with many images. It is still under Settings > Docker Storage.
 - **Docker Storage**: Tells administrators to set `ALLOW_DELETE=true` when delete and prune are turned off on the server.
+- **Phones and tablets**: Containers, users, audit entries, Swarm and Kubernetes lists are compact cards instead of tables that scroll sideways. Buttons are larger on touch screens, fields no longer zoom the page on iPhones, tapping a container opens it instead of a hover card, and Logs and Shell have the menu.
 - **Shell**: Opens bash where the image has it and sh everywhere else, instead of always bash.
 - **Docker library**: The old `github.com/docker/docker` module and its open security alerts are gone.
 

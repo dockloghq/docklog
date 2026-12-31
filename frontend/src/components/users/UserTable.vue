@@ -1,6 +1,6 @@
 <template>
   <div class="table-scroll">
-    <table class="users-table">
+    <table class="users-table card-table">
       <thead>
         <tr>
           <th>USER</th>
@@ -421,58 +421,5 @@ const toggleUserStatus = async (user) => {
 .action-group {
   display: flex;
   gap: 0.5rem;
-}
-
-@media (max-width: 850px) {
-  .users-table thead {
-    display: none;
-  }
-  .users-table, .users-table tbody, .users-table tr, .users-table td {
-    display: block;
-    width: 100%;
-  }
-  .users-table tbody tr {
-    margin-bottom: 1rem;
-    padding: 1rem;
-    background: var(--bg-card);
-    border: 1px solid var(--border);
-    border-radius: 14px;
-  }
-  .users-table tbody tr td {
-    padding: 0.45rem 0;
-    border: none;
-    text-align: left !important;
-    display: flex;
-    flex-direction: column;
-    gap: 0.3rem;
-  }
-  .users-table tbody tr td::before {
-    content: attr(data-label);
-    display: block;
-    font-size: 0.65rem;
-    font-weight: 800;
-    color: var(--text-mute);
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-  }
-  .action-group {
-    justify-content: flex-start !important;
-    margin-top: 0.35rem;
-    gap: 0.5rem;
-    flex-direction: row !important;
-  }
-}
-
-@media (max-width: 480px) {
-  .users-table tbody tr {
-    padding: 0.85rem;
-    margin-bottom: 0.85rem;
-    border-radius: 12px;
-  }
-}
-@media (max-width: 850px) {
-  .role-badge {
-    align-self: flex-start;
-  }
 }
 </style>

@@ -1,7 +1,7 @@
 <template>
   <div class="pod-table" :class="{ embedded }">
     <div class="premium-table-container" :class="{ embedded }">
-      <table class="premium-table pods-table">
+      <table class="premium-table pods-table card-table">
         <thead>
           <tr>
             <th>Pod</th>
@@ -21,19 +21,19 @@
         </tbody>
         <tbody v-else-if="visiblePods.length">
           <tr v-for="pod in visiblePods" :key="pod.uid || `${pod.namespace}/${pod.name}`">
-            <td>
+            <td data-label="Pod">
               <button class="pod-link" type="button" @click="goToPod(pod)">
                 {{ pod.name }}
               </button>
               <div class="sub-text">{{ pod.status }}</div>
             </td>
-            <td><span class="ns-pill">{{ pod.namespace }}</span></td>
-            <td>{{ pod.ready }}</td>
-            <td>{{ pod.restarts }}</td>
-            <td>
+            <td data-label="Namespace"><span class="ns-pill">{{ pod.namespace }}</span></td>
+            <td data-label="Ready">{{ pod.ready }}</td>
+            <td data-label="Restarts">{{ pod.restarts }}</td>
+            <td data-label="Phase">
               <span :class="['status-pill', phaseClass(pod.phase)]">{{ pod.phase }}</span>
             </td>
-            <td class="text-right action-cell">
+            <td class="text-right action-cell" data-label="Actions">
               <div class="action-group justify-end" @click.stop>
                 <div class="action-cluster primary-actions">
                   <button

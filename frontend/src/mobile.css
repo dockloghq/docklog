@@ -1,0 +1,118 @@
+/* Shared rules for phones, tablets and touch screens. */
+
+/* Tables become a list of cards: the first cell is the heading, every other
+   cell is one line with its label on the left. Cells need a data-label. The
+   doubled class outweighs the scoped styles of the pages. */
+@media (max-width: 850px) {
+  .card-table.card-table,
+  .card-table.card-table > tbody,
+  .card-table.card-table > tbody > tr {
+    display: block;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .card-table.card-table > thead {
+    display: none;
+  }
+
+  .card-table.card-table > tbody > tr {
+    padding: 0.85rem 1rem;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .card-table.card-table > tbody > tr:last-child {
+    border-bottom: none;
+  }
+
+  .card-table.card-table > tbody > tr > td {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    min-height: 2rem;
+    padding: 0.2rem 0;
+    border: none;
+    background: none;
+    text-align: right;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .card-table.card-table > tbody > tr > td::before {
+    content: attr(data-label);
+    flex-shrink: 0;
+    font-family: var(--font-main);
+    font-size: 0.65rem;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--text-mute);
+  }
+
+  .card-table.card-table > tbody > tr > td > * {
+    min-width: 0;
+  }
+
+  .card-table.card-table > tbody > tr > td:first-child {
+    flex-direction: row;
+    justify-content: flex-start;
+    padding-bottom: 0.4rem;
+    text-align: left;
+  }
+
+  .card-table.card-table > tbody > tr > td:first-child::before,
+  .card-table.card-table > tbody > tr > td[data-label="Actions"]::before {
+    display: none;
+  }
+
+  .card-table.card-table > tbody > tr > td[data-label="Actions"] {
+    justify-content: flex-start;
+    padding-top: 0.5rem;
+  }
+
+  .card-table.card-table > tbody > tr > td[data-label="Actions"] > * {
+    justify-content: flex-start;
+    flex-wrap: wrap;
+  }
+
+  /* Loading, empty and heading rows span the table. */
+  .card-table.card-table > tbody > tr > td[colspan] {
+    display: block;
+    text-align: center;
+  }
+
+  .card-table.card-table > tbody > tr.project-row {
+    padding: 0;
+  }
+}
+
+@media (pointer: coarse) {
+  /* Safari on iPhones zooms the page into any field with smaller text. */
+  input:not([type="checkbox"], [type="radio"], [type="range"]),
+  select,
+  textarea:not(.xterm-helper-textarea) {
+    font-size: 16px !important;
+  }
+
+  /* Large enough to hit with a finger. */
+  button:not([role="switch"]),
+  [role="tab"],
+  select {
+    min-height: 36px;
+  }
+
+  /* There is no key to press. */
+  .spotlight-esc-badge.spotlight-esc-badge {
+    display: none;
+  }
+
+  .icon-btn,
+  .action-btn-icon {
+    min-width: 40px;
+    min-height: 40px;
+  }
+}

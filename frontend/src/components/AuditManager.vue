@@ -138,7 +138,7 @@
 
       <!-- Table View -->
       <div v-if="viewMode === 'table'" class="table-scroll">
-        <table class="audit-table">
+        <table class="audit-table card-table">
           <thead>
             <tr>
               <th>TIME</th>
@@ -1631,59 +1631,14 @@ watch(auditSearch, () => {
     flex-direction: column;
     align-items: stretch;
   }
-  .audit-table thead {
-    display: none;
-  }
-  .audit-table, .audit-table tbody, .audit-table tr, .audit-table td {
-    display: block;
-    width: 100%;
-  }
-  .audit-row {
-    margin-bottom: 1.25rem;
-    padding: 1.25rem;
-    background: var(--bg-card);
-    border: 1px solid var(--border);
-    border-radius: 20px;
-    box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1);
-  }
-  .audit-row td {
-    padding: 0.6rem 0;
-    border: none;
-    text-align: left !important;
-    display: flex;
-    flex-direction: column;
-    gap: 0.35rem;
-  }
-  .audit-row td::before {
-    content: attr(data-label);
-    display: block;
-    font-size: 0.65rem;
-    font-weight: 800;
-    color: var(--text-mute);
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-  }
-  .message-cell {
-    max-width: 100%;
-  }
   .truncate-msg {
     white-space: normal;
     overflow: visible;
     text-overflow: clip;
   }
-  .time-cell {
-    flex-direction: row !important;
-    gap: 0.5rem;
-    align-items: baseline;
-  }
 }
 
 @media (max-width: 480px) {
-  .audit-row {
-    padding: 1rem;
-    margin-bottom: 1rem;
-    border-radius: 16px;
-  }
   .search-input {
     width: 100%;
   }
@@ -1696,12 +1651,6 @@ watch(auditSearch, () => {
   }
   .user-pill {
     padding: 0.2rem 0.5rem 0.2rem 0.2rem;
-  }
-}
-@media (max-width: 850px) {
-  .action-badge,
-  .resource-code {
-    align-self: flex-start;
   }
 }
 </style>

@@ -2,7 +2,7 @@
   <div class="container-table" :class="{ embedded }">
     <div class="premium-table-container" :class="{ embedded }">
       <!-- TABLE VIEW -->
-      <table v-if="viewMode !== 'list'" class="premium-table containers-table">
+      <table v-if="viewMode !== 'list'" class="premium-table containers-table card-table">
         <thead>
           <tr>
             <th>Container</th>
@@ -480,6 +480,7 @@ import AppIcon from './AppIcon.vue';
 import ComposeGroupHeader from './ComposeGroupHeader.vue';
 import { hostState, pageOnHost } from '../utils/hosts';
 import { groupByProject, groupKey } from '../utils/composeGroups';
+import { canHover } from '../utils/device';
 import ContainerHoverCard from './ContainerHoverCard.vue';
 import {
   sharedState,
@@ -852,7 +853,7 @@ const isHoverCardActive = ref(false);
 let hoverLeaveTimeout = null;
 
 const handleRowMouseEnter = (c, event) => {
-  if (!props.showInlineStats || c.state !== 'running') return;
+  if (!props.showInlineStats || c.state !== 'running' || !canHover()) return;
   if (hoverLeaveTimeout) {
     clearTimeout(hoverLeaveTimeout);
     hoverLeaveTimeout = null;
@@ -1771,60 +1772,6 @@ const handleCardMouseLeave = () => {
 
   .inline-stats {
     display: none;
-  }
-
-  .premium-table thead {
-    display: none;
-  }
-
-  .premium-table tbody tr {
-    display: block;
-    padding: 1.15rem;
-    margin-bottom: 1rem;
-    background: var(--bg-card);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-xl);
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.04);
-  }
-
-  .premium-table tbody tr td {
-    display: flex;
-    flex-direction: column;
-    padding: 0.5rem 0;
-    border: none;
-    text-align: left !important;
-    gap: 0.3rem;
-  }
-
-  .premium-table tbody tr td::before {
-    content: attr(data-label);
-    display: block;
-    font-size: 0.62rem;
-    font-weight: 800;
-    color: var(--text-mute);
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-  }
-
-  .premium-table tbody tr td:first-child::before {
-    display: none;
-  }
-
-  .date-label {
-    align-self: flex-start;
-  }
-
-  /* The project's name is a heading above the cards, not a card itself. */
-  .premium-table tbody tr.project-row {
-    padding: 0;
-    margin-bottom: 0.5rem;
-    background: none;
-    border: none;
-    box-shadow: none;
-  }
-
-  .premium-table tbody tr.project-row td {
-    padding: 0;
   }
 
   .list-name {
