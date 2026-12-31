@@ -11,12 +11,14 @@ import (
 
 // ContainerSpecs represents the cached static configuration of a container
 type ContainerSpecs struct {
-	CPULimit     float64
-	MemLimit     int64
-	IsSwarm      bool
-	SwarmService string
-	PortList     []string
-	FetchedAt    time.Time
+	CPULimit       float64
+	MemLimit       int64
+	IsSwarm        bool
+	SwarmService   string
+	ComposeProject string
+	ComposeService string
+	PortList       []string
+	FetchedAt      time.Time
 }
 
 var (
@@ -52,6 +54,8 @@ func GetOrInspectSpecs(ctx context.Context, cli *client.Client, id string) Conta
 			specs.IsSwarm = true
 			specs.SwarmService = svc
 		}
+		specs.ComposeProject = inspect.Container.Config.Labels["com.docker.compose.project"]
+		specs.ComposeService = inspect.Container.Config.Labels["com.docker.compose.service"]
 	}
 
 	if inspect.Container.HostConfig != nil {
@@ -87,4 +91,3 @@ func InvalidateSpecsCache(id string) {
 	delete(specsCache, id)
 	specsMu.Unlock()
 }
-

@@ -28,9 +28,18 @@
           </tr>
         </tbody>
         <tbody v-else-if="visibleContainers.length > 0">
+          <template v-for="c in visibleContainers" :key="c.id">
+          <tr v-if="headers.get(c.id)" class="project-row">
+            <td :colspan="visibleColCount">
+              <ComposeGroupHeader
+                :group="headers.get(c.id)"
+                :collapsed="collapsed.has(headers.get(c.id).project)"
+                @toggle="toggleGroup(headers.get(c.id).project)"
+              />
+            </td>
+          </tr>
           <tr
-            v-for="c in visibleContainers"
-            :key="c.id"
+            v-if="!isCollapsed(c)"
             class="container-row"
             :class="{ 'is-running': c.state === 'running', 'is-hovered': showInlineStats && activeLiveId === c.id }"
           >
@@ -199,6 +208,7 @@
               </div>
             </td>
           </tr>
+          </template>
         </tbody>
         <tbody v-else>
           <tr>
@@ -236,10 +246,16 @@
             </p>
           </div>
         </div>
+        <template v-else v-for="c in visibleContainers" :key="'list-' + c.id">
+        <ComposeGroupHeader
+          v-if="headers.get(c.id)"
+          class="project-row"
+          :group="headers.get(c.id)"
+          :collapsed="collapsed.has(headers.get(c.id).project)"
+          @toggle="toggleGroup(headers.get(c.id).project)"
+        />
         <div
-          v-else
-          v-for="c in visibleContainers"
-          :key="'list-' + c.id"
+          v-if="!isCollapsed(c)"
           class="compact-list-row"
           :class="{ 'is-running': c.state === 'running' }"
           @click="goToDetail(c.id)"
@@ -329,19 +345,20 @@
             </div>
           </div>
         </div>
+        </template>
       </div>
 
       <!-- Footer / Pagination -->
       <div v-if="!loading && totalCount" class="table-footer">
         <div class="footer-left-meta">
-          <span v-if="paginated">
+          <span v-if="usePages">
             Showing <strong>{{ rangeStart }}–{{ rangeEnd }}</strong> of <strong>{{ totalCount }}</strong> container{{ totalCount === 1 ? '' : 's' }}
           </span>
           <span v-else>
             Showing {{ visibleContainers.length }} of {{ totalCount }} container{{ totalCount === 1 ? '' : 's' }}
           </span>
 
-          <label v-if="paginated" class="rows-select-wrap">
+          <label v-if="usePages" class="rows-select-wrap">
             <span>Rows:</span>
             <select v-model.number="pageSize" class="rows-select mono">
               <option :value="10">10</option>
@@ -352,7 +369,7 @@
           </label>
         </div>
 
-        <div v-if="paginated && totalPages > 1" class="pagination-controls">
+        <div v-if="usePages && totalPages > 1" class="pagination-controls">
           <button
             type="button"
             class="page-btn"
@@ -458,6 +475,8 @@
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import { useContainers } from '../composables/useContainers';
 import AppIcon from './AppIcon.vue';
+import ComposeGroupHeader from './ComposeGroupHeader.vue';
+import { groupByProject } from '../utils/composeGroups';
 import ContainerHoverCard from './ContainerHoverCard.vue';
 import {
   sharedState,
@@ -503,6 +522,10 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
+  grouped: {
+    type: Boolean,
+    default: false,
+  },
   viewAllTo: {
     type: [String, Object],
     default: '',
@@ -533,6 +556,20 @@ const displayContainers = computed(() => {
   return filteredContainers.value;
 });
 
+// Grouped by Compose project, everything is on one page: a project split over
+// two pages would show the wrong half of its containers.
+const groups = computed(() => (props.grouped ? groupByProject(displayContainers.value) : null));
+const usePages = computed(() => props.paginated && !props.grouped);
+// The header goes above the first container of each group.
+const headers = computed(() => new Map((groups.value || []).map((g) => [g.containers[0].id, g])));
+const collapsed = ref(new Set());
+const isCollapsed = (c) => props.grouped && collapsed.value.has(c.compose_project || '');
+function toggleGroup(project) {
+  const next = new Set(collapsed.value);
+  if (!next.delete(project)) next.add(project);
+  collapsed.value = next;
+}
+
 const totalCount = computed(() => displayContainers.value.length);
 const totalPages = computed(() => Math.max(1, Math.ceil(totalCount.value / pageSize.value)));
 const paginationItems = computed(() => buildPaginationPages(currentPage.value, totalPages.value));
@@ -552,6 +589,7 @@ const visibleContainers = computed(() => {
   if (props.maxRows && props.maxRows > 0) {
     return displayContainers.value.slice(0, props.maxRows);
   }
+  if (groups.value) return groups.value.flatMap((g) => g.containers);
   if (props.paginated) {
     const start = (currentPage.value - 1) * pageSize.value;
     return displayContainers.value.slice(start, start + pageSize.value);
@@ -1777,5 +1815,12 @@ const handleCardMouseLeave = () => {
   color: var(--text-mute);
   max-width: 300px;
   line-height: 1.55;
+}
+
+.project-row > td {
+  padding: 0;
+}
+.project-row {
+  border-bottom: 1px solid var(--border);
 }
 </style>

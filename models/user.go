@@ -3,27 +3,29 @@ package models
 import "github.com/golang-jwt/jwt/v5"
 
 type Container struct {
-	ID           string   `json:"id"`
-	Name         string   `json:"name"`
-	Image        string   `json:"image"`
-	State        string   `json:"state"`
-	Created      int64    `json:"created"`
-	Status       string   `json:"status"`
-	CPULimit     float64  `json:"cpu_limit"`
-	MemLimit     int64    `json:"mem_limit"`
-	CPU          float64  `json:"cpu"`
-	Memory       int64    `json:"memory"`
-	NetRx        uint64   `json:"net_rx"`
-	NetTx        uint64   `json:"net_tx"`
-	NetRxRate    float64  `json:"net_rx_rate"`
-	NetTxRate    float64  `json:"net_tx_rate"`
-	BlkRead      uint64   `json:"blk_read"`
-	BlkWrite     uint64   `json:"blk_write"`
-	BlkReadRate  float64  `json:"blk_read_rate"`
-	BlkWriteRate float64  `json:"blk_write_rate"`
-	IsSwarm      bool     `json:"is_swarm"`
-	SwarmService string   `json:"swarm_service,omitempty"`
-	Ports        []string `json:"ports,omitempty"`
+	ID             string   `json:"id"`
+	Name           string   `json:"name"`
+	Image          string   `json:"image"`
+	State          string   `json:"state"`
+	Created        int64    `json:"created"`
+	Status         string   `json:"status"`
+	CPULimit       float64  `json:"cpu_limit"`
+	MemLimit       int64    `json:"mem_limit"`
+	CPU            float64  `json:"cpu"`
+	Memory         int64    `json:"memory"`
+	NetRx          uint64   `json:"net_rx"`
+	NetTx          uint64   `json:"net_tx"`
+	NetRxRate      float64  `json:"net_rx_rate"`
+	NetTxRate      float64  `json:"net_tx_rate"`
+	BlkRead        uint64   `json:"blk_read"`
+	BlkWrite       uint64   `json:"blk_write"`
+	BlkReadRate    float64  `json:"blk_read_rate"`
+	BlkWriteRate   float64  `json:"blk_write_rate"`
+	IsSwarm        bool     `json:"is_swarm"`
+	SwarmService   string   `json:"swarm_service,omitempty"`
+	ComposeProject string   `json:"compose_project,omitempty"`
+	ComposeService string   `json:"compose_service,omitempty"`
+	Ports          []string `json:"ports,omitempty"`
 }
 
 type UserClaims struct {

@@ -75,6 +75,23 @@
             </button>
           </div>
 
+          <div v-if="hasProjects" class="view-toggle-group">
+            <button
+              type="button"
+              class="view-toggle-btn"
+              :class="{ active: grouped }"
+              :aria-pressed="grouped"
+              title="Group containers by Compose project"
+              @click="grouped = !grouped"
+            >
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+                <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
+                <polyline points="2 12 12 17 22 12"></polyline>
+              </svg>
+              <span>Projects</span>
+            </button>
+          </div>
+
           <button type="button" class="refresh-btn" @click="fetchContainers" :disabled="loading">
             <svg
               viewBox="0 0 24 24"
@@ -132,6 +149,7 @@
         :visible-columns="visibleColumns"
         :state-filter="stateFilter"
         :view-mode="viewMode"
+        :grouped="grouped && hasProjects"
         paginated
         show-inline-stats
         embedded
@@ -141,13 +159,17 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from "vue";
+import { ref, computed, watch, onMounted, onUnmounted } from "vue";
 import ContainerTable from "../components/ContainerTable.vue";
 import { useContainers } from "../composables/useContainers";
 import { sharedState, formatCompactBytesSpace } from "../utils/sharedState";
 
 const stateFilter = ref("all");
 const viewMode = ref("table");
+
+const GROUPED_STORAGE_KEY = "docklog_containers_grouped";
+const grouped = ref(localStorage.getItem(GROUPED_STORAGE_KEY) === "1");
+watch(grouped, (on) => localStorage.setItem(GROUPED_STORAGE_KEY, on ? "1" : "0"));
 
 const COLUMN_STORAGE_KEY = "docklog_container_table_columns_v1";
 const COLUMN_OPTIONS = [
@@ -225,6 +247,8 @@ const { containers, loading, runningCount, stoppedCount, fetchContainers } =
 const standaloneContainers = computed(() =>
   containers.value.filter((c) => !c.is_swarm),
 );
+
+const hasProjects = computed(() => standaloneContainers.value.some((c) => c.compose_project));
 
 const standaloneCount = computed(() => standaloneContainers.value.length);
 
