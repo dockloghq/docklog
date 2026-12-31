@@ -88,7 +88,7 @@ func (s *Server) Run(rt cli.Runtime) error {
 	}))
 	s.echo.Use(appmiddleware.ClientAccessMiddleware())
 
-	others, err := hosts.FromEnv()
+	fromEnv, err := hosts.FromEnv()
 	if err != nil {
 		return err
 	}
@@ -153,7 +153,7 @@ func (s *Server) Run(rt cli.Runtime) error {
 		s.registerK8sLogRoutes(api)
 	}
 	s.registerUserRoutes(api)
-	s.registerHostRoutes(api, others)
+	s.registerHostRoutes(api, hosts.NewList(fromEnv))
 	s.registerAdminRoutes(api)
 	s.registerWebSocketRoutes()
 	if config.DockerEnabled() {

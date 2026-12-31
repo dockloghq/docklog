@@ -96,6 +96,13 @@ func InitDB(dataSourceName string) error {
 		timestamp DATETIME DEFAULT CURRENT_TIMESTAMP
 	);
 	CREATE INDEX IF NOT EXISTS idx_audit_logs_time ON audit_logs(timestamp);
+	CREATE TABLE IF NOT EXISTS hosts (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		name TEXT NOT NULL,
+		url TEXT NOT NULL,
+		secret TEXT NOT NULL
+	);
+	CREATE UNIQUE INDEX IF NOT EXISTS idx_hosts_name ON hosts (lower(name));
 	`
 	_, err = DB.Exec(schema)
 	if err != nil {

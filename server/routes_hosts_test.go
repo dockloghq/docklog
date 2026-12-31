@@ -29,13 +29,18 @@ func setHosts(t *testing.T, value string) []hosts.Host {
 	return found
 }
 
+func setAgentSecret(t *testing.T) {
+	middleware.AgentSecret = []byte(hostSecret)
+	t.Cleanup(func() { middleware.AgentSecret = nil })
+}
+
 // hostEnv is a main DockLog with one other host, "nas", played by agent.
 func hostEnv(t *testing.T, agent http.HandlerFunc) *permissionEnv {
 	setActionFlags(t, true)
 	env := newPermissionEnv(t)
 	other := httptest.NewServer(agent)
 	t.Cleanup(other.Close)
-	env.server.registerHostRoutes(env.api, setHosts(t, "nas="+other.URL+"/base"))
+	env.server.registerHostRoutes(env.api, hosts.NewList(setHosts(t, "nas="+other.URL+"/base")))
 	return env
 }
 
@@ -140,8 +145,7 @@ func TestHostStreamEndsWhenPermissionsChange(t *testing.T) {
 func TestAgentAppliesTheMainUsersPermissions(t *testing.T) {
 	setActionFlags(t, true)
 	env := newPermissionEnv(t)
-	middleware.AgentSecret = []byte(hostSecret)
-	t.Cleanup(func() { middleware.AgentSecret = nil })
+	setAgentSecret(t)
 	local := env.addUser("ana@main", true, true, true, "")
 	host := setHosts(t, "nas=http://nas")[0]
 	sign := func(user models.UserClaims) string {

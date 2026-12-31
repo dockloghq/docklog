@@ -6,7 +6,7 @@ test("only host data goes to another host", () => {
   expect(addressOnHost("/api/containers/a%2Fb/logs?tail=5")).toEqual("/api/hosts/nas/containers/a%2Fb/logs?tail=5");
   expect(addressOnHost("/ws/logs/x")).toEqual("/ws/hosts/nas/logs/x");
   expect(addressOnHost("/api/admin/alerts")).toEqual("/api/hosts/nas/admin/alerts");
-  for (const address of ["/api/user/me", "/api/token", "/api/admin/users?page=2", "/api/hosts", "/api/system/general"]) {
+  for (const address of ["/api/user/me", "/api/token", "/api/admin/users?page=2", "/api/admin/hosts/1", "/api/hosts", "/api/system/general"]) {
     expect(addressOnHost(address)).toEqual(address);
   }
   expect(addressOnHost("/api/containers", "local")).toEqual("/api/containers");

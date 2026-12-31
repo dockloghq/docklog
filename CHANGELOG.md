@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [Unreleased]
+
+### ✨ Added
+- **Add hosts in Settings**: Administrators can add, test, edit and remove other Docker hosts under Settings > Hosts, without editing the Compose file or restarting. DockLog makes the secret and gives the command for the other server. Hosts in `DOCKLOG_HOSTS` keep working.
+
+---
+
 ## [1.2.0] - Unreleased
 
 ### ⚠️ Before you update

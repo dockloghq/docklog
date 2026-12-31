@@ -4,6 +4,7 @@
 package hosts
 
 import (
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -61,12 +62,10 @@ func FromEnv() ([]Host, error) {
 		}
 		seen[strings.ToLower(name)] = true
 
-		target, err := url.Parse(strings.TrimSpace(address))
-		if err != nil || target.Host == "" || (target.Scheme != "http" && target.Scheme != "https") {
+		target, err := parseAddress(address)
+		if err != nil {
 			return nil, fmt.Errorf("DOCKLOG_HOSTS: the address of %q must start with http:// or https://", name)
 		}
-		// Paths are joined to this one, and a request needs the leading slash.
-		target.Path = "/" + strings.Trim(target.Path, "/")
 
 		variable := "DOCKLOG_HOSTS_SECRET_" + strings.ToUpper(strings.NewReplacer("-", "_", ".", "_").Replace(name))
 		secret := os.Getenv(variable)
@@ -79,6 +78,16 @@ func FromEnv() ([]Host, error) {
 		found = append(found, Host{Name: name, URL: target, secret: []byte(secret)})
 	}
 	return found, nil
+}
+
+func parseAddress(address string) (*url.URL, error) {
+	target, err := url.Parse(strings.TrimSpace(address))
+	if err != nil || target.Hostname() == "" || (target.Scheme != "http" && target.Scheme != "https") {
+		return nil, errors.New("The address must start with http:// or https://, such as http://10.0.0.5:8000.")
+	}
+	// Paths are joined to this one, and a request needs the leading slash.
+	target.Path = "/" + strings.Trim(target.Path, "/")
+	return target, nil
 }
 
 // Token signs the user's identity and permissions for this host.

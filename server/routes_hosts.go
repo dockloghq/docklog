@@ -52,20 +52,20 @@ var hostTransport = func() *http.Transport {
 	return transport
 }()
 
-func (s *Server) registerHostRoutes(r *echo.Group, others []hosts.Host) {
+func (s *Server) registerHostRoutes(r *echo.Group, others *hosts.List) {
+	s.registerHostAdminRoutes(r, others)
+
 	r.GET("/hosts", func(c echo.Context) error {
 		names := []string{hosts.LocalName()}
-		for _, host := range others {
+		for _, host := range others.All() {
 			names = append(names, host.Name)
 		}
 		return c.JSON(http.StatusOK, map[string]any{"local": hosts.LocalName(), "hosts": names})
 	})
 
 	find := func(c echo.Context) (hosts.Host, error) {
-		for _, host := range others {
-			if host.Name == c.Param("host") {
-				return host, nil
-			}
+		if host, ok := others.Find(c.Param("host")); ok {
+			return host, nil
 		}
 		return hosts.Host{}, jsonError(http.StatusNotFound, "This host is not set up.")
 	}
@@ -96,10 +96,14 @@ func (s *Server) registerHostRoutes(r *echo.Group, others []hosts.Host) {
 			return jsonError(http.StatusNotFound, "Not available for another host.")
 		}
 		// The agent knows only the permissions it was sent when the stream
-		// opened, so this side ends the stream when they change.
+		// opened, so this side ends the stream when they change, or when the
+		// host is removed or gets another address or secret.
 		ctx, cancel := context.WithCancel(c.Request().Context())
 		defer cancel()
-		go cancelOnAccessChange(ctx, cancel, c, claims)
+		go cancelOnAccessChange(ctx, cancel, c, claims, func() bool {
+			current, ok := others.Find(host.Name)
+			return ok && current.Same(host)
+		})
 		c.SetRequest(c.Request().WithContext(ctx))
 		return s.forward(c, host, claims, "ws", rest)
 	})
@@ -116,7 +120,7 @@ func hostPath(c echo.Context, prefix string) (decoded, raw string) {
 	return decoded, raw
 }
 
-func cancelOnAccessChange(ctx context.Context, cancel context.CancelFunc, c echo.Context, opened *models.UserClaims) {
+func cancelOnAccessChange(ctx context.Context, cancel context.CancelFunc, c echo.Context, opened *models.UserClaims, hostKept func() bool) {
 	if config.AuthDisabled {
 		return
 	}
@@ -127,6 +131,9 @@ func cancelOnAccessChange(ctx context.Context, cancel context.CancelFunc, c echo
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+		}
+		if !hostKept() {
+			break
 		}
 		if claims, err := middleware.AuthenticateWS(c); err == nil && claims.SamePermissions(opened) {
 			failures = 0

@@ -105,6 +105,27 @@
           </div>
         </button>
 
+        <button
+          v-if="canOpenTab('hosts')"
+          type="button"
+          class="nav-tab-btn"
+          :class="{ active: currentTab === 'hosts' }"
+          @click="selectTab('hosts')"
+        >
+          <span class="tab-icon">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="2" y="3" width="20" height="7" rx="2"></rect>
+              <rect x="2" y="14" width="20" height="7" rx="2"></rect>
+              <line x1="6" y1="6.5" x2="6.01" y2="6.5"></line>
+              <line x1="6" y1="17.5" x2="6.01" y2="17.5"></line>
+            </svg>
+          </span>
+          <div class="tab-label-group">
+            <span class="tab-title">Hosts</span>
+            <span class="tab-desc">Add other Docker servers</span>
+          </div>
+        </button>
+
         <div class="sidebar-category-label mt-5">SYSTEM INFO</div>
         <button
           type="button"
@@ -158,6 +179,9 @@
 
         <!-- ================= TAB: SECURITY ================= -->
         <SecurityTab v-else-if="currentTab === 'security'" :can-view-system="canViewSystem" />
+
+        <!-- ================= TAB: HOSTS ================= -->
+        <HostsTab v-else-if="currentTab === 'hosts'" />
 
         <!-- ================= TAB: USERS ================= -->
         <section v-else-if="currentTab === 'users'" class="settings-panel animate-fade-in">
@@ -261,6 +285,7 @@ import AlertsView from "./Alerts.vue";
 import GeneralTab from "./settings/GeneralTab.vue";
 import LogsTab from "./settings/LogsTab.vue";
 import SecurityTab from "./settings/SecurityTab.vue";
+import HostsTab from "./settings/HostsTab.vue";
 import StorageTab from "./settings/StorageTab.vue";
 import AboutTab from "./settings/AboutTab.vue";
 
@@ -277,6 +302,8 @@ const canManageStorage = computed(() => userCanManageStorage(sharedState.current
 const ADMIN_TABS = ["users", "audit", "notifications", "alerts"];
 function canOpenTab(tab) {
   if (ADMIN_TABS.includes(tab)) return isAdmin.value;
+  // Without sign-in anybody could add a host, so the server refuses it too.
+  if (tab === "hosts") return isAdmin.value && !sharedState.isAuthDisabled;
   if (tab === "storage") return canViewSystem.value;
   return true;
 }

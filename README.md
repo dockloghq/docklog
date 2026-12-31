@@ -223,6 +223,10 @@ When `RUNTIME_MODE` is `kubernetes` or `both`:
 
 One DockLog can show the containers, logs, stats and shells of other Docker hosts. Each other host runs its own DockLog as an agent, and the main one talks to it. You sign in only at the main DockLog.
 
+The easy way: as an administrator, open **Settings → Hosts → Add host** on the main DockLog. It makes a secret, gives you the command or Compose file for the other server, tests the connection and saves the host. Nothing has to be restarted. Hosts can be edited and removed there too.
+
+The rest of this section sets up the same thing with environment variables. Hosts from `DOCKLOG_HOSTS` keep working next to the ones added in the settings, and can be changed only in `DOCKLOG_HOSTS`.
+
 On every other host, use the same secret of at least 32 characters (`openssl rand -hex 32`):
 
 ```yaml
@@ -251,6 +255,7 @@ On the main DockLog:
 | `DOCKLOG_HOSTS_SECRET_<NAME>` | A separate secret for one host. In the name, use capitals, and `_` for `-` and `.`       | _(empty)_ |
 | `DOCKLOG_HOST_NAME`           | What to call the host of the main DockLog                                               | `local`   |
 
+- Secrets saved in the settings are encrypted with `SECRET_KEY`. If you change that key, enter them again.
 - Pick a host in the header, or turn on **All hosts** in the container list to see everything at once.
 - A user's permissions and container patterns count on every host. An action also needs its `ALLOW_*` setting on the host where it happens.
 - Alerts, notifications and the audit log belong to each host. Pick the host first, then set them up there.

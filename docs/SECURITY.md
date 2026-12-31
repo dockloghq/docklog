@@ -102,6 +102,10 @@ If the database is locked, stop the service and run a one-off container with the
 
 Admins configure webhooks in the dashboard under **Notifications**. Settings are saved in SQLite.
 
+### Other hosts
+
+Whoever has the secret of a host has full access to its agent. Only administrators can add, test, edit or remove hosts, and not while sign-in is turned off (`DISABLE_AUTH`). A saved secret is encrypted in the database with a key made from `SECRET_KEY`, and is never sent back to the browser or written to a log. Changes are in the audit log.
+
 ## 🌐 Client Access Control
 
 DockLog rejects direct `/api` and `/ws` calls from arbitrary browser origins.

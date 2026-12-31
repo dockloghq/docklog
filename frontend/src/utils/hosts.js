@@ -2,7 +2,7 @@ import { reactive, ref } from "vue";
 
 // Data of the user and of the main DockLog itself. Everything else belongs to
 // the host that the page shows.
-const MAIN_ONLY = ["/api/token", "/api/auth", "/api/user", "/api/admin/users", "/api/hosts", "/api/system/general", "/api/system/logc"];
+const MAIN_ONLY = ["/api/token", "/api/auth", "/api/user", "/api/admin/users", "/api/admin/hosts", "/api/hosts", "/api/system/general", "/api/system/logc"];
 
 // The main DockLog waits as long as another host does, so a host that hangs
 // would otherwise never give the browser an answer.
