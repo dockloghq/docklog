@@ -32,6 +32,7 @@ func (s *Server) registerK8sLogRoutes(r *echo.Group) {
 
 	r.GET("/namespaces/:namespace/pods/:pod/logs", s.handlePodLogs)
 	r.GET("/namespaces/:namespace/pods/:pod/logs/download", s.handlePodLogsDownload)
+	r.GET("/namespaces/:namespace/pods/:pod/logs/search", s.handlePodLogSearch)
 	r.GET("/namespaces/:namespace/pods/:pod/logs/count", s.handlePodLogsCount)
 }
 

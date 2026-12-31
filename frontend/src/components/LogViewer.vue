@@ -102,7 +102,11 @@
           <input
             ref="logSearchInputRef"
             type="text"
-            v-model="logSearchQuery"
+            v-model="filter.text"
+            maxlength="512"
+            aria-label="Search logs"
+            @focus="filterOpen = true"
+            @keydown.enter="searchWholeLog"
             :placeholder="sharedState.generalSettings?.searchIntercept !== false ? 'Search logs (⌘F)...' : 'Search logs...'"
             class="search-input"
           />
@@ -227,6 +231,17 @@
         </div>
       </div>
     </div>
+
+    <LogFilterBar
+      v-if="filterOpen || hasFilter(filter) || searchResult"
+      v-model:filter="filter"
+      :result="searchResult"
+      :searching="isSearching"
+      :error="searchError"
+      :loaded-matches="loadedMatches.length"
+      @search="searchWholeLog"
+      @clear="clearSearch"
+    />
 
     <div class="viewer-body">
       <!-- Download Modal -->
@@ -384,7 +399,7 @@
         ></div>
 
         <!-- Manual Load Trigger -->
-        <div v-if="hasMoreHistory" class="history-trigger-container">
+        <div v-if="hasMoreHistory && !searchResult" class="history-trigger-container">
           <button
             v-if="!isLoadingHistory"
             @click="fetchHistoricalLogs"
@@ -407,7 +422,7 @@
             <span>Fetching history...</span>
           </div>
         </div>
-        <div v-else-if="logs.length > 0" class="history-end-msg">
+        <div v-else-if="logs.length > 0 && !searchResult" class="history-end-msg">
           Beginning of history reached
         </div>
 
@@ -439,7 +454,7 @@
           <span class="line-text" v-html="formatLog(log)"></span>
         </div>
         <div v-if="displayLogs.length === 0" class="log-empty">
-          <p class="text-mute">Waiting for stream...</p>
+          <p class="text-mute">{{ emptyMessage }}</p>
         </div>
       </div>
 
@@ -472,6 +487,8 @@ import { secureStorage } from "../utils/storage";
 import { createAuthenticatedWebSocket } from "../utils/wsAuth";
 import { apiFetch } from "../utils/apiFetch";
 import { highlightLog } from "../utils/logHighlight";
+import { emptyFilter, filterPattern, hasFilter, lineMatcher, searchParams } from "../utils/logFilter";
+import LogFilterBar from "./LogFilterBar.vue";
 
 const props = defineProps({
   container: Object,
@@ -550,16 +567,60 @@ const downloadFilename = computed(() => {
 });
 
 const logs = ref([]);
-const logSearchQuery = ref("");
-const debouncedSearchQuery = ref("");
+// Typing filters the loaded lines. "Search whole log" asks the server to read everything.
+const filter = ref(emptyFilter());
+const appliedFilter = ref(emptyFilter());
+const filterOpen = ref(false);
+const searchResult = ref(null);
+const searchError = ref("");
+const isSearching = ref(false);
 let searchDebounceTimer = null;
+let searchRequest = null;
 
-watch(logSearchQuery, (val) => {
-  if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
+watch(filter, (value) => {
+  cancelSearch();
   searchDebounceTimer = setTimeout(() => {
-    debouncedSearchQuery.value = val;
+    appliedFilter.value = { ...value };
   }, 150);
-});
+}, { deep: true });
+
+const cancelSearch = () => {
+  clearTimeout(searchDebounceTimer);
+  searchRequest?.abort();
+  searchRequest = null;
+  searchResult.value = null;
+  searchError.value = "";
+  isSearching.value = false;
+};
+
+const clearSearch = () => {
+  cancelSearch();
+  filter.value = emptyFilter();
+  appliedFilter.value = emptyFilter();
+  filterOpen.value = false;
+  scrollToBottom();
+};
+
+const searchWholeLog = async () => {
+  if (!hasFilter(filter.value)) return;
+  cancelSearch();
+  appliedFilter.value = { ...filter.value };
+  const request = new AbortController();
+  searchRequest = request;
+  isSearching.value = true;
+  try {
+    const res = await apiFetch(`${logsBasePath.value}/search?${searchParams(filter.value)}`, { signal: request.signal });
+    const data = await res.json().catch(() => ({}));
+    if (request.signal.aborted) return;
+    if (!res.ok) throw new Error(data.error || "The search failed");
+    searchResult.value = data;
+    scrollToBottom();
+  } catch (err) {
+    if (!request.signal.aborted) searchError.value = err.message || "The search failed";
+  } finally {
+    if (searchRequest === request) isSearching.value = false;
+  }
+};
 
 const logSearchInputRef = ref(null);
 const logContainer = ref(null);
@@ -785,16 +846,33 @@ const isErrorLog = (text) => {
 };
 
 const formatLog = (text) =>
-  highlightLog(parseLogLine(text).message, debouncedSearchQuery.value);
+  highlightLog(parseLogLine(text).message, highlightPattern.value);
 
 const MAX_RENDERED_LOGS = 2000;
 
-const displayLogs = computed(() => {
-  let source = logs.value;
-  if (debouncedSearchQuery.value && debouncedSearchQuery.value.length >= 2) {
-    const q = debouncedSearchQuery.value.toLowerCase();
-    source = logs.value.filter((l) => l.toLowerCase().includes(q));
+const highlightPattern = computed(() => {
+  try {
+    return filterPattern(appliedFilter.value, "g");
+  } catch {
+    return null;
   }
+});
+
+const loadedMatches = computed(() => {
+  if (!hasFilter(appliedFilter.value)) return logs.value;
+  const matches = lineMatcher(appliedFilter.value);
+  return logs.value.filter((line) => matches(parseLogLine(line)));
+});
+
+const emptyMessage = computed(() => {
+  if (searchResult.value) return "No lines match in the whole log.";
+  if (hasFilter(appliedFilter.value)) return "No loaded lines match. Press Enter to search the whole log.";
+  return "Waiting for stream...";
+});
+
+const displayLogs = computed(() => {
+  if (searchResult.value) return searchResult.value.lines;
+  const source = loadedMatches.value;
   if (source.length > MAX_RENDERED_LOGS) {
     // When scrolled up inspecting history, preserve the oldest loaded lines at the top;
     // when tailing live logs, keep the newest lines at the bottom.
@@ -983,6 +1061,7 @@ const setupObserver = () => {
         if (
           !isLoadingHistory.value &&
           hasMoreHistory.value &&
+          !searchResult.value &&
           logs.value.length > 0
         ) {
           console.log("[LogViewer] Sentinel triggered history fetch");
@@ -1280,7 +1359,7 @@ const connect = (immediate = false) => {
             logs.value.splice(0, logs.value.length - maxBufferLimit);
           }
 
-          if (autoScroll.value) {
+          if (autoScroll.value && !searchResult.value) {
             scrollToBottom();
           }
         }
@@ -1339,14 +1418,12 @@ onUnmounted(() => {
   }
   stopStatsStream();
   if (observer) observer.disconnect();
-  if (searchDebounceTimer) {
-    clearTimeout(searchDebounceTimer);
-    searchDebounceTimer = null;
-  }
+  cancelSearch();
 });
 watch(
   () => resourceKey.value,
   () => {
+    cancelSearch();
     historyFetchId++;
     lastFetchedUntil = null;
     historyUntilOverride = null;

@@ -191,3 +191,20 @@ func parseLogTimestamp(raw string) (time.Time, error) {
 	}
 	return time.Time{}, fmt.Errorf("invalid timestamp %q", raw)
 }
+
+// OpenPodLogs opens everything the cluster still holds for one container, from since on.
+func OpenPodLogs(ctx context.Context, client kubernetes.Interface, namespace, podName, container string, since time.Time) (io.ReadCloser, error) {
+	pod, err := GetPod(ctx, client, namespace, podName)
+	if err != nil {
+		return nil, err
+	}
+	if container = strings.TrimSpace(container); container == "" {
+		container = DefaultPodContainer(pod)
+	}
+	opts := &corev1.PodLogOptions{Container: container, Timestamps: true}
+	if !since.IsZero() {
+		start := metav1.NewTime(since)
+		opts.SinceTime = &start
+	}
+	return client.CoreV1().Pods(namespace).GetLogs(podName, opts).Stream(ctx)
+}

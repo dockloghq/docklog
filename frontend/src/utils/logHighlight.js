@@ -16,9 +16,8 @@ const levelRanges = (text) =>
     className: LEVEL_CLASSES[match.slice(1).findIndex(Boolean)],
   }));
 
-const searchRanges = (text, query) => {
-  if (!query || query.length < 2) return [];
-  const pattern = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
+const searchRanges = (text, pattern) => {
+  if (!pattern) return [];
   return [...text.matchAll(pattern)].map((match) => ({
     start: match.index,
     end: match.index + match[0].length,
@@ -30,12 +29,12 @@ const rangeAt = (ranges, position) =>
 
 /**
  * Turns a log message into HTML with coloured levels and marked search hits.
- * Both are found in the plain text, so a search never matches the added tags.
+ * `pattern` is a global RegExp or null. Both are found in the plain text, so a search never matches the added tags.
  */
-export const highlightLog = (message, query = "") => {
+export const highlightLog = (message, pattern = null) => {
   const text = String(message ?? "").replace(ANSI_COLORS, "");
   const levels = levelRanges(text);
-  const hits = searchRanges(text, query);
+  const hits = searchRanges(text, pattern);
   const edges = new Set([0, text.length]);
   for (const range of [...levels, ...hits]) {
     edges.add(range.start);

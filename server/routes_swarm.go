@@ -44,6 +44,7 @@ func (s *Server) registerSwarmRoutes(r *echo.Group) {
 	r.GET("/swarm/services/:id", s.handleSwarmGetService)
 	r.GET("/swarm/services/:id/logs", s.handleSwarmServiceLogsHistory)
 	r.GET("/swarm/services/:id/logs/download", s.handleSwarmServiceLogsDownload)
+	r.GET("/swarm/services/:id/logs/search", s.handleSwarmServiceLogSearch)
 	r.GET("/swarm/services/:id/logs/count", s.handleSwarmServiceLogsCount)
 	r.POST("/swarm/services/:id/scale", s.handleSwarmScaleService, s.requireAction("swarm:scale", containerParam, "restart"))
 	r.DELETE("/swarm/services/:id", s.handleSwarmDeleteService, s.requireAction("swarm:delete", containerParam, "remove"))

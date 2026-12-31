@@ -7,8 +7,8 @@ describe("highlightLog", () => {
   });
 
   it("marks a search hit without matching its own tags", () => {
-    expect(highlightLog("a span here", "span")).toBe('a <mark class="log-highlight">span</mark> here');
-    expect(highlightLog("ERROR here", "class")).toBe('<span class="text-error">ERROR</span> here');
+    expect(highlightLog("a span here", /span/gi)).toBe('a <mark class="log-highlight">span</mark> here');
+    expect(highlightLog("ERROR here", /class/gi)).toBe('<span class="text-error">ERROR</span> here');
   });
 
   it("drops terminal colours", () => {
