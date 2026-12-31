@@ -32,6 +32,8 @@ type permissionEnv struct {
 	audits    []string
 	// containers is what Docker lists, as JSON.
 	containers string
+	// refusePull makes Docker refuse every pull at once.
+	refusePull bool
 }
 
 func newPermissionEnv(t *testing.T) *permissionEnv {
@@ -73,6 +75,9 @@ func newPermissionEnv(t *testing.T) *permissionEnv {
 			parts := strings.Split(path, "/")
 			name := parts[len(parts)-2]
 			fmt.Fprintf(w, `{"Id":%q,"Name":%q,"State":{"Running":false},"Path":"run","Args":["--password=s3cret"],"Config":{"Image":"nginx","Env":["PASSWORD=hunter2"],"Cmd":["--password=s3cret"],"Healthcheck":{"Test":["CMD","s3cret"]}},"HostConfig":{}}`, name, "/"+name)
+		case strings.Contains(path, "/images/create") && env.refusePull:
+			w.WriteHeader(http.StatusNotFound)
+			fmt.Fprint(w, `{"message":"not found"}`)
 		case strings.Contains(path, "/images/create"):
 			fmt.Fprint(w, `{"status":"done"}`)
 		case r.Method == http.MethodDelete:
@@ -234,6 +239,19 @@ func TestRecreateAndPullRespectContainerScope(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing audit %q in:\n%s", want, got)
 		}
+	}
+}
+
+func TestRefusedPullIsAudited(t *testing.T) {
+	setActionFlags(t, true)
+	env := newPermissionEnv(t)
+	env.refusePull = true
+	token := env.addUser("admin", true, true, true, "")
+	if rec := env.do(token, "POST", "/api/containers/web/pull-update", "", ""); rec.Code != http.StatusBadGateway {
+		t.Fatalf("got %d, want 502", rec.Code)
+	}
+	if got := strings.Join(env.audits, "\n"); !strings.Contains(got, "admin pull web Error") {
+		t.Errorf("missing audit entry in:\n%s", got)
 	}
 }
 

@@ -1,6 +1,9 @@
 package access
 
-import "regexp"
+import (
+	"regexp"
+	"strings"
+)
 
 func MatchesAnyPattern(patterns []string, identifiers ...string) bool {
 	for _, id := range identifiers {
@@ -21,6 +24,17 @@ func ResourceAllowed(patterns []string, namespace, name string) bool {
 	return MatchesAnyPattern(patterns, name, namespace+"/"+name)
 }
 
+// NamespaceVisible reports whether the patterns allow the namespace, or name
+// something inside it, as "prod/api-*" does. It does not allow the resources in
+// it: check those with ResourceAllowed.
 func NamespaceVisible(patterns []string, namespace string) bool {
-	return MatchesAnyPattern(patterns, namespace, namespace+"/placeholder")
+	if MatchesAnyPattern(patterns, namespace, namespace+"/placeholder") {
+		return true
+	}
+	for _, p := range patterns {
+		if own, _, found := strings.Cut(p, "/"); found && MatchesAnyPattern([]string{"^(?:" + own + ")$"}, namespace) {
+			return true
+		}
+	}
+	return false
 }

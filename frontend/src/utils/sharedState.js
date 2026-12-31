@@ -580,6 +580,8 @@ export function formatShortUptime(statusStr, state = '') {
 export function splitImageRef(fullImage) {
   const clean = String(fullImage || '').split('@')[0].trim();
   if (!clean) return { repo: 'unknown', tag: '' };
+  // Docker reports only the id once a newer pull has taken the image's name.
+  if (/^sha256:[0-9a-f]{64}$/.test(clean)) return { repo: 'sha256', tag: clean.slice(7, 19) };
   const lastSlash = clean.lastIndexOf('/');
   const lastColon = clean.lastIndexOf(':');
   if (lastColon > lastSlash) {

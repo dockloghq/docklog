@@ -56,6 +56,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Docker library**: The old `github.com/docker/docker` module and its open security alerts are gone.
 
 ### 🐛 Fixes
+- **Restricted Kubernetes users**: A pattern such as `prod/api-*` now lists those pods. It showed nothing before.
+- **Failed pulls**: A pull that Docker refuses at once, for example for a missing tag, is now in the audit log too.
+- **Container list**: A long image id no longer pushes the action buttons out of view.
 - **Unhealthy containers**: The container list, dashboard and container page now show a failing health check.
 - **Audit log**: Start, stop, restart, remove and recreate in DockLog are logged once, not a second time as "docker".
 - **Prune**: The buttons and dialogs name exactly what is removed. Volumes are kept unless chosen, "Include all unused images" is respected, and failures are reported.

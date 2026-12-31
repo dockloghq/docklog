@@ -490,11 +490,11 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 		ctx, cancel := context.WithTimeout(c.Request().Context(), 2*time.Minute)
 		defer cancel()
 		reader, err := cli.ImagePull(ctx, image, client.ImagePullOptions{})
-		if err != nil {
-			return c.JSON(http.StatusBadGateway, map[string]string{"error": "Failed to pull image: " + err.Error()})
+		if err == nil {
+			defer reader.Close()
+			err = reader.Wait(ctx)
 		}
-		defer reader.Close()
-		if err := reader.Wait(ctx); err != nil {
+		if err != nil {
 			s.auditRequest(c, "pull", name, "Error", "Failed to pull image "+image+": "+err.Error())
 			return c.JSON(http.StatusBadGateway, map[string]string{"error": "Failed to pull image: " + err.Error()})
 		}
