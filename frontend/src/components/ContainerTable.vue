@@ -34,7 +34,7 @@
               <ComposeGroupHeader
                 :group="headers.get(c.id)"
                 :collapsed="collapsed.has(headers.get(c.id).project)"
-                @toggle="toggleGroup(headers.get(c.id).project)"
+                @toggle="toggleGroup(headers.get(c.id).key)"
               />
             </td>
           </tr>
@@ -52,7 +52,7 @@
                 </div>
                 <div class="name-main">
                   <router-link
-                    :to="`/containers/${encodeURIComponent(c.id)}`"
+                    :to="pageOnHost(`/containers/${encodeURIComponent(c.id)}`, c.host)"
                     class="row-detail-link"
                     @click.stop
                     @mouseenter="handleRowMouseEnter(c, $event)"
@@ -60,6 +60,7 @@
                   >
                     <span class="container-title">{{ c.name }}</span>
                   </router-link>
+                  <span v-if="showHosts" class="host-badge">{{ c.host }}</span>
                   <span class="container-id">{{ c.id.substring(0, 12) }}</span>
                 </div>
               </div>
@@ -252,7 +253,7 @@
           class="project-row"
           :group="headers.get(c.id)"
           :collapsed="collapsed.has(headers.get(c.id).project)"
-          @toggle="toggleGroup(headers.get(c.id).project)"
+          @toggle="toggleGroup(headers.get(c.id).key)"
         />
         <div
           v-if="!isCollapsed(c)"
@@ -263,7 +264,7 @@
           <div class="list-row-left">
             <span class="list-dot" :class="c.state === 'running' ? 'running' : 'stopped'"></span>
             <router-link
-              :to="`/containers/${encodeURIComponent(c.id)}`"
+              :to="pageOnHost(`/containers/${encodeURIComponent(c.id)}`, c.host)"
               class="row-detail-link"
               @click.stop
               @mouseenter="handleRowMouseEnter(c, $event)"
@@ -271,6 +272,7 @@
             >
               <span class="list-name">{{ c.name }}</span>
             </router-link>
+            <span v-if="showHosts" class="host-badge">{{ c.host }}</span>
             <button
               type="button"
               class="list-id-pill mono"
@@ -476,7 +478,8 @@ import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import { useContainers } from '../composables/useContainers';
 import AppIcon from './AppIcon.vue';
 import ComposeGroupHeader from './ComposeGroupHeader.vue';
-import { groupByProject } from '../utils/composeGroups';
+import { hostState, pageOnHost } from '../utils/hosts';
+import { groupByProject, groupKey } from '../utils/composeGroups';
 import ContainerHoverCard from './ContainerHoverCard.vue';
 import {
   sharedState,
@@ -543,6 +546,9 @@ const {
   formatDate,
 } = useContainers();
 
+// Name the host as soon as the list holds more than the current one.
+const showHosts = computed(() => filteredContainers.value.some((c) => c.host && c.host !== hostState.active));
+
 const currentPage = ref(1);
 const pageSize = ref(10);
 
@@ -563,10 +569,10 @@ const usePages = computed(() => props.paginated && !props.grouped);
 // The header goes above the first container of each group.
 const headers = computed(() => new Map((groups.value || []).map((g) => [g.containers[0].id, g])));
 const collapsed = ref(new Set());
-const isCollapsed = (c) => props.grouped && collapsed.value.has(c.compose_project || '');
-function toggleGroup(project) {
+const isCollapsed = (c) => props.grouped && collapsed.value.has(groupKey(c));
+function toggleGroup(key) {
   const next = new Set(collapsed.value);
-  if (!next.delete(project)) next.add(project);
+  if (!next.delete(key)) next.add(key);
   collapsed.value = next;
 }
 
@@ -809,18 +815,18 @@ function getContainerActions(c) {
   const actions = [
     { key: 'logs', cls: 'logs', title: 'View logs', onClick: () => goToLogs(c.id) },
   ];
-  if (userCanShell(sharedState.currentUser) && c.state === 'running') {
+  if (userCanShell(sharedState.currentUser, c.host) && c.state === 'running') {
     actions.push({ key: 'shell', cls: 'shell', icon: 'terminal', title: 'Shell (bash)', onClick: () => goToShell(c.id) });
   }
-  if (userCanRestart(sharedState.currentUser)) {
+  if (userCanRestart(sharedState.currentUser, c.host)) {
     actions.push({ key: 'restart', cls: 'restart', title: 'Restart', onClick: () => triggerConfirm(c.id, 'restart') });
   }
-  if (userCanStop(sharedState.currentUser) && c.state === 'running') {
+  if (userCanStop(sharedState.currentUser, c.host) && c.state === 'running') {
     actions.push({ key: 'stop', cls: 'stop', title: 'Stop', onClick: () => triggerConfirm(c.id, 'stop') });
-  } else if (userCanStart(sharedState.currentUser) && c.state !== 'running') {
+  } else if (userCanStart(sharedState.currentUser, c.host) && c.state !== 'running') {
     actions.push({ key: 'start', cls: 'start', title: 'Start', onClick: () => triggerConfirm(c.id, 'start') });
   }
-  if (userCanDelete(sharedState.currentUser)) {
+  if (userCanDelete(sharedState.currentUser, c.host)) {
     actions.push({ key: 'remove', cls: 'delete', title: 'Delete', onClick: () => triggerConfirm(c.id, 'remove') });
   }
   return actions;
@@ -880,6 +886,16 @@ const handleCardMouseLeave = () => {
 </script>
 
 <style scoped>
+.host-badge {
+  display: inline-block;
+  width: fit-content;
+  padding: 0.05rem 0.4rem;
+  border-radius: 5px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--accent);
+  background: rgba(var(--accent-rgb), 0.12);
+}
 .container-table.embedded {
   display: flex;
   flex-direction: column;

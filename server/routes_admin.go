@@ -30,9 +30,9 @@ func (s *Server) registerAdminRoutes(r *echo.Group) {
 		offset := (page - 1) * limit
 
 		var total int
-		db.DB.QueryRow("SELECT COUNT(*) FROM users").Scan(&total)
+		db.DB.QueryRow("SELECT COUNT(*) FROM users WHERE sso_issuer IS NOT ?", db.RemoteUserIssuer).Scan(&total)
 
-		rows, err := db.DB.Query("SELECT id, username, is_admin, can_start, can_stop, can_restart, can_delete, can_shell, COALESCE(can_view_system, 0), is_restricted_access, allowed_containers, is_active, sso_subject IS NOT NULL, sso_created FROM users LIMIT ? OFFSET ?", limit, offset)
+		rows, err := db.DB.Query("SELECT id, username, is_admin, can_start, can_stop, can_restart, can_delete, can_shell, COALESCE(can_view_system, 0), is_restricted_access, allowed_containers, is_active, sso_subject IS NOT NULL, sso_created FROM users WHERE sso_issuer IS NOT ? LIMIT ? OFFSET ?", db.RemoteUserIssuer, limit, offset)
 		if err != nil {
 			log.Printf("Failed to query users: %v", err)
 			return c.JSON(http.StatusInternalServerError, map[string]string{"error": "Failed to fetch users: " + err.Error()})

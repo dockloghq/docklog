@@ -401,6 +401,15 @@
         </div>
 
         <div class="header-right">
+          <select
+            v-if="hasSeveralHosts()"
+            class="host-select"
+            aria-label="Docker host"
+            :value="hostState.active"
+            @change="openHost($event.target.value)"
+          >
+            <option v-for="name in hostState.names" :key="name" :value="name">{{ name }}</option>
+          </select>
           <div v-if="canViewSystem" class="system-stats-global desktop-only">
             <div class="h-stat-global" v-if="sharedState.systemStats">
               <span class="h-label">SYS CPU</span>
@@ -494,6 +503,8 @@
           </button>
         </div>
       </header>
+
+      <p v-if="sharedState.hostError" class="host-banner" role="alert">{{ sharedState.hostError }}</p>
 
       <div
         v-if="isMobileSearchOpen"
@@ -1278,6 +1289,7 @@ import {
   kubernetesEnabled,
   userCanViewSystem,
 } from "../utils/sharedState";
+import { hasSeveralHosts, hostState, pageOnHost } from "../utils/hosts";
 import { secureStorage } from "../utils/storage";
 import { createAuthenticatedWebSocket } from "../utils/wsAuth";
 import { apiFetch } from "../utils/apiFetch";
@@ -1425,7 +1437,7 @@ const spotlightMatches = computed(() => {
         type: "Container",
         platform: c.is_swarm ? "Swarm" : "Docker",
         status: isRunning ? "running" : (c.state || "stopped"),
-        targetRoute: `/containers/${c.id}`,
+        targetRoute: pageOnHost(`/containers/${c.id}`, c.host),
         logsRoute: c.is_swarm ? `/logs?c=${c.id}&rt=swarm` : `/logs?c=${c.id}&rt=docker`,
       });
     }
@@ -1653,6 +1665,12 @@ const logout = () => {
   sharedState.showPasswordModal = false;
   sharedState.forcePasswordChange = false;
   router.push("/login");
+};
+
+// The page itself may be about something that the other host does not have, so
+// open its section instead.
+const openHost = (host) => {
+  router.push({ path: `/${route.path.split("/")[1]}`, query: { host } });
 };
 
 const openPasswordModal = () => {
@@ -1978,6 +1996,24 @@ onUnmounted(() => {
   margin: 0;
 }
 
+.host-select {
+  height: 34px;
+  max-width: 11rem;
+  padding: 0 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-subtle);
+  color: var(--text-main);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+.host-banner {
+  margin: 0;
+  padding: 0.7rem 1.5rem;
+  color: var(--error);
+  font-size: 0.86rem;
+  font-weight: 600;
+}
 .header-right {
   display: flex;
   align-items: center;

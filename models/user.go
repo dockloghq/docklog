@@ -63,3 +63,11 @@ type User struct {
 	// SSOOnly is set for accounts without a password in DockLog.
 	SSOOnly bool `json:"sso_only"`
 }
+
+// SamePermissions reports whether both users may see and do the same.
+func (a *UserClaims) SamePermissions(b *UserClaims) bool {
+	return a.IsAdmin == b.IsAdmin && a.IsRestrictedAccess == b.IsRestrictedAccess &&
+		a.AllowedContainers == b.AllowedContainers && a.CanViewSystem == b.CanViewSystem &&
+		a.CanStart == b.CanStart && a.CanStop == b.CanStop && a.CanRestart == b.CanRestart &&
+		a.CanDelete == b.CanDelete && a.CanShell == b.CanShell
+}

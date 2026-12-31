@@ -1,40 +1,63 @@
-import { ref, computed, onMounted, onUnmounted } from 'vue';
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import { useRouter } from 'vue-router';
-import { secureStorage } from '../utils/storage';
 import { sharedState, showToast, formatBytes, normalizeContainerStats } from '../utils/sharedState';
 import { apiFetch } from '../utils/apiFetch';
 import { logsRouteForContainer } from '../utils/logRoutes';
 import { createAuthenticatedWebSocket } from '../utils/wsAuth';
+import { actionsAllowed, hasSeveralHosts, hostState, pageOnHost, showAllHosts } from '../utils/hosts';
 
 const containers = ref([]);
 const loading = ref(true);
-let eventsWs = null;
-let fleetStatsWs = null;
-let reconnectTimer = null;
-let fleetStatsReconnectTimer = null;
+// Hosts that gave no answer, with the reason. Only filled for all hosts.
+const hostErrors = ref({});
+let allHostsWanted = false;
+// Open streams by "path host", with their timer while they wait to reconnect.
+const streams = new Map();
 let refreshDebounceTimer = null;
-let fallbackInterval = null;
 let subscriberCount = 0;
 
 const activeLiveId = ref(null);
 const liveStats = ref(normalizeContainerStats());
 let liveStatsWs = null;
 
-export async function fetchContainers() {
-  try {
-    const token = secureStorage.getItem('token');
-    const res = await apiFetch('/api/containers', {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (res.ok) {
-      const data = await res.json();
-      containers.value = Array.isArray(data) ? data : [];
-    }
-  } catch (err) {
-    console.error(err);
-  } finally {
-    loading.value = false;
+const showsAllHosts = () => allHostsWanted && showAllHosts.value && hasSeveralHosts();
+const shownHosts = () => (showsAllHosts() ? hostState.names : [hostState.active]);
+const hostOf = (id) => containers.value.find((c) => c.id === id)?.host;
+
+async function fetchHostContainers(host) {
+  const res = await apiFetch('/api/containers', { host });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(data?.error || `The host ${host} gave no answer.`);
+  if (host !== hostState.active && !hostState.allowed[host]) {
+    const config = await apiFetch('/api/config', { host });
+    if (config.ok) hostState.allowed[host] = actionsAllowed(await config.json());
   }
+  return (Array.isArray(data) ? data : []).map((c) => ({ ...c, host }));
+}
+
+let latestFetch = 0;
+
+export async function fetchContainers() {
+  const current = ++latestFetch;
+  const names = shownHosts();
+  const results = await Promise.allSettled(names.map(fetchHostContainers));
+  if (current !== latestFetch) return;
+
+  const errors = {};
+  const found = [];
+  results.forEach((result, i) => {
+    if (result.status === 'fulfilled') {
+      found.push(...result.value);
+      return;
+    }
+    console.error(result.reason);
+    errors[names[i]] = result.reason.message;
+    // Without an answer, what was there before is still the best guess.
+    if (names.length === 1) found.push(...containers.value.filter((c) => c.host === names[i]));
+  });
+  hostErrors.value = names.length > 1 ? errors : {};
+  containers.value = names.length > 1 ? found.sort((a, b) => a.name.localeCompare(b.name)) : found;
+  loading.value = false;
 }
 
 function scheduleRefresh(delay = 300) {
@@ -44,44 +67,46 @@ function scheduleRefresh(delay = 300) {
   }, delay);
 }
 
-function connectEventsWebSocket() {
-  if (eventsWs) return;
-  try {
-    eventsWs = createAuthenticatedWebSocket('/ws/events');
-    eventsWs.onopen = () => {
-      if (reconnectTimer) {
-        clearTimeout(reconnectTimer);
-        reconnectTimer = null;
-      }
+function openStream(path, host, onMessage) {
+  const key = `${path} ${host}`;
+  if (streams.has(key)) return;
+  const stream = { ws: null, timer: null, wait: 5000 };
+  streams.set(key, stream);
+  const retry = () => {
+    if (streams.get(key) === stream) stream.timer = setTimeout(connect, stream.wait);
+    // A host can be down for days, so ask less and less often.
+    stream.wait = Math.min(stream.wait * 2, 60000);
+  };
+  const connect = () => {
+    try {
+      stream.ws = createAuthenticatedWebSocket(path, host);
+    } catch {
+      retry();
+      return;
+    }
+    stream.ws.onopen = () => {
+      stream.wait = 5000;
     };
-    eventsWs.onmessage = (event) => {
+    stream.ws.onmessage = (event) => {
       try {
-        const msg = JSON.parse(event.data);
-        const action = String(msg.Action || msg.status || '').toLowerCase();
-        const lifecycleActions = new Set([
-          'create', 'start', 'restart', 'stop', 'kill', 'die', 'destroy', 'rename', 'pause', 'unpause', 'oom',
-        ]);
-        if (msg.Type === 'container' && lifecycleActions.has(action)) {
-          scheduleRefresh(300);
-        }
-      } catch (e) {
-        scheduleRefresh(500);
+        onMessage(JSON.parse(event.data));
+      } catch {
+        // ignore malformed frames
       }
     };
-    eventsWs.onclose = () => {
-      eventsWs = null;
-      if (subscriberCount > 0 && !reconnectTimer) {
-        reconnectTimer = setTimeout(connectEventsWebSocket, 5000);
-      }
-    };
-    eventsWs.onerror = () => {
-      if (eventsWs) {
-        eventsWs.close();
-      }
-    };
-  } catch (err) {
-    eventsWs = null;
-  }
+    stream.ws.onclose = retry;
+    stream.ws.onerror = () => stream.ws.close();
+  };
+  connect();
+}
+
+const LIFECYCLE_ACTIONS = new Set([
+  'create', 'start', 'restart', 'stop', 'kill', 'die', 'destroy', 'rename', 'pause', 'unpause', 'oom',
+]);
+
+function onContainerEvent(msg) {
+  const action = String(msg.Action || msg.status || '').toLowerCase();
+  if (msg.Type === 'container' && LIFECYCLE_ACTIONS.has(action)) scheduleRefresh(300);
 }
 
 function applyFleetStatsMap(statsMap) {
@@ -133,75 +158,33 @@ function applyFleetStatsMap(statsMap) {
   }
 }
 
-function connectFleetStatsWebSocket() {
-  if (fleetStatsWs) return;
-  try {
-    fleetStatsWs = createAuthenticatedWebSocket('/ws/containers-stats');
-    fleetStatsWs.onopen = () => {
-      if (fleetStatsReconnectTimer) {
-        clearTimeout(fleetStatsReconnectTimer);
-        fleetStatsReconnectTimer = null;
-      }
-    };
-    fleetStatsWs.onmessage = (event) => {
-      try {
-        const statsMap = JSON.parse(event.data);
-        applyFleetStatsMap(statsMap);
-      } catch (e) {
-        // ignore malformed frame
-      }
-    };
-    fleetStatsWs.onclose = () => {
-      fleetStatsWs = null;
-      if (subscriberCount > 0 && !fleetStatsReconnectTimer) {
-        fleetStatsReconnectTimer = setTimeout(connectFleetStatsWebSocket, 5000);
-      }
-    };
-    fleetStatsWs.onerror = () => {
-      if (fleetStatsWs) {
-        fleetStatsWs.close();
-      }
-    };
-  } catch (err) {
-    fleetStatsWs = null;
-  }
-}
+let liveStatsWanted = false;
 
-function startRealtimeSync(liveStats = false) {
-  fetchContainers();
-  connectEventsWebSocket();
-  if (liveStats) {
-    connectFleetStatsWebSocket();
+function startRealtimeSync(liveStats) {
+  if (liveStats) liveStatsWanted = true;
+  for (const host of shownHosts()) {
+    openStream('/ws/events', host, onContainerEvent);
+    if (liveStatsWanted) openStream('/ws/containers-stats', host, applyFleetStatsMap);
   }
 }
 
 function stopRealtimeSync() {
-  if (eventsWs) {
-    eventsWs.onclose = null;
-    eventsWs.close();
-    eventsWs = null;
+  for (const { ws, timer } of streams.values()) {
+    clearTimeout(timer);
+    if (ws) {
+      ws.onclose = null;
+      ws.close();
+    }
   }
-  if (fleetStatsWs) {
-    fleetStatsWs.onclose = null;
-    fleetStatsWs.close();
-    fleetStatsWs = null;
-  }
-  if (reconnectTimer) {
-    clearTimeout(reconnectTimer);
-    reconnectTimer = null;
-  }
-  if (fleetStatsReconnectTimer) {
-    clearTimeout(fleetStatsReconnectTimer);
-    fleetStatsReconnectTimer = null;
-  }
-  if (refreshDebounceTimer) {
-    clearTimeout(refreshDebounceTimer);
-    refreshDebounceTimer = null;
-  }
-  if (fallbackInterval) {
-    clearInterval(fallbackInterval);
-    fallbackInterval = null;
-  }
+  streams.clear();
+  clearTimeout(refreshDebounceTimer);
+}
+
+function changeHosts() {
+  stopRealtimeSync();
+  startRealtimeSync(false);
+  loading.value = true;
+  return fetchContainers();
 }
 
 export function formatContainerDate(unix) {
@@ -260,7 +243,7 @@ export function useContainers(options = {}) {
     const cached = containers.value.find((c) => c.id === id);
     liveStats.value = normalizeContainerStats(cached);
     try {
-      liveStatsWs = createAuthenticatedWebSocket(`/ws/containers/${id}/stats`);
+      liveStatsWs = createAuthenticatedWebSocket(`/ws/containers/${id}/stats`, hostOf(id));
       liveStatsWs.onmessage = (event) => {
         try {
           const data = JSON.parse(event.data);
@@ -289,15 +272,15 @@ export function useContainers(options = {}) {
   };
 
   const goToLogs = (id) => {
-    router.push(logsRouteForContainer(id));
+    router.push(pageOnHost(logsRouteForContainer(id), hostOf(id)));
   };
 
   const goToShell = (id) => {
-    router.push({ path: '/shell', query: { c: id } });
+    router.push(pageOnHost({ path: '/shell', query: { c: id } }, hostOf(id)));
   };
 
   const goToDetail = (id) => {
-    router.push({ path: `/containers/${id}` });
+    router.push(pageOnHost(`/containers/${id}`, hostOf(id)));
   };
 
   const triggerConfirm = (id, action) => {
@@ -320,12 +303,11 @@ export function useContainers(options = {}) {
     actionPending.value = true;
 
     try {
-      const token = secureStorage.getItem('token');
       const formData = new FormData();
       formData.append('action', action);
       const res = await apiFetch(`/api/containers/${id}/action`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
+        host: hostOf(id),
         body: formData,
       });
       if (res.ok) {
@@ -352,24 +334,37 @@ export function useContainers(options = {}) {
     }
   };
 
+  if (options.allHosts) watch(showAllHosts, changeHosts);
+
   onMounted(() => {
     if (!autoPoll) return;
     subscriberCount += 1;
-    if (subscriberCount === 1) startRealtimeSync(!!options?.liveStats);
-    else if (options?.liveStats) connectFleetStatsWebSocket();
+    if (options.allHosts) {
+      allHostsWanted = true;
+      if (showsAllHosts()) changeHosts();
+    }
+    if (subscriberCount === 1) fetchContainers();
+    startRealtimeSync(!!options.liveStats);
   });
 
   onUnmounted(() => {
     if (!autoPoll) return;
     subscriberCount = Math.max(0, subscriberCount - 1);
+    if (options.allHosts) {
+      const shown = showsAllHosts();
+      allHostsWanted = false;
+      if (shown && subscriberCount > 0) changeHosts();
+    }
     if (subscriberCount === 0) {
       stopRealtimeSync();
       stopLiveStats();
+      liveStatsWanted = false;
     }
   });
 
   return {
     containers,
+    hostErrors,
     standaloneContainers,
     standaloneCount,
     loading,

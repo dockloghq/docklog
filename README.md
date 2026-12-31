@@ -219,6 +219,43 @@ When `RUNTIME_MODE` is `kubernetes` or `both`:
 
 # ⚙️ Configuration
 
+## Several hosts
+
+One DockLog can show the containers, logs, stats and shells of other Docker hosts. Each other host runs its own DockLog as an agent, and the main one talks to it. You sign in only at the main DockLog.
+
+On every other host, use the same secret of at least 32 characters (`openssl rand -hex 32`):
+
+```yaml
+services:
+  docklog:
+    image: aimldev/docklog:latest
+    command: ["docklog", "agent-only"]
+    environment:
+      - DOCKLOG_AGENT_SECRET=<secret>
+      - SECRET_KEY=<another random value>
+      - ALLOW_RESTART=true # what may be done on this host
+    ports:
+      - "8000:8000"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /proc:/host/proc:ro
+      - ./data:/app/data
+```
+
+On the main DockLog:
+
+| Variable                      | Description                                                                             | Default   |
+| ----------------------------- | --------------------------------------------------------------------------------------- | --------- |
+| `DOCKLOG_HOSTS`               | The other hosts, such as `nas=http://10.0.0.5:8000,vps=https://docklog.example.com`      | _(empty)_ |
+| `DOCKLOG_HOSTS_SECRET`        | The secret of the other hosts                                                           | _(empty)_ |
+| `DOCKLOG_HOSTS_SECRET_<NAME>` | A separate secret for one host. In the name, use capitals, and `_` for `-` and `.`       | _(empty)_ |
+| `DOCKLOG_HOST_NAME`           | What to call the host of the main DockLog                                               | `local`   |
+
+- Pick a host in the header, or turn on **All hosts** in the container list to see everything at once.
+- A user's permissions and container patterns count on every host. An action also needs its `ALLOW_*` setting on the host where it happens.
+- Alerts, notifications and the audit log belong to each host. Pick the host first, then set them up there.
+- Whoever has the secret has full access to the agent. Use HTTPS, a VPN or a private network between the hosts, and give each host its own secret if you do not trust them equally.
+
 ## Single sign-on
 
 DockLog can sign users in through any OpenID Connect provider, such as Authentik, Keycloak, Authelia, Google, Entra ID or Okta. The password form keeps working next to it.
@@ -258,6 +295,7 @@ Google sends no username, so set `OIDC_USERNAME_CLAIM=email`. With a public prov
 | `LOG_ARCHIVE_DAYS`   | Days to keep the log of a removed container                                                             | `14`                          |
 | `LOG_ARCHIVE_MAX_MB` | Disk space for saved logs. The oldest lines are deleted first                                           | `1024`                        |
 | `OIDC_ISSUER_URL`, `OIDC_CLIENT_ID` | Turn on single sign-on. See [Single sign-on](#single-sign-on)                              | _(empty)_                     |
+| `DOCKLOG_HOSTS`, `DOCKLOG_AGENT_SECRET` | Show other Docker hosts. See [Several hosts](#several-hosts)                        | _(empty)_                     |
 | `PORT`               | HTTP listen port                                                                                        | `8000`                        |
 | `DOCKER_HOST`        | Docker daemon socket                                                                                    | `unix:///var/run/docker.sock` |
 | `RUNTIME_MODE`       | Runtime backend mode (`docker`, `kubernetes`, `both`). Controls which APIs and UI sections are enabled. | `docker`                      |
@@ -471,7 +509,7 @@ docklog
 | -------------------------------------- | --------------------------------------------------------------- |
 | `docklog`                              | Run full dashboard (default)                                    |
 | `docklog server`                       | Full API + WebSockets + embedded Vue UI                         |
-| `docklog agent`                        | Fleet agent mode (local UI + API; optional `CONTROL_PLANE_URL`) |
+| `docklog agent`                        | Fleet agent mode (local UI + API). See [Several hosts](#several-hosts) |
 | `docklog agent-only`                   | Headless agent (API/WebSockets only, no bundled UI)             |
 | `docklog reset-password <user> <pass>` | Reset a user password in SQLite                                 |
 | `docklog config`                       | Print non-secret configuration                                  |
@@ -527,7 +565,6 @@ Recommended:
 
 # 🛣️ Roadmap
 
-- Multi-host support
 - External authentication providers
 
 ---

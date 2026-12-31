@@ -173,6 +173,7 @@
 <script setup>
 import { computed } from 'vue';
 import { useRouter } from 'vue-router';
+import { pageOnHost } from '../utils/hosts';
 import { sharedState, formatBytes, formatShortUptime, userCanShell } from '../utils/sharedState';
 import { logsRouteForContainer } from '../utils/logRoutes';
 
@@ -342,33 +343,33 @@ const cardPositionStyle = computed(() => {
 });
 
 const canShell = computed(
-  () => userCanShell(sharedState.currentUser) && props.container?.state === 'running'
+  () => userCanShell(sharedState.currentUser, props.container?.host) && props.container?.state === 'running'
 );
 
 function goToLogs() {
   if (props.container?.id) {
-    router.push(logsRouteForContainer(props.container));
+    router.push(pageOnHost(logsRouteForContainer(props.container), props.container.host));
   }
 }
 
 function goToMetrics() {
   if (props.container?.id) {
-    router.push({ path: `/containers/${props.container.id}/metrics` });
+    router.push(pageOnHost({ path: `/containers/${props.container.id}/metrics` }, props.container.host));
   }
 }
 
 function goToShell() {
   if (props.container?.id) {
-    router.push({ path: '/shell', query: { c: props.container.id } });
+    router.push(pageOnHost({ path: '/shell', query: { c: props.container.id } }, props.container.host));
   }
 }
 
 function goToInspect() {
   if (props.container?.id) {
     if (props.container.is_swarm && props.container.swarm_service) {
-      router.push({ path: `/swarm/services/${props.container.swarm_service}` });
+      router.push(pageOnHost({ path: `/swarm/services/${props.container.swarm_service}` }, props.container.host));
     } else {
-      router.push({ path: `/containers/${props.container.id}` });
+      router.push(pageOnHost({ path: `/containers/${props.container.id}` }, props.container.host));
     }
   }
 }

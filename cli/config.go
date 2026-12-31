@@ -42,9 +42,10 @@ func PrintConfig(rt Runtime) {
 	allowShell := boolEnv("ALLOW_SHELL", false) == "true" || boolEnv("ALLOW_BASH", false) == "true"
 	fmt.Printf("  allow_shell          %t\n", allowShell)
 	printNotificationConfigLines()
-	if url := strings.TrimSpace(os.Getenv("CONTROL_PLANE_URL")); url != "" {
-		fmt.Printf("  control_plane_url    %s\n", url)
+	if hosts := strings.TrimSpace(os.Getenv("DOCKLOG_HOSTS")); hosts != "" {
+		fmt.Printf("  hosts                %s\n", hosts)
 	}
+	fmt.Printf("  agent_secret_set     %t\n", os.Getenv("DOCKLOG_AGENT_SECRET") != "")
 	if secret := strings.TrimSpace(os.Getenv("SECRET_KEY")); secret != "" {
 		fmt.Println("  secret_key           (set)")
 	} else {

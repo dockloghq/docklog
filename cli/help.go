@@ -14,12 +14,13 @@ Environment variables configure auth, permissions, and ports. See README.md.`)
 		case "agent":
 			fmt.Println(`docklog agent: run DockLog as a fleet agent with the local UI enabled.
 
-Sets DOCKLOG_MODE=agent. Optional CONTROL_PLANE_URL registers this host with a remote DockLog control plane (future).`)
+Sets DOCKLOG_MODE=agent. Set DOCKLOG_AGENT_SECRET so that a main DockLog, which lists this host in DOCKLOG_HOSTS, can show it.`)
 			return
 		case "agent-only":
 			fmt.Println(`docklog agent-only: headless agent (API + WebSockets only, no bundled web UI).
 
-Sets DOCKLOG_MODE=agent and DOCKLOG_AGENT_ONLY=true. Use when a remote UI or mobile app connects to this host.`)
+Sets DOCKLOG_MODE=agent and DOCKLOG_AGENT_ONLY=true. Use when a main DockLog or the mobile app connects to this host.
+Set DOCKLOG_AGENT_SECRET to the secret that the main DockLog uses.`)
 			return
 		case "reset-password":
 			fmt.Println(`docklog reset-password <username> <new-password>

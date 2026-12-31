@@ -9,6 +9,7 @@ import {
   userIsAdmin,
   userCanViewSystem,
 } from '../utils/sharedState';
+import { hasSeveralHosts, hostForRoute, hostState } from '../utils/hosts';
 import { apiFetch } from '../utils/apiFetch';
 
 const routes = [
@@ -146,6 +147,41 @@ const router = createRouter({
   routes
 });
 
+function applyHostConfig(data) {
+  sharedState.envStartPermission = data.allow_start !== false;
+  sharedState.envStopPermission = data.allow_stop !== false;
+  sharedState.envRestartPermission = data.allow_restart !== false;
+  sharedState.envDeletePermission = data.allow_delete !== false;
+  sharedState.envShellPermission = data.allow_shell === true;
+  sharedState.runtimeMode = data.runtime_mode || 'docker';
+  sharedState.swarmActive = data.swarm_active === true;
+  sharedState.k8sNamespaces = Array.isArray(data.k8s_namespaces) ? data.k8s_namespaces : [];
+  sharedState.k8sDefaultNs = data.k8s_default_ns || 'default';
+  sharedState.dockerAvailable = data.docker_available === true;
+  sharedState.k8sAvailable = data.k8s_available === true;
+  sharedState.k8sError = data.k8s_error || '';
+}
+
+async function loadHosts(query) {
+  try {
+    const res = await apiFetch('/api/hosts');
+    if (!res.ok) return;
+    const { local, hosts } = await res.json();
+    Object.assign(hostState, { local, names: hosts, active: local });
+    const wanted = hostForRoute({ host: query.host || sessionStorage.getItem('docklog_host') });
+    if (wanted === local) return;
+    hostState.active = wanted;
+    const config = await apiFetch('/api/config');
+    if (config.ok) {
+      applyHostConfig(await config.json());
+    } else {
+      sharedState.hostError = (await config.json().catch(() => ({}))).error || `The host ${wanted} is not reachable.`;
+    }
+  } catch (e) {
+    console.error('Failed to load the hosts:', e);
+  }
+}
+
 router.beforeEach(async (to, from, next) => {
   if (!sharedState.configLoaded) {
     try {
@@ -156,18 +192,7 @@ router.beforeEach(async (to, from, next) => {
           sharedState.appVersion = data.version;
         }
         sharedState.isAuthDisabled = data.auth_disabled === true;
-        sharedState.envStartPermission = data.allow_start !== false;
-        sharedState.envStopPermission = data.allow_stop !== false;
-        sharedState.envRestartPermission = data.allow_restart !== false;
-        sharedState.envDeletePermission = data.allow_delete !== false;
-        sharedState.envShellPermission = data.allow_shell === true;
-        sharedState.runtimeMode = data.runtime_mode || 'docker';
-        sharedState.swarmActive = data.swarm_active === true;
-        sharedState.k8sNamespaces = Array.isArray(data.k8s_namespaces) ? data.k8s_namespaces : [];
-        sharedState.k8sDefaultNs = data.k8s_default_ns || 'default';
-        sharedState.dockerAvailable = data.docker_available === true;
-        sharedState.k8sAvailable = data.k8s_available === true;
-        sharedState.k8sError = data.k8s_error || '';
+        applyHostConfig(data);
       }
     } catch (e) {
       console.error('Failed to load auth config:', e);
@@ -190,6 +215,21 @@ router.beforeEach(async (to, from, next) => {
     (sharedState.isAuthDisabled || (token && !isExpired))
   ) {
     await fetchCurrentUser();
+  }
+  if (to.meta.requiresAuth && sharedState.currentUser && !hostState.names.length) {
+    await loadHosts(to.query);
+  }
+  if (to.meta.requiresAuth && hasSeveralHosts()) {
+    const host = hostForRoute(to.query);
+    if (host !== hostState.active) {
+      // Start afresh, so that nothing of the other host stays on the page.
+      window.location.assign(to.fullPath);
+      return next(false);
+    }
+    sessionStorage.setItem('docklog_host', host);
+    if (to.query.host !== host) {
+      return next({ path: to.path, hash: to.hash, query: { ...to.query, host } });
+    }
   }
 
   if (sharedState.isAuthDisabled) {

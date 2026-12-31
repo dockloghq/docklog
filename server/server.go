@@ -10,6 +10,7 @@ import (
 	"docklog/audit"
 	"docklog/cli"
 	"docklog/config"
+	"docklog/hosts"
 	appk8s "docklog/k8s"
 	"docklog/logarchive"
 	appmiddleware "docklog/middleware"
@@ -87,6 +88,14 @@ func (s *Server) Run(rt cli.Runtime) error {
 	}))
 	s.echo.Use(appmiddleware.ClientAccessMiddleware())
 
+	others, err := hosts.FromEnv()
+	if err != nil {
+		return err
+	}
+	if appmiddleware.AgentSecret, err = hosts.AgentSecret(); err != nil {
+		return err
+	}
+
 	if config.DockerEnabled() {
 		if s.deps.Docker == nil {
 			cli, err := client.NewClientWithOpts(client.FromEnv, client.WithAPIVersionNegotiation())
@@ -144,6 +153,7 @@ func (s *Server) Run(rt cli.Runtime) error {
 		s.registerK8sLogRoutes(api)
 	}
 	s.registerUserRoutes(api)
+	s.registerHostRoutes(api, others)
 	s.registerAdminRoutes(api)
 	s.registerWebSocketRoutes()
 	if config.DockerEnabled() {

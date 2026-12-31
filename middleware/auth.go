@@ -13,6 +13,7 @@ import (
 
 	"docklog/config"
 	"docklog/db"
+	"docklog/hosts"
 	"docklog/models"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -612,8 +613,30 @@ func validateUserClaims(claims *models.UserClaims, requirePasswordChanged bool) 
 	return claims, nil
 }
 
-func validateUserToken(tokenStr string) (*models.UserClaims, error) {
+// AgentSecret is set when a main DockLog may use this one. See package hosts.
+var AgentSecret []byte
+
+// ParseToken reads an access token of this DockLog, or one that the main
+// DockLog signed for a user of its own.
+func ParseToken(tokenStr string) (*models.UserClaims, error) {
 	claims, err := parseUserToken(tokenStr)
+	if err == nil || AgentSecret == nil {
+		return claims, err
+	}
+	remote, hostErr := hosts.Verify(AgentSecret, tokenStr)
+	if hostErr != nil {
+		return nil, err
+	}
+	id, err := db.SaveRemoteUser(*remote)
+	if err != nil {
+		return nil, err
+	}
+	remote.ID, remote.PasswordVersion = id, 1
+	return remote, nil
+}
+
+func validateUserToken(tokenStr string) (*models.UserClaims, error) {
+	claims, err := ParseToken(tokenStr)
 	if err != nil {
 		return nil, err
 	}
@@ -649,8 +672,19 @@ func AuthenticateWS(c echo.Context) (*models.UserClaims, error) {
 	if tokenStr == "" {
 		return nil, fmt.Errorf("missing token")
 	}
-	return validateUserToken(tokenStr)
+	// The main DockLog's token is valid for a minute, and a stream stays open
+	// longer. The main DockLog ends the stream when the user loses access.
+	if remote, ok := c.Get(remoteUserKey).(models.UserClaims); ok {
+		return validateUserClaims(&remote, true)
+	}
+	claims, err := validateUserToken(tokenStr)
+	if err == nil && claims.TokenType == hosts.TokenType {
+		c.Set(remoteUserKey, *claims)
+	}
+	return claims, err
 }
+
+const remoteUserKey = "docklog-remote-user"
 
 func UpgradeAuthenticatedWS(c echo.Context) (*websocket.Conn, error) {
 	responseHeader := http.Header{}

@@ -807,7 +807,7 @@ const activeUser = computed(() =>
   showCreateModal.value ? newUser.value : editingUser.value,
 );
 const nonAdminUsers = computed(() =>
-  staffUsers.value.filter((u) => !u.is_admin),
+  staffUsers.value.filter((u) => !u.locked),
 );
 const activeStaffCount = computed(() =>
   nonAdminUsers.value.filter((u) => u.is_active).length,

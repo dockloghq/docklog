@@ -41,6 +41,11 @@ services:
       - OIDC_GROUPS_CLAIM=${OIDC_GROUPS_CLAIM:-}
       - OIDC_SCOPES=${OIDC_SCOPES:-}
       - OIDC_BUTTON_LABEL=${OIDC_BUTTON_LABEL:-}
+      # Show other Docker hosts, or be shown by another DockLog, see the README
+      - DOCKLOG_HOSTS=${DOCKLOG_HOSTS:-}
+      - DOCKLOG_HOSTS_SECRET=${DOCKLOG_HOSTS_SECRET:-}
+      - DOCKLOG_HOST_NAME=${DOCKLOG_HOST_NAME:-}
+      - DOCKLOG_AGENT_SECRET=${DOCKLOG_AGENT_SECRET:-}
       # For Kubernetes, add docker-compose.k8s.yaml (see the top of that file)
       - RUNTIME_MODE=${RUNTIME_MODE:-docker}
       - K8S_NAMESPACES=${K8S_NAMESPACES:-}

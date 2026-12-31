@@ -62,6 +62,10 @@ With `OIDC_ISSUER_URL` and `OIDC_CLIENT_ID`, users can sign in through an OpenID
 - New accounts see no container until an administrator allows some.
 - Removing someone at the provider stops new sign-ins, but an open DockLog session can last up to 7 days, or 30 days in the mobile app. Deactivate the account under **Users** to end it at once. Administrators created by single sign-on can be deactivated or deleted too.
 
+## 🖧 Several Hosts
+
+The main DockLog signs a token for every request to an agent, valid for one minute, with the user's name and permissions. The agent checks it with `DOCKLOG_AGENT_SECRET`, applies the same rules as for its own users, and writes `<user>@main` to its audit log. The user's own token, cookies and password never leave the main DockLog. The shared secret gives administrator access to the agent, so keep it as safe as `SECRET_KEY`, and encrypt the connection.
+
 ## 💾 Saved Logs
 
 With `LOG_ARCHIVE=true`, DockLog writes container logs to `log-archive` next to its database. The files are not encrypted, so protect the data volume. A user can open the saved log of a removed container only if its name matches one of their patterns.

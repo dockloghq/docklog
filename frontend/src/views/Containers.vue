@@ -92,6 +92,19 @@
             </button>
           </div>
 
+          <div v-if="hasSeveralHosts()" class="view-toggle-group">
+            <button
+              type="button"
+              class="view-toggle-btn"
+              :class="{ active: showAllHosts }"
+              :aria-pressed="showAllHosts"
+              title="Show the containers of every host"
+              @click="setShowAllHosts(!showAllHosts)"
+            >
+              <span>All hosts</span>
+            </button>
+          </div>
+
           <button type="button" class="refresh-btn" @click="fetchContainers" :disabled="loading">
             <svg
               viewBox="0 0 24 24"
@@ -145,6 +158,8 @@
         </div>
       </div>
 
+      <p v-for="(message, host) in hostErrors" :key="host" class="host-error" role="alert">{{ message }}</p>
+
       <ContainerTable
         :visible-columns="visibleColumns"
         :state-filter="stateFilter"
@@ -162,6 +177,7 @@
 import { ref, computed, watch, onMounted, onUnmounted } from "vue";
 import ContainerTable from "../components/ContainerTable.vue";
 import { useContainers } from "../composables/useContainers";
+import { hasSeveralHosts, setShowAllHosts, showAllHosts } from "../utils/hosts";
 import { sharedState, formatCompactBytesSpace } from "../utils/sharedState";
 
 const stateFilter = ref("all");
@@ -241,8 +257,8 @@ onUnmounted(() => {
   document.removeEventListener("click", closeColumnMenu);
 });
 
-const { containers, loading, runningCount, stoppedCount, fetchContainers } =
-  useContainers({ liveStats: true });
+const { containers, hostErrors, loading, runningCount, stoppedCount, fetchContainers } =
+  useContainers({ liveStats: true, allHosts: true });
 
 const standaloneContainers = computed(() =>
   containers.value.filter((c) => !c.is_swarm),
@@ -267,6 +283,13 @@ const filters = computed(() => [
 </script>
 
 <style scoped>
+.host-error {
+  margin: 0;
+  padding: 0.6rem 1.1rem;
+  font-size: 0.82rem;
+  color: var(--error);
+  border-bottom: 1px solid var(--border);
+}
 .containers-view {
   display: flex;
   flex-direction: column;

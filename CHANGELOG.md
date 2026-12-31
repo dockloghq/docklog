@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Whole-log search**: Search every line of a container, Swarm service or pod on the server, with regex, level and time filters.
 - **Several channels per type**: Notifications can go to more than one Slack, Teams, Discord or custom channel, each with a name and its own events. Alert rules pick the channels they use.
 - **Saved logs**: With `LOG_ARCHIVE=true`, DockLog keeps a compressed copy of Docker container logs, so they stay searchable after a container is recreated or removed. Limited by `LOG_ARCHIVE_DAYS` (14) and `LOG_ARCHIVE_MAX_MB` (1024).
+- **Several hosts**: The main DockLog shows other Docker hosts that run DockLog as an agent, one at a time or in one container list. Set `DOCKLOG_HOSTS` there and `DOCKLOG_AGENT_SECRET` on the agents.
 - **Single sign-on**: Users can sign in through any OpenID Connect provider. Set `OIDC_ISSUER_URL` and `OIDC_CLIENT_ID`; groups can limit who gets in and who is an administrator.
 - **Compose projects**: The container list can be grouped by Compose project.
 - **Health check**: `/healthz` and a Docker `HEALTHCHECK` show when DockLog is stuck.

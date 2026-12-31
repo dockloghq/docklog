@@ -122,15 +122,18 @@ func LogRunMode(rt Runtime) {
 	switch rt.Mode {
 	case "agent":
 		log.Printf("Starting DockLog in agent mode (local UI enabled)")
-		if url := strings.TrimSpace(os.Getenv("CONTROL_PLANE_URL")); url == "" {
-			log.Println("CONTROL_PLANE_URL is not set; running standalone agent until a control plane is configured")
-		} else {
-			log.Printf("Control plane: %s", url)
-		}
+		logAgentSecret()
 	case "agent-only":
 		log.Println("Starting DockLog in agent-only mode (API/WebSockets, no bundled UI)")
+		logAgentSecret()
 	default:
 		log.Println("Starting DockLog server")
+	}
+}
+
+func logAgentSecret() {
+	if os.Getenv("DOCKLOG_AGENT_SECRET") == "" {
+		log.Println("DOCKLOG_AGENT_SECRET is not set, so no other DockLog can show this host")
 	}
 }
 

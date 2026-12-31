@@ -18,10 +18,13 @@ func (s *Server) setupAPIMiddleware(r *echo.Group) {
 		r.Use(authDisabledMiddleware())
 	} else {
 		r.Use(echojwt.WithConfig(echojwt.Config{
-			NewClaimsFunc: func(c echo.Context) jwt.Claims {
-				return new(models.UserClaims)
+			ParseTokenFunc: func(_ echo.Context, auth string) (interface{}, error) {
+				claims, err := middleware.ParseToken(auth)
+				if err != nil {
+					return nil, err
+				}
+				return &jwt.Token{Claims: claims, Valid: true}, nil
 			},
-			SigningKey: config.SecretKey,
 		}))
 	}
 	r.Use(s.passwordChangeMiddleware())

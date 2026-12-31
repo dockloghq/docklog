@@ -1,3 +1,4 @@
+import { hostState } from './hosts';
 import { reactive } from 'vue';
 import { secureStorage } from './storage';
 import { apiFetch } from './apiFetch';
@@ -77,6 +78,8 @@ export const sharedState = reactive({
   dockerAvailable: false,
   k8sAvailable: false,
   k8sError: '',
+  // Why the chosen host cannot be shown, if so.
+  hostError: '',
 
   // Log display preferences (synced to settings/log.yaml and localStorage)
   logSettings: {
@@ -463,24 +466,31 @@ export function userCanRecreate(user) {
   return userCanStart(user) && userCanDelete(user);
 }
 
-export function userCanStart(user) {
-  return sharedState.envStartPermission && user?.can_start === true;
+// The settings of the host where the action happens decide, not those of the
+// host that the page shows.
+function hostAllows(action, onThisHost, host) {
+  if (!host || host === hostState.active) return onThisHost;
+  return hostState.allowed[host]?.[action] === true;
 }
 
-export function userCanStop(user) {
-  return sharedState.envStopPermission && user?.can_stop === true;
+export function userCanStart(user, host) {
+  return hostAllows('start', sharedState.envStartPermission, host) && user?.can_start === true;
 }
 
-export function userCanRestart(user) {
-  return sharedState.envRestartPermission && user?.can_restart === true;
+export function userCanStop(user, host) {
+  return hostAllows('stop', sharedState.envStopPermission, host) && user?.can_stop === true;
 }
 
-export function userCanDelete(user) {
-  return sharedState.envDeletePermission && user?.can_delete === true;
+export function userCanRestart(user, host) {
+  return hostAllows('restart', sharedState.envRestartPermission, host) && user?.can_restart === true;
 }
 
-export function userCanShell(user) {
-  return sharedState.envShellPermission && user?.can_shell === true;
+export function userCanDelete(user, host) {
+  return hostAllows('delete', sharedState.envDeletePermission, host) && user?.can_delete === true;
+}
+
+export function userCanShell(user, host) {
+  return hostAllows('shell', sharedState.envShellPermission, host) && user?.can_shell === true;
 }
 
 export function formatBytes(bytes) {
