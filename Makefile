@@ -1,10 +1,14 @@
-.PHONY: dev build install clean test test-verbose
+.PHONY: dev build install clean test test-verbose test-frontend
 
 test:
 	@go test ./...
 
 test-verbose:
 	@go test ./... -v
+
+test-frontend:
+	@pnpm --dir frontend lint
+	@pnpm --dir frontend test
 
 dev:
 	@echo "Starting development server..."

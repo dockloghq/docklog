@@ -598,30 +598,30 @@ function loadSavedColumns() {
   }
 }
 
-const visibleColumns = ref(loadSavedColumns());
+const savedColumns = ref(loadSavedColumns());
 const showColumnMenu = ref(false);
 
 function isColVisible(key) {
   if (props.visibleColumns) {
     return !!props.visibleColumns[key];
   }
-  return !!visibleColumns.value[key];
+  return !!savedColumns.value[key];
 }
 
 function toggleColumn(key) {
-  visibleColumns.value = {
-    ...visibleColumns.value,
-    [key]: !visibleColumns.value[key],
+  savedColumns.value = {
+    ...savedColumns.value,
+    [key]: !savedColumns.value[key],
   };
   try {
-    localStorage.setItem(COLUMN_STORAGE_KEY, JSON.stringify(visibleColumns.value));
+    localStorage.setItem(COLUMN_STORAGE_KEY, JSON.stringify(savedColumns.value));
   } catch {
     // ignore storage errors
   }
 }
 
 function resetColumns() {
-  visibleColumns.value = { ...DEFAULT_COLUMNS };
+  savedColumns.value = { ...DEFAULT_COLUMNS };
   try {
     localStorage.removeItem(COLUMN_STORAGE_KEY);
   } catch {

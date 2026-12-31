@@ -1,5 +1,7 @@
 name: Build and Push to Docker Hub
 
+# Tests run first. The "latest" tag moves only when a version tag such as
+# v1.2.0 is pushed. Pushes to main publish the "edge" tag.
 on:
   push:
     branches:
@@ -32,7 +34,11 @@ env:
   DOCKER_IMAGE: ${{ secrets.DOCKERHUB_REPO }}
 
 jobs:
+  test:
+    uses: ./.github/workflows/test.yml
+
   build-and-push:
+    needs: test
     runs-on: ubuntu-latest
     environment: production
     steps:
@@ -98,9 +104,12 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ${{ env.DOCKER_IMAGE }}
+          # 'latest' moves only on a release tag, never on a pre-release or branch
+          flavor: |
+            latest=${{ startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-') }}
           tags: |
-            # Tag 'latest' when pushing to the main branch
-            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
+            # Tag 'edge' when pushing to the main branch
+            type=raw,value=edge,enable=${{ github.ref == 'refs/heads/main' }}
             # Git release tag (e.g., v1.0.1 -> 1.0.1)
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
