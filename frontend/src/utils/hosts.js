@@ -4,6 +4,10 @@ import { reactive, ref } from "vue";
 // the host that the page shows.
 const MAIN_ONLY = ["/api/token", "/api/auth", "/api/user", "/api/admin/users", "/api/hosts", "/api/system/general", "/api/system/logc"];
 
+// The main DockLog waits as long as another host does, so a host that hangs
+// would otherwise never give the browser an answer.
+export const HOST_TIMEOUT = 10000;
+
 const ALL_HOSTS_KEY = "docklog_all_hosts";
 
 export const hostState = reactive({

@@ -9,7 +9,7 @@ import {
   userIsAdmin,
   userCanViewSystem,
 } from '../utils/sharedState';
-import { hasSeveralHosts, hostForRoute, hostState } from '../utils/hosts';
+import { hasSeveralHosts, HOST_TIMEOUT, hostForRoute, hostState } from '../utils/hosts';
 import { apiFetch } from '../utils/apiFetch';
 
 const routes = [
@@ -171,11 +171,11 @@ async function loadHosts(query) {
     const wanted = hostForRoute({ host: query.host || sessionStorage.getItem('docklog_host') });
     if (wanted === local) return;
     hostState.active = wanted;
-    const config = await apiFetch('/api/config');
-    if (config.ok) {
+    const config = await apiFetch('/api/config', { signal: AbortSignal.timeout(HOST_TIMEOUT) }).catch(() => null);
+    if (config?.ok) {
       applyHostConfig(await config.json());
     } else {
-      sharedState.hostError = (await config.json().catch(() => ({}))).error || `The host ${wanted} is not reachable.`;
+      sharedState.hostError = (await config?.json().catch(() => ({})))?.error || `The host ${wanted} is not reachable.`;
     }
   } catch (e) {
     console.error('Failed to load the hosts:', e);

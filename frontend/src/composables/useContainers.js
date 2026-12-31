@@ -4,7 +4,7 @@ import { sharedState, showToast, formatBytes, normalizeContainerStats } from '..
 import { apiFetch } from '../utils/apiFetch';
 import { logsRouteForContainer } from '../utils/logRoutes';
 import { createAuthenticatedWebSocket } from '../utils/wsAuth';
-import { actionsAllowed, hasSeveralHosts, hostState, pageOnHost, showAllHosts } from '../utils/hosts';
+import { actionsAllowed, hasSeveralHosts, HOST_TIMEOUT, hostState, pageOnHost, showAllHosts } from '../utils/hosts';
 
 const containers = ref([]);
 const loading = ref(true);
@@ -26,42 +26,68 @@ const shownHosts = () => (showsAllHosts() ? hostState.names : [hostState.active]
 export const containersError = computed(() => Object.values(hostErrors.value)[0] || '');
 const hostOf = (id) => containers.value.find((c) => c.id === id)?.host;
 
-async function fetchHostContainers(host) {
-  const res = await apiFetch('/api/containers', { host });
+async function fetchHostContainers(host, signal) {
+  const res = await apiFetch('/api/containers', { host, signal });
   const data = await res.json().catch(() => null);
   if (!res.ok) throw new Error(data?.error || `The host ${host} gave no answer.`);
   if (host !== hostState.active && !hostState.allowed[host]) {
-    const config = await apiFetch('/api/config', { host });
+    const config = await apiFetch('/api/config', { host, signal });
     if (config.ok) hostState.allowed[host] = actionsAllowed(await config.json());
   }
   return (Array.isArray(data) ? data : []).map((c) => ({ ...c, host }));
 }
 
-let latestFetch = 0;
+let latestFetch = null;
 
 export async function fetchContainers() {
-  const current = ++latestFetch;
+  // An older request is of no use any more, and a browser keeps only a few open.
+  latestFetch?.abort();
+  const current = new AbortController();
+  latestFetch = current;
   const names = shownHosts();
-  const results = await Promise.allSettled(names.map(fetchHostContainers));
-  if (current !== latestFetch) return;
-
+  const several = names.length > 1;
+  const answers = {};
   const errors = {};
-  const found = [];
-  results.forEach((result, i) => {
-    if (result.status === 'fulfilled') {
-      found.push(...result.value);
-      return;
+
+  // Shows each host as soon as it answers, so that one that is slow or down
+  // does not hold up the others. Until then, its old rows and error stay.
+  const show = () => {
+    const rows = names.flatMap((host) => {
+      if (answers[host]) return answers[host];
+      // Without an answer, what was there before is still the best guess.
+      return several && errors[host] ? [] : containers.value.filter((c) => c.host === host);
+    });
+    const waiting = names.filter((host) => !answers[host] && !errors[host]);
+    const oldErrors = waiting.filter((host) => hostErrors.value[host]).map((host) => [host, hostErrors.value[host]]);
+    hostErrors.value = { ...Object.fromEntries(oldErrors), ...errors };
+    containers.value = several ? rows.sort((a, b) => a.name.localeCompare(b.name)) : rows;
+    if (rows.length || !waiting.length) loading.value = false;
+  };
+
+  await Promise.all(names.map(async (host) => {
+    let late = false;
+    const request = new AbortController();
+    const stop = () => request.abort();
+    current.signal.addEventListener('abort', stop);
+    const timer = host === hostState.local ? null : setTimeout(() => {
+      late = true;
+      stop();
+    }, HOST_TIMEOUT);
+    try {
+      answers[host] = await fetchHostContainers(host, request.signal);
+    } catch (error) {
+      if (current.signal.aborted) return;
+      console.error(error);
+      errors[host] = late ? `The host ${host} did not answer in time.` : error.message;
+    } finally {
+      clearTimeout(timer);
     }
-    console.error(result.reason);
-    errors[names[i]] = result.reason.message;
-    // Without an answer, what was there before is still the best guess.
-    if (names.length === 1) found.push(...containers.value.filter((c) => c.host === names[i]));
-  });
-  hostErrors.value = errors;
+    if (!current.signal.aborted) show();
+  }));
+  if (current.signal.aborted) return;
+
   // Nothing reports that a host is back, so keep asking while a page shows it.
   if (Object.keys(errors).length && subscriberCount > 0) scheduleRefresh(10000);
-  containers.value = names.length > 1 ? found.sort((a, b) => a.name.localeCompare(b.name)) : found;
-  loading.value = false;
   if (sharedState.hostError && !errors[hostState.active]) await leaveHostError();
 }
 
