@@ -126,6 +126,12 @@ func InitDB(dataSourceName string) error {
 		log.Printf("Migration note (safe to ignore): %v", migErr)
 	}
 
+	for _, column := range []string{"stats ADD COLUMN cpu_max REAL", "stats ADD COLUMN memory_max INTEGER", "system_stats ADD COLUMN cpu_max REAL", "system_stats ADD COLUMN memory_max INTEGER"} {
+		if _, err := DB.Exec("ALTER TABLE " + column); err != nil && !strings.Contains(err.Error(), "duplicate column") {
+			log.Printf("Migration note (safe to ignore): %v", err)
+		}
+	}
+
 	_, migErr = DB.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username_lower ON users (lower(username))`)
 	if migErr != nil && !strings.Contains(migErr.Error(), "already exists") {
 		log.Printf("Migration note (safe to ignore): %v", migErr)

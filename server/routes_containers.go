@@ -543,72 +543,38 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 			days = d
 		}
 
-		results := make([]map[string]interface{}, 0)
-
-		// 1. Fetch high-resolution points from in-memory ring buffer when not querying a custom date range
-		var memPoints []stats.MetricPoint
-		if from == "" && to == "" {
-			window := 24 * time.Hour
-			if duration == "1h" {
-				window = 1 * time.Hour
-			}
-			memPoints = stats.Registry.GetContainerSince(longID, time.Now().Add(-window))
-			if len(memPoints) == 0 && shortID != longID {
-				memPoints = stats.Registry.GetContainerSince(shortID, time.Now().Add(-window))
-			}
-			for i := len(memPoints) - 1; i >= 0 && len(results) < 200; i-- {
-				p := memPoints[i]
-				results = append(results, map[string]interface{}{
-					"cpu":       p.CPU,
-					"memory":    p.Memory,
-					"timestamp": p.Timestamp.UTC().Format(time.RFC3339),
-				})
-			}
-		}
-
-		// 2. Stitch older persisted hourly aggregates from SQLite (or serve custom ranges)
-		if duration != "1h" {
-			query := "SELECT cpu, memory, timestamp FROM stats WHERE (container_id = ? OR container_id = ?) "
-			args := []interface{}{longID, shortID}
-
-			if from != "" && to != "" {
-				query += "AND timestamp BETWEEN ? AND ? "
-				args = append(args, normalizeSQLiteTimestamp(from, false), normalizeSQLiteTimestamp(to, true))
-			} else {
-				cutoffTime := time.Now().Add(-24 * time.Hour)
-				if len(memPoints) > 0 {
-					cutoffTime = memPoints[0].Timestamp
-				}
-				query += "AND timestamp > datetime('now', '-' || ? || ' days') AND timestamp < ? "
-				args = append(args, days, cutoffTime.UTC().Format("2006-01-02 15:04:05"))
-			}
-
-			query += "ORDER BY timestamp DESC LIMIT 200"
-
-			rows, err := db.DB.Query(query, args...)
+		if from != "" && to != "" {
+			points, err := storedPoints("stats", "container_id IN (?, ?) AND timestamp BETWEEN ? AND ?",
+				longID, shortID, normalizeSQLiteTimestamp(from, false), normalizeSQLiteTimestamp(to, true))
 			if err != nil {
 				return err
 			}
-			defer rows.Close()
-
-			for rows.Next() {
-				var cpu float64
-				var memory int64
-				var timestamp string
-				if scanErr := rows.Scan(&cpu, &memory, &timestamp); scanErr != nil {
-					continue
-				}
-				isoTS := timestamp
-				if parsed, err := time.Parse("2006-01-02 15:04:05", timestamp); err == nil {
-					isoTS = parsed.UTC().Format(time.RFC3339)
-				}
-				results = append(results, map[string]interface{}{
-					"cpu":       cpu,
-					"memory":    memory,
-					"timestamp": isoTS,
-				})
+			if points == nil {
+				points = []metricPoint{}
 			}
+			return c.JSON(http.StatusOK, points)
 		}
+
+		// The last 24 hours come from memory, minute by minute. Older data, and
+		// anything memory lost in a restart, comes from the database.
+		window := 24 * time.Hour
+		if duration == "1h" {
+			window = time.Hour
+		}
+		cutoff := time.Now().Add(-window)
+		recent := stats.Registry.GetContainerSince(longID, cutoff)
+		if duration == "1h" {
+			return c.JSON(http.StatusOK, recentPoints(recent))
+		}
+		if len(recent) > 0 {
+			cutoff = recent[0].Timestamp
+		}
+		stored, err := storedPoints("stats", "container_id IN (?, ?) AND timestamp > datetime('now', '-' || ? || ' days') AND timestamp < ?",
+			longID, shortID, days, cutoff.UTC().Format("2006-01-02 15:04:05"))
+		if err != nil {
+			return err
+		}
+		results := append(recentPoints(recent), stored...)
 		return c.JSON(http.StatusOK, results)
 	})
 

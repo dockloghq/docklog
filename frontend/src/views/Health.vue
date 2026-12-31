@@ -416,6 +416,7 @@ import {
 import { secureStorage } from "../utils/storage";
 import { sharedState } from "../utils/sharedState";
 import { apiFetch } from "../utils/apiFetch";
+import { averageOverTime, parseTime, peakOf } from "../utils/metricHistory";
 import { createAuthenticatedWebSocket } from "../utils/wsAuth";
 import { logsRouteForContainer } from "../utils/logRoutes";
 
@@ -560,14 +561,6 @@ const parseLocalDateInput = (val, endOfDay = false) => {
   return d;
 };
 
-const parseTime = (ts) => {
-  if (!ts) return new Date();
-  if (typeof ts === "string" && !ts.endsWith("Z") && !ts.includes("+")) {
-    return new Date(ts.replace(" ", "T") + "Z");
-  }
-  return new Date(ts);
-};
-
 const formatTimeLabel = (date) => {
   const now = new Date();
   const isToday = date.toDateString() === now.toDateString();
@@ -644,17 +637,16 @@ const formatCpuPercent = (val) => {
 
 const avgCpu = computed(() => {
   if (!activeHistory.value.length) return "0.00";
-  const avg = activeHistory.value.reduce((acc, h) => acc + h.cpu, 0) / activeHistory.value.length;
-  return formatCpuPercent(avg);
+  return formatCpuPercent(averageOverTime(activeHistory.value, "cpu"));
 });
 
 const peakCpuObj = computed(() => {
   if (!activeHistory.value.length) return null;
-  return activeHistory.value.reduce((max, h) => (h.cpu > (max ? max.cpu : -1) ? h : max), null);
+  return activeHistory.value.reduce((max, h) => (!max || peakOf(h, "cpu") > peakOf(max, "cpu") ? h : max), null);
 });
 
 const maxCpu = computed(() => {
-  return peakCpuObj.value ? formatCpuPercent(peakCpuObj.value.cpu) : "0.00";
+  return peakCpuObj.value ? formatCpuPercent(peakOf(peakCpuObj.value, "cpu")) : "0.00";
 });
 
 const peakCpuTime = computed(() => {
@@ -664,17 +656,17 @@ const peakCpuTime = computed(() => {
 const avgMem = computed(() => {
   if (!activeHistory.value.length) return "0.00";
   const divisor = memUnit.value === "MB" ? 1024 * 1024 : 1024 * 1024 * 1024;
-  return (activeHistory.value.reduce((acc, h) => acc + h.memory, 0) / (activeHistory.value.length * divisor)).toFixed(2);
+  return (averageOverTime(activeHistory.value, "memory") / divisor).toFixed(2);
 });
 
 const peakMemObj = computed(() => {
   if (!activeHistory.value.length) return null;
-  return activeHistory.value.reduce((max, h) => (h.memory > (max ? max.memory : -1) ? h : max), null);
+  return activeHistory.value.reduce((max, h) => (!max || peakOf(h, "memory") > peakOf(max, "memory") ? h : max), null);
 });
 
 const memUnit = computed(() => {
   if (!isContainerHealth.value) return "GB";
-  const peak = peakMemObj.value ? peakMemObj.value.memory : 0;
+  const peak = peakMemObj.value ? peakOf(peakMemObj.value, "memory") : 0;
   return peak < 1024 * 1024 * 1024 ? "MB" : "GB";
 });
 
@@ -683,7 +675,7 @@ const hasHistoryPoints = computed(() => activeHistory.value.length > 0 && chartD
 const maxMem = computed(() => {
   if (!peakMemObj.value) return "0.00";
   const divisor = memUnit.value === "MB" ? 1024 * 1024 : 1024 * 1024 * 1024;
-  return (peakMemObj.value.memory / divisor).toFixed(2);
+  return (peakOf(peakMemObj.value, "memory") / divisor).toFixed(2);
 });
 
 const peakMemTime = computed(() => {
@@ -719,7 +711,7 @@ const avgMemPctLabel = computed(() => {
   const list = activeHistory.value;
   const cap = memCapacityBytes.value;
   if (!list.length || cap <= 0) return "Usage summary";
-  const avgBytes = list.reduce((acc, h) => acc + h.memory, 0) / list.length;
+  const avgBytes = averageOverTime(list, "memory");
   const pct = ((avgBytes / cap) * 100).toFixed(1);
   return `${pct}% of ${formatBytesCompact(cap)}`;
 });
@@ -728,8 +720,8 @@ const cpuTrendDelta = computed(() => {
   const list = activeHistory.value;
   if (list.length < 4) return null;
   const mid = Math.floor(list.length / 2);
-  const firstAvg = list.slice(0, mid).reduce((s, h) => s + h.cpu, 0) / mid;
-  const secondAvg = list.slice(mid).reduce((s, h) => s + h.cpu, 0) / (list.length - mid);
+  const firstAvg = averageOverTime(list.slice(0, mid), "cpu");
+  const secondAvg = averageOverTime(list.slice(mid), "cpu");
   return secondAvg - firstAvg;
 });
 
@@ -782,11 +774,11 @@ const buildSparklinePoints = (nums, width = 58, height = 18) => {
 };
 
 const cpuSparkPoints = computed(() => {
-  return buildSparklinePoints(activeHistory.value.map((h) => Number(h.cpu) || 0));
+  return buildSparklinePoints(activeHistory.value.map((h) => Number(peakOf(h, "cpu")) || 0));
 });
 
 const memSparkPoints = computed(() => {
-  return buildSparklinePoints(activeHistory.value.map((h) => Number(h.memory) || 0));
+  return buildSparklinePoints(activeHistory.value.map((h) => Number(peakOf(h, "memory")) || 0));
 });
 
 const applyCustomRange = () => {
@@ -907,12 +899,12 @@ const goToContainerLogs = () => {
 
 const exportMetricsCsv = () => {
   if (!activeHistory.value.length) return;
-  const rows = ["timestamp,cpu_percent,memory_bytes"];
+  const rows = ["timestamp,cpu_percent,memory_bytes,cpu_percent_peak,memory_bytes_peak"];
   for (const item of activeHistory.value) {
     const ts = parseTime(item.timestamp).toISOString();
     const cpu = typeof item.cpu === "number" ? item.cpu.toFixed(4) : "0";
     const mem = Number(item.memory) || 0;
-    rows.push(`${ts},${cpu},${mem}`);
+    rows.push(`${ts},${cpu},${mem},${Number(peakOf(item, "cpu") || 0).toFixed(4)},${Number(peakOf(item, "memory")) || 0}`);
   }
   const blob = new Blob([rows.join("\n")], { type: "text/csv;charset=utf-8;" });
   const url = URL.createObjectURL(blob);
@@ -926,6 +918,9 @@ const exportMetricsCsv = () => {
   URL.revokeObjectURL(url);
 };
 
+// Room for a day of minutes, a week of averages and hours of live points
+const maxHistoryPoints = 8000;
+
 const appendLiveHistoryPoint = (cpuVal, memVal) => {
   if (livePaused.value || activeFilter.value === "custom") return;
   const now = Date.now();
@@ -937,8 +932,8 @@ const appendLiveHistoryPoint = (cpuVal, memVal) => {
     memory: memVal,
   };
   history.value =
-    history.value.length >= 2500
-      ? [...history.value.slice(-2499), point]
+    history.value.length >= maxHistoryPoints
+      ? [...history.value.slice(1 - maxHistoryPoints), point]
       : [...history.value, point];
   updateCharts();
 };
@@ -1316,8 +1311,8 @@ const updateCharts = () => {
     const binIndex = Math.floor((hTime.getTime() - startTime.getTime()) / binSizeMs);
     if (binIndex >= 0 && binIndex <= binCount) {
       const bin = timeline[binIndex];
-      bin.cpu = bin.cpu === null ? h.cpu : Math.max(bin.cpu, h.cpu);
-      bin.mem = bin.mem === null ? h.memory : Math.max(bin.mem, h.memory);
+      bin.cpu = Math.max(bin.cpu ?? 0, peakOf(h, "cpu"));
+      bin.mem = Math.max(bin.mem ?? 0, peakOf(h, "memory"));
     }
   });
 

@@ -289,51 +289,19 @@ func (s *Server) registerSystemRoutes(r *echo.Group) {
 			days = d
 		}
 
-		var history []map[string]interface{}
-
-		// 1. Fetch high-resolution data from in-memory ring buffer (past 24h)
-		since := time.Now().Add(-24 * time.Hour)
-		memPoints := stats.Registry.GetSystemSince(since)
-		// Reverse chronological order for UI compatibility
-		for i := len(memPoints) - 1; i >= 0; i-- {
-			p := memPoints[i]
-			history = append(history, map[string]interface{}{
-				"cpu":       p.CPU,
-				"memory":    p.Memory,
-				"timestamp": p.Timestamp.UTC().Format(time.RFC3339),
-			})
+		// The last 24 hours come from memory, minute by minute. Older data, and
+		// anything memory lost in a restart, comes from the database.
+		cutoff := time.Now().Add(-24 * time.Hour)
+		recent := stats.Registry.GetSystemSince(cutoff)
+		if len(recent) > 0 {
+			cutoff = recent[0].Timestamp
 		}
-
-		// 2. Fetch older persisted aggregates from SQLite.
-		// If in-memory ring buffer has fresh data or fewer points (e.g. after restart/kill without snapshot),
-		// dynamically stitch from SQLite starting right before the oldest in-memory point!
-		cutoffTime := time.Now().Add(-24 * time.Hour)
-		if len(memPoints) > 0 {
-			cutoffTime = memPoints[0].Timestamp
+		stored, err := storedPoints("system_stats", "timestamp > datetime('now', '-' || ? || ' days') AND timestamp < ?",
+			days, cutoff.UTC().Format("2006-01-02 15:04:05"))
+		if err != nil {
+			return err
 		}
-		cutoff := cutoffTime.UTC().Format("2006-01-02 15:04:05")
-
-		rows, err := db.DB.Query(
-			"SELECT cpu, memory, timestamp FROM system_stats WHERE timestamp > datetime('now', '-' || ? || ' days') AND timestamp < ? ORDER BY timestamp DESC",
-			days, cutoff,
-		)
-		if err == nil {
-			defer rows.Close()
-			for rows.Next() {
-				var cpu float64
-				var mem int64
-				var ts string
-				if scanErr := rows.Scan(&cpu, &mem, &ts); scanErr != nil {
-					continue
-				}
-				// Ensure ISO/RFC3339 UTC representation for SQLite timestamps
-				isoTS := ts
-				if parsed, err := time.Parse("2006-01-02 15:04:05", ts); err == nil {
-					isoTS = parsed.UTC().Format(time.RFC3339)
-				}
-				history = append(history, map[string]interface{}{"cpu": cpu, "memory": mem, "timestamp": isoTS})
-			}
-		}
+		history := append(recentPoints(recent), stored...)
 
 		return c.JSON(http.StatusOK, history)
 	}, requireSystemView)

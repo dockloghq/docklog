@@ -12,40 +12,41 @@ type MetricPoint struct {
 	Memory    int64     `json:"memory"`
 }
 
-// RingBuffer is a thread-safe circular buffer for storing metric points in memory
+// historyPoints is 24 hours of one-minute samples.
+const historyPoints = 24 * 60
+
+// RingBuffer is a thread-safe circular buffer for storing metric points in
+// memory. It grows as points arrive, so a short-lived container stays small.
 type RingBuffer struct {
 	capacity int
 	points   []MetricPoint
-	head     int
-	size     int
+	oldest   int // index of the oldest point once the buffer is full
 	mu       sync.RWMutex
 }
 
 // NewRingBuffer creates a ring buffer with a fixed maximum capacity
 func NewRingBuffer(capacity int) *RingBuffer {
 	if capacity <= 0 {
-		capacity = 240 // 2 hours of 30s snapshots (frontend charts query max 200 points; older metrics persist in SQLite)
+		capacity = historyPoints
 	}
-	return &RingBuffer{
-		capacity: capacity,
-		points:   make([]MetricPoint, capacity),
+	return &RingBuffer{capacity: capacity}
+}
+
+// add stores a point and drops the oldest one when full. The caller holds mu.
+func (rb *RingBuffer) add(p MetricPoint) {
+	if len(rb.points) < rb.capacity {
+		rb.points = append(rb.points, p)
+		return
 	}
+	rb.points[rb.oldest] = p
+	rb.oldest = (rb.oldest + 1) % rb.capacity
 }
 
 // Push appends a new data point, overwriting the oldest point if full
 func (rb *RingBuffer) Push(cpu float64, memory int64, ts time.Time) {
 	rb.mu.Lock()
 	defer rb.mu.Unlock()
-
-	rb.points[rb.head] = MetricPoint{
-		Timestamp: ts,
-		CPU:       cpu,
-		Memory:    memory,
-	}
-	rb.head = (rb.head + 1) % rb.capacity
-	if rb.size < rb.capacity {
-		rb.size++
-	}
+	rb.add(MetricPoint{Timestamp: ts.Truncate(time.Second), CPU: cpu, Memory: memory})
 }
 
 // Last returns the most recent data point
@@ -53,56 +54,49 @@ func (rb *RingBuffer) Last() (MetricPoint, bool) {
 	rb.mu.RLock()
 	defer rb.mu.RUnlock()
 
-	if rb.size == 0 {
+	n := len(rb.points)
+	if n == 0 {
 		return MetricPoint{}, false
 	}
-	lastIdx := (rb.head - 1 + rb.capacity) % rb.capacity
-	return rb.points[lastIdx], true
+	return rb.points[(rb.oldest+n-1)%n], true
+}
+
+// filter returns the points that keep accepts, in chronological order.
+func (rb *RingBuffer) filter(keep func(MetricPoint) bool) []MetricPoint {
+	rb.mu.RLock()
+	defer rb.mu.RUnlock()
+
+	var result []MetricPoint
+	for i := range rb.points {
+		if p := rb.points[(rb.oldest+i)%len(rb.points)]; keep(p) {
+			result = append(result, p)
+		}
+	}
+	return result
 }
 
 // GetSince returns all points recorded after the given time in chronological order
 func (rb *RingBuffer) GetSince(since time.Time) []MetricPoint {
-	rb.mu.RLock()
-	defer rb.mu.RUnlock()
-
-	if rb.size == 0 {
-		return nil
-	}
-
-	start := (rb.head - rb.size + rb.capacity) % rb.capacity
-	var result []MetricPoint
-
-	for i := 0; i < rb.size; i++ {
-		idx := (start + i) % rb.capacity
-		pt := rb.points[idx]
-		if pt.Timestamp.After(since) || pt.Timestamp.Equal(since) {
-			result = append(result, pt)
-		}
-	}
-	return result
+	return rb.filter(func(p MetricPoint) bool { return !p.Timestamp.Before(since) })
 }
 
 // GetRange returns all points between from and to in chronological order
 func (rb *RingBuffer) GetRange(from, to time.Time) []MetricPoint {
-	rb.mu.RLock()
-	defer rb.mu.RUnlock()
+	return rb.filter(func(p MetricPoint) bool { return !p.Timestamp.Before(from) && !p.Timestamp.After(to) })
+}
 
-	if rb.size == 0 {
-		return nil
+// GetAllPoints returns all current points stored in the ring buffer in chronological order
+func (rb *RingBuffer) GetAllPoints() []MetricPoint {
+	return rb.filter(func(MetricPoint) bool { return true })
+}
+
+// RestorePoints bulk-populates points into the ring buffer
+func (rb *RingBuffer) RestorePoints(pts []MetricPoint) {
+	rb.mu.Lock()
+	defer rb.mu.Unlock()
+	for _, p := range pts {
+		rb.add(p)
 	}
-
-	start := (rb.head - rb.size + rb.capacity) % rb.capacity
-	var result []MetricPoint
-
-	for i := 0; i < rb.size; i++ {
-		idx := (start + i) % rb.capacity
-		pt := rb.points[idx]
-		if (pt.Timestamp.After(from) || pt.Timestamp.Equal(from)) &&
-			(pt.Timestamp.Before(to) || pt.Timestamp.Equal(to)) {
-			result = append(result, pt)
-		}
-	}
-	return result
 }
 
 // RingBufferRegistry manages ring buffers for system metrics and individual containers
@@ -113,47 +107,15 @@ type RingBufferRegistry struct {
 }
 
 var Registry = &RingBufferRegistry{
-	systemBuffer:     NewRingBuffer(240),
+	systemBuffer:     NewRingBuffer(historyPoints),
 	containerBuffers: make(map[string]*RingBuffer),
-}
-
-// GetAllPoints returns all current points stored in the ring buffer in chronological order
-func (rb *RingBuffer) GetAllPoints() []MetricPoint {
-	rb.mu.RLock()
-	defer rb.mu.RUnlock()
-
-	if rb.size == 0 {
-		return nil
-	}
-
-	start := (rb.head - rb.size + rb.capacity) % rb.capacity
-	result := make([]MetricPoint, rb.size)
-	for i := 0; i < rb.size; i++ {
-		idx := (start + i) % rb.capacity
-		result[i] = rb.points[idx]
-	}
-	return result
-}
-
-// RestorePoints bulk-populates points into the ring buffer
-func (rb *RingBuffer) RestorePoints(pts []MetricPoint) {
-	rb.mu.Lock()
-	defer rb.mu.Unlock()
-
-	for _, pt := range pts {
-		rb.points[rb.head] = pt
-		rb.head = (rb.head + 1) % rb.capacity
-		if rb.size < rb.capacity {
-			rb.size++
-		}
-	}
 }
 
 // SnapshotData represents the serialized checkpoint of ring buffers
 type SnapshotData struct {
-	Timestamp  time.Time                  `json:"timestamp"`
-	System     []MetricPoint              `json:"system"`
-	Containers map[string][]MetricPoint   `json:"containers"`
+	Timestamp  time.Time                `json:"timestamp"`
+	System     []MetricPoint            `json:"system"`
+	Containers map[string][]MetricPoint `json:"containers"`
 }
 
 // ExportSnapshot extracts all points within 24h for serialization
@@ -202,7 +164,7 @@ func (r *RingBufferRegistry) RestoreSnapshot(snap SnapshotData) {
 			}
 		}
 		if len(validPts) > 0 {
-			buf := NewRingBuffer(240)
+			buf := NewRingBuffer(historyPoints)
 			buf.RestorePoints(validPts)
 			r.containerBuffers[id] = buf
 		}
@@ -221,7 +183,7 @@ func (r *RingBufferRegistry) PushContainer(containerID string, cpu float64, memo
 	r.mu.Lock()
 	buf, ok := r.containerBuffers[containerID]
 	if !ok {
-		buf = NewRingBuffer(240)
+		buf = NewRingBuffer(historyPoints)
 		r.containerBuffers[containerID] = buf
 	}
 	r.mu.Unlock()
@@ -269,4 +231,3 @@ func (r *RingBufferRegistry) PruneRemovedContainers(existingIDs map[string]bool)
 		}
 	}
 }
-

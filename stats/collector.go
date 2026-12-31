@@ -1,9 +1,12 @@
 package stats
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"runtime"
@@ -36,10 +39,10 @@ var (
 		TotalUsage  uint64
 		SystemUsage uint64
 	})
-	prevStatsMu           sync.Mutex
-	collectMu             sync.Mutex
-	liveProviderMu        sync.RWMutex
-	liveStatProviderFn    func(id string) (cpu float64, mem int64, ok bool)
+	prevStatsMu        sync.Mutex
+	collectMu          sync.Mutex
+	liveProviderMu     sync.RWMutex
+	liveStatProviderFn func(id string) (cpu float64, mem int64, ok bool)
 
 	// On-demand fleet stats broadcaster for active UI views (/ws/containers-stats)
 	fleetStatsMu          sync.RWMutex
@@ -56,23 +59,36 @@ var (
 	// Periodic hourly aggregation buffer for durable history
 	hourlySystemAgg = struct {
 		sync.Mutex
-		count int
-		cpuSum float64
-		memSum uint64
+		data usageAgg
 	}{}
 
 	hourlyContainerAgg = struct {
 		sync.Mutex
-		data map[string]*containerAggItem
+		data map[string]*usageAgg
 	}{
-		data: make(map[string]*containerAggItem),
+		data: make(map[string]*usageAgg),
 	}
 )
 
-type containerAggItem struct {
+// usageAgg sums samples until the next write to the database.
+type usageAgg struct {
 	count  int
 	cpuSum float64
 	memSum uint64
+	cpuMax float64
+	memMax uint64
+}
+
+func (a *usageAgg) add(cpu float64, mem uint64) {
+	a.count++
+	a.cpuSum += cpu
+	a.memSum += mem
+	a.cpuMax = max(a.cpuMax, cpu)
+	a.memMax = max(a.memMax, mem)
+}
+
+func (a *usageAgg) average() (cpu float64, mem uint64) {
+	return a.cpuSum / float64(a.count), a.memSum / uint64(a.count)
 }
 
 // envDays reads a number of days from the environment, or uses fallback.
@@ -235,33 +251,25 @@ func StartCollector(cli *client.Client) {
 	}()
 }
 
+// flushHourlyAggregates writes the average and the peak since the last flush.
 func flushHourlyAggregates() {
-	// Flush system hourly aggregate
 	hourlySystemAgg.Lock()
-	if hourlySystemAgg.count > 0 {
-		avgCPU := hourlySystemAgg.cpuSum / float64(hourlySystemAgg.count)
-		avgMem := hourlySystemAgg.memSum / uint64(hourlySystemAgg.count)
-		hourlySystemAgg.count = 0
-		hourlySystemAgg.cpuSum = 0
-		hourlySystemAgg.memSum = 0
-		hourlySystemAgg.Unlock()
-
-		_, _ = db.DB.Exec("INSERT INTO system_stats (cpu, memory) VALUES (?, ?)", avgCPU, avgMem)
-	} else {
-		hourlySystemAgg.Unlock()
+	system := hourlySystemAgg.data
+	hourlySystemAgg.data = usageAgg{}
+	hourlySystemAgg.Unlock()
+	if system.count > 0 {
+		cpu, mem := system.average()
+		_, _ = db.DB.Exec("INSERT INTO system_stats (cpu, memory, cpu_max, memory_max) VALUES (?, ?, ?, ?)", cpu, mem, system.cpuMax, system.memMax)
 	}
 
-	// Flush containers hourly aggregate
 	hourlyContainerAgg.Lock()
-	for id, item := range hourlyContainerAgg.data {
-		if item.count > 0 {
-			avgCPU := item.cpuSum / float64(item.count)
-			avgMem := item.memSum / uint64(item.count)
-			_, _ = db.DB.Exec("INSERT INTO stats (container_id, cpu, memory) VALUES (?, ?, ?)", id, avgCPU, avgMem)
-		}
-	}
-	hourlyContainerAgg.data = make(map[string]*containerAggItem)
+	perContainer := hourlyContainerAgg.data
+	hourlyContainerAgg.data = make(map[string]*usageAgg)
 	hourlyContainerAgg.Unlock()
+	for id, usage := range perContainer {
+		cpu, mem := usage.average()
+		_, _ = db.DB.Exec("INSERT INTO stats (container_id, cpu, memory, cpu_max, memory_max) VALUES (?, ?, ?, ?, ?)", id, cpu, mem, usage.cpuMax, usage.memMax)
+	}
 }
 
 // deleteOldEvents limits the audit log and the alert history.
@@ -330,14 +338,19 @@ func SaveSnapshotToFile() error {
 		return nil
 	}
 
-	data, err := json.Marshal(snap)
-	if err != nil {
+	// Compressed, because a day of samples for many containers takes megabytes.
+	var data bytes.Buffer
+	zip := gzip.NewWriter(&data)
+	if err := json.NewEncoder(zip).Encode(snap); err != nil {
+		return err
+	}
+	if err := zip.Close(); err != nil {
 		return err
 	}
 
 	path := getSnapshotPath()
 	tmpPath := path + ".tmp"
-	if err := os.WriteFile(tmpPath, data, 0o644); err != nil {
+	if err := os.WriteFile(tmpPath, data.Bytes(), 0o644); err != nil {
 		return err
 	}
 	return os.Rename(tmpPath, path)
@@ -351,10 +364,17 @@ func RestoreSnapshotFromFile() {
 		return
 	}
 
-	var snap SnapshotData
-	if err := json.Unmarshal(data, &snap); err == nil {
-		Registry.RestoreSnapshot(snap)
+	// Snapshots from version 1.1.0 and older are not compressed.
+	var in io.Reader = bytes.NewReader(data)
+	if zip, err := gzip.NewReader(bytes.NewReader(data)); err == nil {
+		in = zip
 	}
+	var snap SnapshotData
+	if err := json.NewDecoder(in).Decode(&snap); err != nil {
+		log.Printf("Could not read the saved metrics: %v", err)
+		return
+	}
+	Registry.RestoreSnapshot(snap)
 }
 
 func systemStatsBroadcaster() {
@@ -469,9 +489,7 @@ func collectStats(cli *client.Client) {
 
 		// Accumulate into hourly aggregation buffer
 		hourlySystemAgg.Lock()
-		hourlySystemAgg.count++
-		hourlySystemAgg.cpuSum += cpuVal
-		hourlySystemAgg.memSum += memUsed
+		hourlySystemAgg.data.add(cpuVal, memUsed)
 		hourlySystemAgg.Unlock()
 	}
 
@@ -654,12 +672,10 @@ func recordContainerStat(id string, cpuPercent float64, memUsed uint64, now time
 	hourlyContainerAgg.Lock()
 	aggItem, exists := hourlyContainerAgg.data[id]
 	if !exists {
-		aggItem = &containerAggItem{}
+		aggItem = &usageAgg{}
 		hourlyContainerAgg.data[id] = aggItem
 	}
-	aggItem.count++
-	aggItem.cpuSum += cpuPercent
-	aggItem.memSum += memUsed
+	aggItem.add(cpuPercent, memUsed)
 	hourlyContainerAgg.Unlock()
 }
 
