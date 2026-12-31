@@ -33,6 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Fonts**: Served by DockLog, so the interface needs no internet access.
 - **Access checks**: All container, service and pod routes share one check, covered by a test.
 - **Releases**: Tests run before an image is published.
+- **Code**: The five largest screens (Settings, container details, layout, alerts and users) are split into smaller files. They look and work as before.
+- **Password form**: It is empty each time it opens.
 
 ---
 
