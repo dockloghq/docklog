@@ -62,7 +62,7 @@ export const sharedState = reactive({
     type: 'success',
     duration: 4000,
   },
-  appVersion: '1.1.1',
+  appVersion: '1.2.0',
   isAuthDisabled: false,
   configLoaded: false,
   envStartPermission: false,
@@ -345,6 +345,15 @@ export function initThemeListener() {
 }
 
 let toastTimer = null;
+
+/** Forgets who is signed in. The caller then opens the login page. */
+export const clearSession = () => {
+  secureStorage.removeItem('token');
+  secureStorage.removeItem('user');
+  sharedState.currentUser = null;
+  sharedState.showPasswordModal = false;
+  sharedState.forcePasswordChange = false;
+};
 
 export const showToast = (title, message, type = 'success', duration = 3500) => {
   if (toastTimer) {

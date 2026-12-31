@@ -573,9 +573,13 @@ func (s *Server) registerSwarmWebSocketRoutes() {
 
 		slotMap, shortSvc := s.buildSwarmTaskSlotMap(ctx, id, serviceName)
 
-		_ = dockerutil.StreamLogs(out, false, func(payload []byte) error {
+		markStreams := wantsStreams(c)
+		_ = dockerutil.StreamLogsBySource(out, false, func(source dockerutil.Source, payload []byte) error {
 			msg := formatSwarmLogLine(string(payload), slotMap, shortSvc)
 			if msg != "" {
+				if markStreams {
+					msg = string(source.Mark([]byte(msg)))
+				}
 				if err := ws.WriteMessage(1, []byte(msg)); err != nil {
 					return err
 				}
@@ -648,9 +652,13 @@ func (s *Server) handleSwarmServiceLogsHistory(c echo.Context) error {
 	slotMap, shortSvc := s.buildSwarmTaskSlotMap(context.Background(), id, svcName)
 
 	var rawLogs []string
-	_ = dockerutil.StreamLogs(out, false, func(payload []byte) error {
+	markStreams := wantsStreams(c)
+	_ = dockerutil.StreamLogsBySource(out, false, func(source dockerutil.Source, payload []byte) error {
 		line := formatSwarmLogLine(string(payload), slotMap, shortSvc)
 		if line != "" {
+			if markStreams {
+				line = string(source.Mark([]byte(line)))
+			}
 			rawLogs = append(rawLogs, line)
 		}
 		return nil
@@ -659,7 +667,7 @@ func (s *Server) handleSwarmServiceLogsHistory(c echo.Context) error {
 	// Swarm service logs can return lines grouped by task/container from docker daemon.
 	// Sort all lines chronologically by their embedded timestamp.
 	extractLogTime := func(l string) time.Time {
-		tsStr := l
+		tsStr := strings.TrimLeft(l, "\x01\x02")
 		if strings.Contains(l, " | ") {
 			parts := strings.SplitN(l, " | ", 2)
 			tsStr = parts[1]

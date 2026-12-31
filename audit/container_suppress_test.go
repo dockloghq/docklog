@@ -22,3 +22,14 @@ func TestSuppressContainerEvent(t *testing.T) {
 		t.Fatal("remove should not be suppressed")
 	}
 }
+
+func TestAllowContainerEvent(t *testing.T) {
+	const id = "fedcba9876543210"
+	SuppressContainerEvent(id, "restart", time.Minute)
+	AllowContainerEvent(id, "restart")
+	for _, action := range []string{"restart", "start", "stop"} {
+		if ShouldSuppressContainerEvent(id, action) {
+			t.Errorf("%s is still suppressed", action)
+		}
+	}
+}

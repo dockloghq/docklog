@@ -9,6 +9,7 @@ type Container struct {
 	State          string   `json:"state"`
 	Created        int64    `json:"created"`
 	Status         string   `json:"status"`
+	Health         string   `json:"health,omitempty"`
 	CPULimit       float64  `json:"cpu_limit"`
 	MemLimit       int64    `json:"mem_limit"`
 	CPU            float64  `json:"cpu"`

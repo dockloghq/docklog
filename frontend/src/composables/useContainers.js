@@ -8,7 +8,7 @@ import { actionsAllowed, hasSeveralHosts, hostState, pageOnHost, showAllHosts } 
 
 const containers = ref([]);
 const loading = ref(true);
-// Hosts that gave no answer, with the reason. Only filled for all hosts.
+// Hosts that gave no answer, with the reason.
 const hostErrors = ref({});
 let allHostsWanted = false;
 // Open streams by "path host", with their timer while they wait to reconnect.
@@ -22,6 +22,8 @@ let liveStatsWs = null;
 
 const showsAllHosts = () => allHostsWanted && showAllHosts.value && hasSeveralHosts();
 const shownHosts = () => (showsAllHosts() ? hostState.names : [hostState.active]);
+// Why the shown list may be missing or old, or an empty text.
+export const containersError = computed(() => Object.values(hostErrors.value)[0] || '');
 const hostOf = (id) => containers.value.find((c) => c.id === id)?.host;
 
 async function fetchHostContainers(host) {
@@ -55,7 +57,9 @@ export async function fetchContainers() {
     // Without an answer, what was there before is still the best guess.
     if (names.length === 1) found.push(...containers.value.filter((c) => c.host === names[i]));
   });
-  hostErrors.value = names.length > 1 ? errors : {};
+  hostErrors.value = errors;
+  // Nothing reports that a host is back, so keep asking while a page shows it.
+  if (Object.keys(errors).length && subscriberCount > 0) scheduleRefresh(10000);
   containers.value = names.length > 1 ? found.sort((a, b) => a.name.localeCompare(b.name)) : found;
   loading.value = false;
 }

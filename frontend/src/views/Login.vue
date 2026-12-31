@@ -9,6 +9,10 @@
         <p class="text-mute">Enterprise container observability</p>
       </div>
 
+      <p v-if="route.query.password === 'changed'" class="login-notice" role="status">
+        Your password was changed. Sign in with your new password.
+      </p>
+
       <form @submit.prevent="handleLogin" class="login-form">
         <div class="input-group">
           <label>Username</label>
@@ -64,7 +68,7 @@ import { sharedState } from "../utils/sharedState";
 import pkg from "../../package.json";
 
 const appVersion = computed(() => {
-  const v = sharedState.appVersion || pkg.version || "1.1.1";
+  const v = sharedState.appVersion || pkg.version || "1.2.0";
   return v.startsWith("v") ? v.slice(1) : v;
 });
 
@@ -188,6 +192,13 @@ const signIn = async (url, body) => {
   backdrop-filter: blur(24px);
   -webkit-backdrop-filter: blur(24px);
   box-shadow: 0 24px 64px -16px var(--shadow);
+}
+
+.login-notice {
+  margin: -1rem 0 1.5rem;
+  text-align: center;
+  font-size: 0.85rem;
+  color: var(--success);
 }
 
 .login-header {

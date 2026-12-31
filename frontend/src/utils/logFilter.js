@@ -18,6 +18,8 @@ export const emptyFilter = () => ({ text: "", regex: false, caseSensitive: false
 
 export const hasFilter = (filter) => !!(filter.text || filter.level || filter.range);
 
+export const stripColors = (text) => String(text ?? "").replace(ANSI, "");
+
 export const logLevel = (message) => {
   if (ERROR.test(message)) return "error";
   if (WARN.test(message)) return "warn";
@@ -48,7 +50,7 @@ export const lineMatcher = (filter, now = Date.now()) => {
   const start = rangeStart(filter.range, now);
   return ({ timestamp, message }) => {
     if (start && timestamp && timestamp < start) return false;
-    const text = String(message ?? "").replace(ANSI, "");
+    const text = stripColors(message);
     if (pattern && !pattern.test(text)) return false;
     return !filter.level || logLevel(text) === filter.level;
   };

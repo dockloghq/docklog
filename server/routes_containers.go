@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"runtime"
 	"sort"
@@ -24,8 +25,8 @@ import (
 	"docklog/models"
 	"docklog/stats"
 
-	"github.com/docker/docker/pkg/stdcopy"
 	"github.com/labstack/echo/v4"
+	"github.com/moby/moby/api/pkg/stdcopy"
 	"github.com/moby/moby/client"
 )
 
@@ -35,7 +36,8 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 	r.GET("/containers", func(c echo.Context) error {
 		res, err := cli.ContainerList(context.Background(), client.ContainerListOptions{All: true})
 		if err != nil {
-			return err
+			log.Printf("Could not list containers: %v", err)
+			return jsonError(http.StatusServiceUnavailable, dockerNoAnswer)
 		}
 
 		containerList := dockerutil.ExtractContainers(res)
@@ -109,6 +111,7 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 					State:          state,
 					Created:        int64(createdVal),
 					Status:         statusVal,
+					Health:         dockerutil.HealthFromStatus(statusVal),
 					CPULimit:       specs.CPULimit,
 					MemLimit:       specs.MemLimit,
 					CPU:            lastCPU,
@@ -201,6 +204,9 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 		actor := s.auditActor(userClaims)
 		ctx := context.Background()
 		timeout := 60
+		// Docker reports the change while the call still runs, so hide its events first.
+		containerID, _ := found.ids(id)
+		audit.SuppressContainerEvent(containerID, action, 2*time.Minute)
 		switch action {
 		case "start":
 			_, err = cli.ContainerStart(ctx, id, client.ContainerStartOptions{})
@@ -213,11 +219,12 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 		}
 
 		if err != nil {
+			audit.AllowContainerEvent(containerID, action)
 			s.audit(userClaims.ID, actor, action, targetName, "Error", "System Error: "+err.Error())
 			return c.JSON(http.StatusInternalServerError, map[string]string{"error": "System Error: " + err.Error()})
 		}
 
-		audit.SuppressContainerEvent(id, action, 8*time.Second)
+		audit.SuppressContainerEvent(containerID, action, 8*time.Second)
 		s.audit(userClaims.ID, actor, action, targetName, "Success", containerActionDetail(action, actor))
 		return c.NoContent(http.StatusOK)
 	})
@@ -289,7 +296,7 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 		}
 
 		isTty := container.tty()
-		logs, err := fetchContainerLogsBefore(c.Request().Context(), cli, id, isTty, container.Container.Created, untilStr, limit)
+		logs, err := fetchContainerLogsBefore(c.Request().Context(), cli, id, isTty, container.Container.Created, untilStr, limit, wantsStreams(c))
 		if err != nil {
 			return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		}
@@ -504,7 +511,15 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 		}
 
 		name := strings.TrimPrefix(ctr.Name, "/")
-		replaced, err := dockerutil.RecreateContainer(ctx, cli, ctr, dockerutil.RecreateOptions{})
+		hideEvents := func(containerID string, window time.Duration) {
+			audit.SuppressContainerEvent(containerID, "restart", window)
+			audit.SuppressContainerEvent(containerID, "remove", window)
+		}
+		hideEvents(ctr.ID, 3*time.Minute)
+		replaced, err := dockerutil.RecreateContainer(ctx, cli, ctr, dockerutil.RecreateOptions{
+			OnCreate: func(newID string) { hideEvents(newID, 8*time.Second) },
+		})
+		hideEvents(ctr.ID, 8*time.Second)
 		if err != nil {
 			s.auditRequest(c, "recreate", name, "Error", "Failed to recreate container: "+err.Error())
 			status := http.StatusBadGateway
@@ -791,11 +806,17 @@ func (s *Server) fetchUnifiedContainerLogs(ctx context.Context, cli *client.Clie
 	return merged, nil
 }
 
+// wantsStreams tells whether the caller asked for lines marked with their
+// stream (see dockerutil.Source.Mark).
+func wantsStreams(c echo.Context) bool {
+	return c.QueryParam("streams") == "1"
+}
+
 // fetchContainerLogsBefore retrieves up to `limit` lines ending at `untilStr` in chronological order.
 // Instead of scanning from the start of container history on every page, it walks backwards from
 // `untilStr` in disjoint time slices using Docker's Since/Until bounds, stopping as soon as `limit` lines
 // are collected or container creation is reached.
-func fetchContainerLogsBefore(ctx context.Context, cli *client.Client, id string, isTty bool, createdRaw, untilStr string, limit int) ([]string, error) {
+func fetchContainerLogsBefore(ctx context.Context, cli *client.Client, id string, isTty bool, createdRaw, untilStr string, limit int, markStreams bool) ([]string, error) {
 	if limit <= 0 {
 		limit = 100
 	}
@@ -806,7 +827,7 @@ func fetchContainerLogsBefore(ctx context.Context, cli *client.Client, id string
 			Timestamps: true,
 			Follow:     false,
 			Tail:       strconv.Itoa(limit),
-		}, limit)
+		}, limit, markStreams)
 	}
 
 	untilTime, err := parseLogTimeQuery(untilStr)
@@ -817,7 +838,7 @@ func fetchContainerLogsBefore(ctx context.Context, cli *client.Client, id string
 			Timestamps: true,
 			Follow:     false,
 			Until:      untilStr,
-		}, limit)
+		}, limit, markStreams)
 	}
 
 	var createdTime time.Time
@@ -865,7 +886,7 @@ func fetchContainerLogsBefore(ctx context.Context, cli *client.Client, id string
 		}
 
 		needed := limit - totalCollected
-		chunk, err := readLastContainerLines(ctx, cli, id, isTty, opts, needed)
+		chunk, err := readLastContainerLines(ctx, cli, id, isTty, opts, needed, markStreams)
 		if err != nil {
 			return nil, err
 		}
@@ -901,7 +922,7 @@ func fetchContainerLogsBefore(ctx context.Context, cli *client.Client, id string
 
 // readLastContainerLines streams Docker container logs using a fixed-capacity [][]byte ring buffer
 // so only the last `limit` lines are materialized as strings, minimizing GC and CPU pressure.
-func readLastContainerLines(ctx context.Context, cli *client.Client, id string, isTty bool, options client.ContainerLogsOptions, limit int) ([]string, error) {
+func readLastContainerLines(ctx context.Context, cli *client.Client, id string, isTty bool, options client.ContainerLogsOptions, limit int, markStreams bool) ([]string, error) {
 	out, err := cli.ContainerLogs(ctx, id, options)
 	if err != nil {
 		return nil, err
@@ -912,6 +933,7 @@ func readLastContainerLines(ctx context.Context, cli *client.Client, id string, 
 	ringIdx := 0
 	ringCount := 0
 	var lineBuf []byte
+	lineSource := dockerutil.SourceUnknown
 
 	pushLine := func(line []byte) {
 		if len(line) > 0 && line[len(line)-1] == '\r' {
@@ -923,14 +945,19 @@ func readLastContainerLines(ctx context.Context, cli *client.Client, id string, 
 		if cap(ring[ringIdx]) > 64*1024 && len(line) <= 8*1024 {
 			ring[ringIdx] = nil
 		}
-		ring[ringIdx] = append(ring[ringIdx][:0], line...)
+		ring[ringIdx] = ring[ringIdx][:0]
+		if markStreams && lineSource != dockerutil.SourceUnknown {
+			ring[ringIdx] = append(ring[ringIdx], byte(lineSource))
+		}
+		ring[ringIdx] = append(ring[ringIdx], line...)
 		ringIdx = (ringIdx + 1) % limit
 		if ringCount < limit {
 			ringCount++
 		}
 	}
 
-	streamErr := dockerutil.StreamLogs(out, isTty, func(payload []byte) error {
+	streamErr := dockerutil.StreamLogsBySource(out, isTty, func(source dockerutil.Source, payload []byte) error {
+		lineSource = source
 		for len(payload) > 0 {
 			idx := bytes.IndexByte(payload, '\n')
 			if idx == -1 {

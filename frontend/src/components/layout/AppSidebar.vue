@@ -350,8 +350,7 @@
 <script setup>
 import { ref, computed } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { sharedState, dockerEnabled, swarmEnabled, kubernetesEnabled } from "../../utils/sharedState";
-import { secureStorage } from "../../utils/storage";
+import { clearSession, sharedState, dockerEnabled, swarmEnabled, kubernetesEnabled } from "../../utils/sharedState";
 
 defineProps(["logoSrc", "canViewSystem"]);
 const isMobileMenuOpen = defineModel("isMobileMenuOpen");
@@ -365,11 +364,7 @@ const userInitial = computed(
 );
 
 const logout = () => {
-  secureStorage.removeItem("token");
-  secureStorage.removeItem("user");
-  sharedState.currentUser = null;
-  sharedState.showPasswordModal = false;
-  sharedState.forcePasswordChange = false;
+  clearSession();
   router.push("/login");
 };
 </script>

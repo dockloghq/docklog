@@ -2,6 +2,7 @@ package dockerutil
 
 import (
 	"encoding/json"
+	"strings"
 
 	"github.com/moby/moby/api/types/container"
 )
@@ -55,4 +56,18 @@ func ExtractContainers(res interface{}) []map[string]interface{} {
 		}
 	}
 	return nil
+}
+
+// HealthFromStatus reads the health check result from a status such as
+// "Up 5 minutes (unhealthy)". It is empty for containers without a health check.
+func HealthFromStatus(status string) string {
+	switch {
+	case strings.HasSuffix(status, "(healthy)"):
+		return "healthy"
+	case strings.HasSuffix(status, "(unhealthy)"):
+		return "unhealthy"
+	case strings.HasSuffix(status, "(health: starting)"):
+		return "starting"
+	}
+	return ""
 }

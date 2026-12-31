@@ -441,7 +441,7 @@
             {{ getLogTask(log) }}
           </span>
           <span
-            v-if="sharedState.logSettings?.showStreamLabels"
+            v-if="sharedState.logSettings?.showStreamLabels && getLogStreamLabel(log)"
             class="stream-tag"
             :class="getLogStreamLabel(log).toLowerCase()"
           >
@@ -487,7 +487,8 @@ import { secureStorage } from "../utils/storage";
 import { createAuthenticatedWebSocket } from "../utils/wsAuth";
 import { apiFetch } from "../utils/apiFetch";
 import { highlightLog } from "../utils/logHighlight";
-import { emptyFilter, filterPattern, hasFilter, lineMatcher, searchParams } from "../utils/logFilter";
+import { emptyFilter, filterPattern, hasFilter, lineMatcher, logLevel, searchParams, stripColors } from "../utils/logFilter";
+import { createStreamLabels } from "../utils/logStreams";
 import LogFilterBar from "./LogFilterBar.vue";
 
 const props = defineProps({
@@ -551,7 +552,8 @@ const logsDownloadPath = computed(() => {
   return `/api/containers/${props.container.id}/logs/download`;
 });
 const wsPath = computed(() => {
-  const tailParam = sharedState.logSettings?.defaultTail ? `?tail=${sharedState.logSettings.defaultTail}` : "";
+  const tail = sharedState.logSettings?.defaultTail;
+  const tailParam = `?streams=1${tail ? `&tail=${tail}` : ""}`;
   if (isPod.value) {
     return `/ws/pod-logs/${encodeURIComponent(props.pod.namespace)}/${encodeURIComponent(props.pod.name)}${tailParam}`;
   }
@@ -566,6 +568,7 @@ const downloadFilename = computed(() => {
   return props.container?.name || "container";
 });
 
+const streamLabels = createStreamLabels();
 const logs = ref([]);
 // Typing filters the loaded lines. "Search whole log" asks the server to read everything.
 const filter = ref(emptyFilter());
@@ -822,28 +825,22 @@ const formatLogLineTime = (text) => {
   return timestamp ? formatLogTimestamp(timestamp) : "";
 };
 
-const getLogStreamLabel = (text) => {
-  if (/(stderr|error|err|failed|fail)/i.test(String(text))) {
-    return 'STDERR';
-  }
-  return 'STDOUT';
-};
+const getLogStreamLabel = (text) => streamLabels.get(text) || '';
 
 const getLogTask = (text) => {
   const { task } = parseLogLine(text);
   return task;
 };
 
+const lineLevel = (text) => logLevel(stripColors(parseLogLine(text).message));
+
 const getLogLevelDot = (text) => {
-  const clean = String(text);
-  if (/(ERROR|ERR|Fail|Failed|Exception|Fatal)/i.test(clean)) return 'dot-error';
-  if (/(WARN|Warning)/i.test(clean)) return 'dot-warn';
-  return 'dot-normal';
+  const level = lineLevel(text);
+  if (level === 'error') return 'dot-error';
+  return level === 'warn' ? 'dot-warn' : 'dot-normal';
 };
 
-const isErrorLog = (text) => {
-  return /(ERROR|ERR|Fail|Failed|Exception|Fatal)/i.test(text);
-};
+const isErrorLog = (text) => lineLevel(text) === 'error';
 
 const formatLog = (text) =>
   highlightLog(parseLogLine(text).message, highlightPattern.value);
@@ -950,7 +947,7 @@ const fetchHistoricalLogs = async () => {
     const token = secureStorage.getItem("token");
     const pageSize = parseInt(sharedState.logSettings?.defaultTail, 10) || 100;
     const res = await apiFetch(
-      `${logsBasePath.value}?tail=${pageSize}&until=${encodeURIComponent(until)}`,
+      `${logsBasePath.value}?streams=1&tail=${pageSize}&until=${encodeURIComponent(until)}`,
       {
         headers: { Authorization: `Bearer ${token}` },
       },
@@ -958,7 +955,8 @@ const fetchHistoricalLogs = async () => {
     if (res.ok) {
       if (fetchId !== historyFetchId) return;
 
-      const newLogs = await res.json();
+      const answer = await res.json();
+      const newLogs = Array.isArray(answer) ? answer.map(streamLabels.read) : answer;
       const logsCount = Array.isArray(newLogs) ? newLogs.length : 0;
       console.log(`[LogViewer] Received ${logsCount} lines from backend`);
 
@@ -1083,6 +1081,7 @@ const setupObserver = () => {
 
 const clearLogs = () => {
   logs.value = [];
+  streamLabels.clear();
   lastFetchedUntil = null;
   historyUntilOverride = null;
   duplicateStepCount = 0;
@@ -1328,7 +1327,7 @@ const connect = (immediate = false) => {
   };
 
   socket.onmessage = (e) => {
-    batchBuffer.push(e.data);
+    batchBuffer.push(streamLabels.read(e.data));
     if (!rafPending) {
       rafPending = true;
       requestAnimationFrame(() => {
@@ -1357,6 +1356,7 @@ const connect = (immediate = false) => {
           const maxBufferLimit = autoScroll.value ? 5000 : 10000;
           if (logs.value.length > maxBufferLimit) {
             logs.value.splice(0, logs.value.length - maxBufferLimit);
+            streamLabels.keepOnly(logs.value);
           }
 
           if (autoScroll.value && !searchResult.value) {
@@ -1430,6 +1430,7 @@ watch(
     duplicateStepCount = 0;
     hasMoreHistory.value = true;
     logs.value = [];
+    streamLabels.clear();
     connect();
     fetchStats();
   },

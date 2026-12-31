@@ -76,10 +76,13 @@ func (t target) ids(requested string) (string, string) {
 // On refusal it returns an error that Echo sends as JSON.
 func (s *Server) openContainer(c echo.Context, claims *models.UserClaims, id string) (target, error) {
 	if s.deps.Docker == nil {
-		return target{}, jsonError(http.StatusServiceUnavailable, "Docker daemon is not available.")
+		return target{}, jsonError(http.StatusServiceUnavailable, dockerNoAnswer)
 	}
 	result, err := s.deps.Docker.ContainerInspect(c.Request().Context(), id, client.ContainerInspectOptions{})
 	if err != nil {
+		if client.IsErrConnectionFailed(err) {
+			return target{}, jsonError(http.StatusServiceUnavailable, dockerNoAnswer)
+		}
 		return target{}, jsonError(http.StatusNotFound, "Container not found")
 	}
 	found := target{ContainerInspectResult: result, Name: strings.TrimPrefix(result.Container.Name, "/")}
@@ -118,6 +121,8 @@ func (s *Server) openArchive(c echo.Context) (logarchive.Meta, error) {
 	}
 	return meta, nil
 }
+
+const dockerNoAnswer = "Docker is not answering. Check that it is running on this server."
 
 func jsonError(status int, message string) error {
 	return echo.NewHTTPError(status, map[string]string{"error": message})

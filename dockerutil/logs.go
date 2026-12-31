@@ -19,6 +19,32 @@ const maxPooledPayloadSize = 64 * 1024
 // Callers must not retain the payload slice past the return of onPayload, as the
 // underlying buffer is reused across frames to minimize heap allocations and CPU/GC overhead.
 func StreamLogs(reader io.Reader, isTty bool, onPayload func(payload []byte) error) error {
+	return StreamLogsBySource(reader, isTty, func(_ Source, payload []byte) error {
+		return onPayload(payload)
+	})
+}
+
+// Source is the output stream that a log line was written to.
+type Source byte
+
+const (
+	SourceUnknown Source = 0 // containers with a terminal have only one stream
+	SourceStdout  Source = 1
+	SourceStderr  Source = 2
+)
+
+// Mark puts the source in front of a line as one control character. Lines of
+// unknown source stay as they are.
+func (s Source) Mark(line []byte) []byte {
+	if s != SourceStdout && s != SourceStderr {
+		return line
+	}
+	return append([]byte{byte(s)}, line...)
+}
+
+// StreamLogsBySource is StreamLogs that also tells which stream each payload
+// came from.
+func StreamLogsBySource(reader io.Reader, isTty bool, onPayload func(source Source, payload []byte) error) error {
 	bufReader := bufio.NewReader(reader)
 
 	if isTty {
@@ -37,7 +63,7 @@ func StreamLogs(reader io.Reader, isTty bool, onPayload func(payload []byte) err
 				line = frag
 			}
 			if len(line) > 0 {
-				if cbErr := onPayload(line); cbErr != nil {
+				if cbErr := onPayload(SourceUnknown, line); cbErr != nil {
 					return cbErr
 				}
 			}
@@ -82,7 +108,7 @@ func StreamLogs(reader io.Reader, isTty bool, onPayload func(payload []byte) err
 				}
 				return err
 			}
-			if cbErr := onPayload(payloadBuf); cbErr != nil {
+			if cbErr := onPayload(Source(header[0]), payloadBuf); cbErr != nil {
 				return cbErr
 			}
 			if cap(payloadBuf) > maxPooledPayloadSize {
@@ -93,7 +119,7 @@ func StreamLogs(reader io.Reader, isTty bool, onPayload func(payload []byte) err
 			// Treat the 8 bytes already consumed as text, and read until the next newline.
 			rest, err := bufReader.ReadBytes('\n')
 			line := append(header, rest...)
-			if cbErr := onPayload(line); cbErr != nil {
+			if cbErr := onPayload(SourceUnknown, line); cbErr != nil {
 				return cbErr
 			}
 			if err != nil {

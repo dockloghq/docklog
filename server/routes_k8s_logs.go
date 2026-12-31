@@ -228,11 +228,8 @@ func (s *Server) handlePodShellWebSocket(c echo.Context) error {
 	}
 
 	shellCmd := c.QueryParam("shell")
-	if shellCmd == "" {
-		shellCmd = "/bin/sh"
-	}
-	allowedShells := map[string]bool{"/bin/sh": true, "/bin/bash": true, "/bin/ash": true}
-	if !allowedShells[shellCmd] {
+	command, ok := shellCommand(shellCmd)
+	if !ok {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "Invalid shell"})
 	}
 
@@ -267,7 +264,7 @@ func (s *Server) handlePodShellWebSocket(c echo.Context) error {
 		SubResource("exec")
 	req.VersionedParams(&corev1.PodExecOptions{
 		Container: container,
-		Command:   []string{shellCmd},
+		Command:   command,
 		Stdin:     true,
 		Stdout:    true,
 		Stderr:    true,

@@ -300,7 +300,11 @@ func (s *Server) registerWebSocketRoutes() {
 		defer out.Close()
 
 		isTty := container.tty()
-		_ = dockerutil.StreamLogs(out, isTty, func(payload []byte) error {
+		markStreams := wantsStreams(c)
+		_ = dockerutil.StreamLogsBySource(out, isTty, func(source dockerutil.Source, payload []byte) error {
+			if markStreams {
+				payload = source.Mark(payload)
+			}
 			return ws.WriteMessage(websocket.TextMessage, payload)
 		})
 		return nil
@@ -453,11 +457,8 @@ func (s *Server) registerWebSocketRoutes() {
 		}
 
 		shellCmd := c.QueryParam("shell")
-		if shellCmd == "" {
-			shellCmd = "/bin/sh"
-		}
-		allowedShells := map[string]bool{"/bin/sh": true, "/bin/bash": true, "/bin/ash": true}
-		if !allowedShells[shellCmd] {
+		command, ok := shellCommand(shellCmd)
+		if !ok {
 			return c.JSON(http.StatusBadRequest, map[string]string{"error": "Invalid shell"})
 		}
 
@@ -476,7 +477,7 @@ func (s *Server) registerWebSocketRoutes() {
 			AttachStdout: true,
 			AttachStderr: true,
 			TTY:          true,
-			Cmd:          []string{shellCmd},
+			Cmd:          command,
 		}
 
 		execResult, err := cli.ExecCreate(ctx, id, execConfig)

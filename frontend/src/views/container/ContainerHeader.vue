@@ -297,7 +297,7 @@ const activeTab = defineModel("activeTab");
 const router = useRouter();
 
 const healthStatus = computed(() => {
-  const s = inspectData?.State?.Health?.Status || container?.health || "";
+  const s = inspectData?.Container?.State?.Health?.Status || container?.health || "";
   return String(s).trim().toLowerCase();
 });
 

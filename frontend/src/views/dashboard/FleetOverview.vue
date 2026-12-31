@@ -9,7 +9,7 @@
 
       <div class="fleet-runtimes">
         <!-- Docker Pill -->
-        <div class="runtime-pill" :class="{ 'is-active': dockerActive }">
+        <div class="runtime-pill" :class="{ 'is-active': dockerActive }" :title="containersError">
           <span class="runtime-pill-icon docker-icon">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
               <path d="M4 14c.5-2.5 2.5-4 5.5-4 1.5 0 3 .5 4 1.5 1-1 2.5-1.5 4-1.5 3 0 5 1.5 5.5 4-2 0-3.5 1-4.5 2.5-.5-1-1.5-1.5-2.5-1.5s-2 .5-2.5 1.5c-1-1.5-2.5-2.5-4.5-2.5-1.5 0-3 .5-4 1.5-.5-.5-1-.8-1.5-1z" opacity="0.3"/>
@@ -18,7 +18,7 @@
           </span>
           <span class="runtime-pill-label">Docker</span>
           <span class="runtime-pill-count">{{ standaloneCount }}</span>
-          <span class="runtime-status-dot" :class="{ live: dockerActive }"></span>
+          <span class="runtime-status-dot" :class="{ live: dockerActive && !containersError }"></span>
         </div>
 
         <!-- Swarm Pill -->
@@ -223,10 +223,10 @@
             <div class="modal-body-clean">
               <p style="font-size: 0.9rem; color: var(--text-dim); line-height: 1.5; margin: 0;">
                 <template v-if="pendingPruneTarget === 'volumes'">
-                  Remove all <strong>unused local volumes</strong>? This permanently deletes unattached volume data and cannot be undone.
+                  Remove all <strong>unused anonymous volumes</strong>? This permanently deletes their data and cannot be undone. Named volumes are kept, so less space than shown may be freed.
                 </template>
                 <template v-else-if="pendingPruneTarget === 'all'">
-                  Prune <strong>stopped containers, dangling images, and unused build cache</strong>? Running containers and active volumes will not be touched.
+                  Prune <strong>stopped containers, dangling images, and unused build cache</strong>? Running containers and all volumes are kept, so less space than shown may be freed.
                 </template>
                 <template v-else>
                   Prune unused <strong>{{ pendingPruneTarget.replace('_', ' ') }}</strong> to reclaim disk space?
@@ -314,7 +314,7 @@
           <tbody v-else-if="filteredItems.length === 0">
             <tr>
               <td colspan="6" class="table-empty">
-                No {{ activeTab }} found matching the current filters.
+                {{ activeTab === 'containers' && containersError ? containersError : `No ${activeTab} found matching the current filters.` }}
               </td>
             </tr>
           </tbody>
@@ -449,7 +449,7 @@ import {
   userCanManageStorage,
 } from '../../utils/sharedState';
 import { apiFetch } from '../../utils/apiFetch';
-import { useContainers, fetchContainers } from '../../composables/useContainers';
+import { useContainers, containersError, fetchContainers } from '../../composables/useContainers';
 import {
   swarmOverview,
   swarmServices,
@@ -596,6 +596,7 @@ const tableItems = computed(() => {
     if (Array.isArray(containers.value)) {
       containers.value.forEach((c) => {
         const isRunning = c.state === 'running';
+        const isUnhealthy = isRunning && c.health === 'unhealthy';
         const isSwarm = c.is_swarm;
         items.push({
           uniqueKey: `docker-${c.id}`,
@@ -603,8 +604,8 @@ const tableItems = computed(() => {
           name: (c.name || '').replace(/^\//, ''),
           platform: isSwarm ? 'Swarm' : 'Docker',
           type: 'Container',
-          statusText: isRunning ? 'Running' : (c.state || 'Stopped'),
-          statusClass: isRunning ? 'running' : 'stopped',
+          statusText: isUnhealthy ? 'Unhealthy' : isRunning ? 'Running' : (c.state || 'Stopped'),
+          statusClass: isUnhealthy ? 'unhealthy' : isRunning ? 'running' : 'stopped',
           ready: isRunning ? '1 / 1' : '0 / 1',
           age: formatAge(c.created),
           raw: c,

@@ -84,11 +84,12 @@
 
 <script setup>
 import { ref, watch } from "vue";
-import { sharedState, showToast } from "../../utils/sharedState";
+import { useRouter } from "vue-router";
+import { clearSession, sharedState } from "../../utils/sharedState";
 import { secureStorage } from "../../utils/storage";
 import { apiFetch } from "../../utils/apiFetch";
 
-
+const router = useRouter();
 const newPassword = ref("");
 const confirmPassword = ref("");
 const currentPassword = ref("");
@@ -132,12 +133,9 @@ const updatePassword = async () => {
       body: formData,
     });
     if (res.ok) {
-      sharedState.showPasswordModal = false;
-      showToast("Success", "Password updated successfully", "success");
-      // If forced, clear the flag
-      if (sharedState.forcePasswordChange) {
-        sharedState.forcePasswordChange = false;
-      }
+      // The server ends every session of the account when its password changes.
+      clearSession();
+      router.push({ path: "/login", query: { password: "changed" } });
     } else {
       const data = await res.json();
       passwordError.value = data.error || "Failed to update password";

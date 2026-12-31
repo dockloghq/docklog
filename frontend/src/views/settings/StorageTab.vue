@@ -45,10 +45,10 @@
           v-if="canManageStorage"
           type="button"
           class="btn-danger-sm"
-          :disabled="!!dockerPruneBusy || !dockerDf || totalReclaimableBytes <= 0"
+          :disabled="!!dockerPruneBusy || !dockerDf || reclaimableWithoutVolumes <= 0"
           @click="requestPrune('all')"
         >
-          {{ dockerPruneBusy === 'all' ? 'Pruning...' : 'Prune All Unused' }}
+          {{ dockerPruneBusy === 'all' ? 'Pruning...' : 'Prune Unused (Keeps Volumes)' }}
         </button>
       </div>
 
@@ -212,7 +212,7 @@
             <p class="storage-modal-desc">
               This will permanently remove unused
               <strong>{{ pendingPruneLabel }}</strong>
-              (estimated reclaimable: <strong class="mono">{{ formatStorageBytes(pendingPruneReclaimable) }}</strong>).
+              (reclaimable: up to <strong class="mono">{{ formatStorageBytes(pendingPruneReclaimable) }}</strong>).
             </p>
             <div class="storage-modal-actions">
               <button type="button" class="btn-secondary-sm" @click="pendingPruneTarget = ''">Cancel</button>
@@ -284,18 +284,26 @@ function clearPruneHistory() {
   }
 }
 
+// What Docker really removes, which is less than what it counts as reclaimable.
+const PRUNE_LABELS = {
+  images: () => (includeUnusedImages.value ? 'Images Without a Container' : 'Untagged Images'),
+  volumes: () => 'Anonymous Volumes (named volumes are kept)',
+  containers: () => 'Stopped Containers',
+};
+
 const pendingPruneLabel = computed(() => {
-  if (pendingPruneTarget.value === 'all') return 'Images, Containers, Volumes & Build Cache';
-  if (pendingPruneTarget.value === 'safe') return 'Stopped Containers, Unused Images & Build Cache (Volumes preserved)';
+  if (['all', 'safe'].includes(pendingPruneTarget.value)) {
+    return `Stopped Containers, ${PRUNE_LABELS.images()} & Build Cache (all volumes are kept)`;
+  }
   if (pendingPruneTarget.value === 'networks') return 'Unused Docker Networks';
   if (pendingPruneTarget.value === 'selected') {
     return dockerStorageItems.value
       .filter((i) => selectedPruneTargets.value.includes(i.key))
-      .map((i) => i.label)
+      .map((i) => PRUNE_LABELS[i.key]?.() || i.label)
       .join(', ');
   }
   const found = dockerStorageItems.value.find((i) => i.key === pendingPruneTarget.value);
-  return found ? found.label : pendingPruneTarget.value;
+  return PRUNE_LABELS[pendingPruneTarget.value]?.() || found?.label || pendingPruneTarget.value;
 });
 
 const totalReclaimableBytes = computed(() => {
@@ -304,13 +312,14 @@ const totalReclaimableBytes = computed(() => {
   return dockerStorageItems.value.reduce((sum, i) => sum + i.reclaimable, 0);
 });
 
+const reclaimableWithoutVolumes = computed(() =>
+  dockerStorageItems.value
+    .filter((i) => i.key !== 'volumes')
+    .reduce((sum, i) => sum + i.reclaimable, 0),
+);
+
 const pendingPruneReclaimable = computed(() => {
-  if (pendingPruneTarget.value === 'all') return totalReclaimableBytes.value;
-  if (pendingPruneTarget.value === 'safe') {
-    return dockerStorageItems.value
-      .filter((i) => ['containers', 'images', 'build_cache'].includes(i.key))
-      .reduce((sum, i) => sum + i.reclaimable, 0);
-  }
+  if (['all', 'safe'].includes(pendingPruneTarget.value)) return reclaimableWithoutVolumes.value;
   if (pendingPruneTarget.value === 'networks') return 0;
   if (pendingPruneTarget.value === 'selected') {
     return dockerStorageItems.value

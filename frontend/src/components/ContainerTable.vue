@@ -163,7 +163,7 @@
             <td v-if="isColVisible('status')" data-label="Status">
               <div
                 class="status-pill"
-                :class="c.state === 'running' ? 'is-running' : 'is-stopped'"
+                :class="statusClass(c)"
                 :title="c.status"
               >
                 <span class="pulse-dot"></span>
@@ -223,9 +223,9 @@
                       <line x1="12" y1="17" x2="12" y2="21"></line>
                     </svg>
                   </div>
-                  <h4 class="empty-title">No Containers Found</h4>
+                  <h4 class="empty-title">{{ emptyTitle }}</h4>
                   <p class="empty-text">
-                    No containers match your search or you may not have access to any yet.
+                    {{ emptyText }}
                   </p>
                 </div>
               </div>
@@ -241,9 +241,9 @@
         </div>
         <div v-else-if="visibleContainers.length === 0" class="empty-state-wrapper">
           <div class="empty-state-content">
-            <h4 class="empty-title">No Containers Found</h4>
+            <h4 class="empty-title">{{ emptyTitle }}</h4>
             <p class="empty-text">
-              No containers match your search or you may not have access to any yet.
+              {{ emptyText }}
             </p>
           </div>
         </div>
@@ -294,10 +294,10 @@
           <div class="list-row-right" @click.stop>
             <span
               class="list-uptime-pill mono"
-              :class="c.state === 'running' ? 'is-running' : 'is-stopped'"
+              :class="statusClass(c)"
               :title="c.status"
             >
-              {{ c.state === 'running' ? (formatShortUptime(c.status, c.state) ? `Up ${formatShortUptime(c.status, c.state)}` : 'Running') : (c.state || 'Stopped') }}
+              {{ isUnhealthy(c) ? formatMergedStatus(c) : c.state === 'running' ? (formatShortUptime(c.status, c.state) ? `Up ${formatShortUptime(c.status, c.state)}` : 'Running') : (c.state || 'Stopped') }}
             </span>
 
             <span
@@ -475,7 +475,7 @@
 
 <script setup>
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
-import { useContainers } from '../composables/useContainers';
+import { containersError, useContainers } from '../composables/useContainers';
 import AppIcon from './AppIcon.vue';
 import ComposeGroupHeader from './ComposeGroupHeader.vue';
 import { hostState, pageOnHost } from '../utils/hosts';
@@ -790,11 +790,24 @@ function memBarPct(c) {
   return Math.max(3, Math.round(memPct));
 }
 
+const emptyTitle = computed(() => (containersError.value ? 'Containers could not be loaded' : 'No Containers Found'));
+const emptyText = computed(
+  () => containersError.value || 'No containers match your search or you may not have access to any yet.',
+);
+
+const isUnhealthy = (c) => c.state === 'running' && c.health === 'unhealthy';
+
+function statusClass(c) {
+  if (isUnhealthy(c)) return 'is-unhealthy';
+  return c.state === 'running' ? 'is-running' : 'is-stopped';
+}
+
 function formatMergedStatus(c) {
   const state = (c.state || 'stopped').toLowerCase();
   if (state === 'running') {
     const up = formatShortUptime(c.status, state);
-    return up ? `Running · ${up}` : 'Running';
+    const label = isUnhealthy(c) ? 'Unhealthy' : 'Running';
+    return up ? `${label} · ${up}` : label;
   }
   return state.charAt(0).toUpperCase() + state.slice(1);
 }
@@ -1526,6 +1539,12 @@ const handleCardMouseLeave = () => {
   color: #10b981;
 }
 
+.list-uptime-pill.is-unhealthy {
+  background: rgba(var(--error-rgb), 0.1);
+  border-color: rgba(var(--error-rgb), 0.3);
+  color: var(--error);
+}
+
 .list-uptime-pill.is-stopped {
   background: var(--bg-subtle);
   border-color: var(--border);
@@ -1665,6 +1684,12 @@ const handleCardMouseLeave = () => {
   border-color: rgba(var(--success-rgb), 0.2);
 }
 
+.status-pill.is-unhealthy {
+  color: var(--error);
+  background: rgba(var(--error-rgb), 0.1);
+  border-color: rgba(var(--error-rgb), 0.3);
+}
+
 .status-pill.is-stopped {
   color: var(--text-mute);
   background: var(--bg-subtle);
@@ -1682,6 +1707,10 @@ const handleCardMouseLeave = () => {
   background: var(--success);
   box-shadow: 0 0 6px rgba(var(--success-rgb), 0.6);
   animation: pulse-mini 2s infinite;
+}
+
+.is-unhealthy .pulse-dot {
+  background: var(--error);
 }
 
 .is-stopped .pulse-dot {

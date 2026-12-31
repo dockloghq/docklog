@@ -159,3 +159,31 @@ func TestStreamLogs_MultiplexedVaryingSizes(t *testing.T) {
 }
 
 
+
+func TestStreamLogsBySource_MarksTheStream(t *testing.T) {
+	raw := append([]byte{1, 0, 0, 0, 0, 0, 0, 3}, "out"...)
+	raw = append(raw, append([]byte{2, 0, 0, 0, 0, 0, 0, 3}, "err"...)...)
+
+	var got []string
+	_ = StreamLogsBySource(bytes.NewReader(raw), false, func(source Source, payload []byte) error {
+		got = append(got, string(source.Mark(payload)))
+		return nil
+	})
+	if len(got) != 2 || got[0] != "\x01out" || got[1] != "\x02err" {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestHealthFromStatus(t *testing.T) {
+	for status, want := range map[string]string{
+		"Up 5 minutes (unhealthy)":       "unhealthy",
+		"Up 5 minutes (healthy)":         "healthy",
+		"Up 1 second (health: starting)": "starting",
+		"Up 5 minutes":                   "",
+		"Exited (0) 2 hours ago":         "",
+	} {
+		if got := HealthFromStatus(status); got != want {
+			t.Errorf("HealthFromStatus(%q) = %q, want %q", status, got, want)
+		}
+	}
+}

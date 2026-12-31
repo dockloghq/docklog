@@ -416,11 +416,7 @@ func (s *Server) registerSystemRoutes(r *echo.Group) {
 			}
 			reclaimed += res.Report.SpaceReclaimed
 		case "images":
-			imgOpts := client.ImagePruneOptions{}
-			if req.IncludeUnusedImages {
-				imgOpts.Filters = make(client.Filters).Add("dangling", "false")
-			}
-			res, err := dockerCli.ImagePrune(ctx, imgOpts)
+			res, err := dockerCli.ImagePrune(ctx, imagePruneOptions(req.IncludeUnusedImages))
 			if err != nil {
 				return c.JSON(http.StatusBadGateway, map[string]string{"error": "Failed to prune images: " + err.Error()})
 			}
@@ -442,14 +438,30 @@ func (s *Server) registerSystemRoutes(r *echo.Group) {
 			}
 			reclaimed += res.Report.SpaceReclaimed
 		case "all":
+			// Everything but volumes, because those hold data.
+			var failed []string
 			if res, err := dockerCli.ContainerPrune(ctx, client.ContainerPruneOptions{}); err == nil {
 				reclaimed += res.Report.SpaceReclaimed
+			} else {
+				failed = append(failed, "containers: "+err.Error())
 			}
-			if res, err := dockerCli.ImagePrune(ctx, client.ImagePruneOptions{}); err == nil {
+			if res, err := dockerCli.ImagePrune(ctx, imagePruneOptions(req.IncludeUnusedImages)); err == nil {
 				reclaimed += res.Report.SpaceReclaimed
+			} else {
+				failed = append(failed, "images: "+err.Error())
 			}
 			if res, err := dockerCli.BuildCachePrune(ctx, client.BuildCachePruneOptions{}); err == nil {
 				reclaimed += res.Report.SpaceReclaimed
+			} else {
+				failed = append(failed, "build cache: "+err.Error())
+			}
+			if len(failed) > 0 {
+				dockerDFMu.Lock()
+				dockerDFCached = nil
+				dockerDFMu.Unlock()
+				detail := fmt.Sprintf("Reclaimed %s, but could not prune %s", formatByteSize(reclaimed), strings.Join(failed, "; "))
+				s.auditRequest(c, "docker_prune", "docker:"+target, "Error", detail)
+				return c.JSON(http.StatusBadGateway, map[string]string{"error": detail})
 			}
 		default:
 			return c.JSON(http.StatusBadRequest, map[string]string{"error": "Invalid prune target."})
@@ -749,4 +761,12 @@ func formatByteSize(b uint64) string {
 		exp++
 	}
 	return fmt.Sprintf("%.2f %cB", float64(b)/float64(div), "KMGTPE"[exp])
+}
+
+// imagePruneOptions selects untagged images, or every image that no container uses.
+func imagePruneOptions(allUnused bool) client.ImagePruneOptions {
+	if !allUnused {
+		return client.ImagePruneOptions{}
+	}
+	return client.ImagePruneOptions{Filters: make(client.Filters).Add("dangling", "false")}
 }

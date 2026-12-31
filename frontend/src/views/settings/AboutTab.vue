@@ -172,7 +172,7 @@ const logoSrc = computed(() =>
 );
 
 const displayVersion = computed(() => {
-  const v = sharedState.appVersion || "1.1.1";
+  const v = sharedState.appVersion || "1.2.0";
   return v.startsWith("v") ? v.slice(1) : v;
 });
 const selfUpdating = ref(false);

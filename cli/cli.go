@@ -9,7 +9,7 @@ import (
 	"docklog/dockerutil"
 )
 
-const defaultVersion = "1.1.1"
+const defaultVersion = "1.2.0"
 
 // Version is set at build time via -ldflags="-X 'docklog/cli.Version=...'". It must
 // be declared without a value: the linker cannot override a computed initializer.

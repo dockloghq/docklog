@@ -103,7 +103,7 @@ func TestFetchContainerLogsBefore_WindowedPagination(t *testing.T) {
 
 		created := base.Add(-24 * time.Hour).Format(time.RFC3339Nano)
 		until := base.Format(time.RFC3339Nano)
-		logs, err := fetchContainerLogsBefore(context.Background(), cli, "cid", false, created, until, 10)
+		logs, err := fetchContainerLogsBefore(context.Background(), cli, "cid", false, created, until, 10, false)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -164,7 +164,7 @@ func TestFetchContainerLogsBefore_WindowedPagination(t *testing.T) {
 
 		created := base.Add(-48 * time.Hour).Format(time.RFC3339Nano)
 		until := base.Format(time.RFC3339Nano)
-		logs, err := fetchContainerLogsBefore(context.Background(), cli, "cid", false, created, until, 6)
+		logs, err := fetchContainerLogsBefore(context.Background(), cli, "cid", false, created, until, 6, false)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -202,7 +202,7 @@ func TestFetchContainerLogsBefore_WindowedPagination(t *testing.T) {
 
 		created := base.Format(time.RFC3339Nano)
 		until := base.Add(-time.Minute).Format(time.RFC3339Nano)
-		logs, err := fetchContainerLogsBefore(context.Background(), cli, "cid", false, created, until, 50)
+		logs, err := fetchContainerLogsBefore(context.Background(), cli, "cid", false, created, until, 50, false)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}

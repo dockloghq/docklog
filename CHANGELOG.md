@@ -35,6 +35,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Releases**: Tests run before an image is published.
 - **Code**: The five largest screens (Settings, container details, layout, alerts and users) are split into smaller files. They look and work as before.
 - **Password form**: It is empty each time it opens.
+- **Shell**: Opens bash where the image has it and sh everywhere else, instead of always bash.
+- **Docker library**: The old `github.com/docker/docker` module and its open security alerts are gone.
+
+### 🐛 Fixes
+- **Unhealthy containers**: The container list, dashboard and container page now show a failing health check.
+- **Audit log**: Start, stop, restart, remove and recreate in DockLog are logged once, not a second time as "docker".
+- **Prune**: The buttons and dialogs name exactly what is removed. Volumes are kept unless chosen, "Include all unused images" is respected, and failures are reported.
+- **Docker outage**: Pages say that Docker is not answering and recover by themselves, instead of showing no containers.
+- **Log colours**: Error and warning colours use the same rules as the level filter.
+- **Stream labels**: STDOUT and STDERR come from Docker, not from words in the line.
+- **Password change**: DockLog asks you to sign in again, because a new password ends every session.
 
 ---
 

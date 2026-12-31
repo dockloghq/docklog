@@ -25,6 +25,8 @@ type RecreateOptions struct {
 	// SettleTime is how long the replacement must stay running before the old
 	// container is removed. Zero skips the check.
 	SettleTime time.Duration
+	// OnCreate, if set, is told the id of the replacement before it starts.
+	OnCreate func(id string)
 }
 
 // RecreateResult describes the replacement container.
@@ -102,6 +104,9 @@ func RecreateContainer(ctx context.Context, cli *client.Client, old container.In
 		return fail("create replacement", err)
 	}
 	createdID = created.ID
+	if opts.OnCreate != nil {
+		opts.OnCreate(createdID)
+	}
 
 	for _, n := range extra {
 		if _, err := cli.NetworkConnect(ctx, n.name, client.NetworkConnectOptions{Container: createdID, EndpointConfig: n.endpoint}); err != nil {

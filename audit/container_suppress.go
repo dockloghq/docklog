@@ -35,6 +35,19 @@ func SuppressContainerEvent(containerID, action string, window time.Duration) {
 	}
 }
 
+// AllowContainerEvent undoes SuppressContainerEvent, for an action that failed.
+func AllowContainerEvent(containerID, action string) {
+	containerID = normalizeContainerID(containerID)
+	suppressMu.Lock()
+	defer suppressMu.Unlock()
+
+	delete(suppress, suppressKey{containerID, action})
+	if action == "restart" {
+		delete(suppress, suppressKey{containerID, "start"})
+		delete(suppress, suppressKey{containerID, "stop"})
+	}
+}
+
 // ShouldSuppressContainerEvent reports whether a Docker event notification should be skipped.
 func ShouldSuppressContainerEvent(containerID, action string) bool {
 	containerID = normalizeContainerID(containerID)

@@ -19,7 +19,7 @@ COPY --from=frontend-builder /app/frontend/dist ./frontend/dist
 
 ARG TARGETOS=linux
 ARG TARGETARCH
-ARG DOCKLOG_VERSION=1.1.1
+ARG DOCKLOG_VERSION=1.2.0
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \

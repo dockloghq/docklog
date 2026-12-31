@@ -23,6 +23,7 @@
           :disabled="isConnecting"
           @change="reconnect"
         >
+          <option value="auto">Automatic</option>
           <option value="/bin/bash">bash</option>
           <option value="/bin/sh">sh</option>
           <option value="/bin/ash">ash</option>
@@ -57,7 +58,7 @@ const router = useRouter();
 const { containers, fetchContainers } = useContainers({ autoPoll: false });
 
 const terminalHost = ref(null);
-const selectedShell = ref("/bin/bash");
+const selectedShell = ref("auto");
 const isConnecting = ref(false);
 const isConnected = ref(false);
 const sessionEnded = ref(false);

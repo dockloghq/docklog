@@ -97,8 +97,8 @@
     </template>
 
     <div v-else class="inspect-empty">
-      <h2>Container not found</h2>
-      <p>This container may have been removed or you do not have permission to inspect it.</p>
+      <h2>{{ containersError ? "Container could not be loaded" : "Container not found" }}</h2>
+      <p>{{ containersError || "This container may have been removed or you do not have permission to inspect it." }}</p>
       <router-link to="/containers" class="back-btn">Back to containers</router-link>
     </div>
 
@@ -120,7 +120,7 @@
 <script setup>
 import { ref, computed, watch, onMounted, onUnmounted } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { useContainers } from "../composables/useContainers";
+import { containersError, useContainers } from "../composables/useContainers";
 import { apiFetch } from "../utils/apiFetch";
 import { secureStorage } from "../utils/storage";
 import { sharedState, userCanShell, userCanSeeCommands } from "../utils/sharedState";
