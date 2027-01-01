@@ -115,4 +115,3 @@ func TestLiveStatsHub_SharedStreamAndAutoStop(t *testing.T) {
 		t.Fatal("expected underlying Docker request context to be canceled")
 	}
 }
-

@@ -187,6 +187,7 @@ When connected to a Docker Engine in Swarm mode:
 - **Update overview** (`Containers → Updates`): One list of every container with a newer image, on all hosts, with an Update button. Checked once a day; turn on "Version updates" for a notification channel to be told.
 - **Private registries** (`Settings → Registries`): Save a sign-in per registry, such as GitHub, GitLab, Docker Hub or your own. Pulls, update checks and Compose stacks use it. Each host has its own. If DockLog runs outside Docker, Compose uses the `docker login` of that computer instead.
 - **Two-factor sign-in** (`Settings → Security & Auth`): Each user can require a code from an authenticator app, with ten recovery codes for emergencies. **Sign out everywhere** ends all other sessions.
+- **API tokens & Prometheus** (`Settings → Security & Auth`): Tokens for scripts and monitoring, read only unless you choose otherwise. Prometheus reads `/metrics`. See [Prometheus](#prometheus).
 - **Backup & restore** (`Settings → Backup`): Download users, rules, channels, hosts, registries, settings and history in one encrypted file, and restore it here or on a new server. Saved logs, containers and volumes are not part of it.
 - **In-App Self-Update** (`Settings → About DockLog`): Update DockLog to the latest image with automatic container rollback on failure.
 
@@ -264,6 +265,24 @@ On the main DockLog:
 - A user's permissions and container patterns count on every host. An action also needs its `ALLOW_*` setting on the host where it happens.
 - Alerts, notifications and the audit log belong to each host. Pick the host first, then set them up there.
 - Whoever has the secret has full access to the agent. Use HTTPS, a VPN or a private network between the hosts, and give each host its own secret if you do not trust them equally.
+
+
+## Prometheus
+
+`/metrics` gives the CPU, memory and disk use of every host, and the state, health, CPU and memory of every container. Create a read-only API token under **Settings → Security & Auth**. The answer holds only the containers that the owner of the token may see.
+
+```yaml
+scrape_configs:
+  - job_name: docklog
+    scrape_interval: 30s
+    scrape_timeout: 10s
+    authorization:
+      credentials: docklog_...
+    static_configs:
+      - targets: ["docklog.example.com:8000"]
+```
+
+Ask only the main DockLog. Its answer includes the other hosts, with the label `host`. The same token works for the API: `curl -H "Authorization: Bearer docklog_..." https://docklog.example.com/api/containers`.
 
 ## Single sign-on
 

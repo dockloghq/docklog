@@ -184,8 +184,10 @@ func (s *Server) registerAdminRoutes(r *echo.Group) {
 			return err
 		}
 		// Another account could get the same id later.
-		if _, err := db.DB.Exec("DELETE FROM recovery_codes WHERE user_id NOT IN (SELECT id FROM users)"); err != nil {
-			return err
+		for _, table := range []string{"recovery_codes", "api_tokens"} {
+			if _, err := db.DB.Exec("DELETE FROM " + table + " WHERE user_id NOT IN (SELECT id FROM users)"); err != nil {
+				return err
+			}
 		}
 		return c.NoContent(http.StatusOK)
 	})

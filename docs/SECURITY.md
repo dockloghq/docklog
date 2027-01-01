@@ -92,6 +92,10 @@ docker exec docklog docklog reset-2fa admin
 
 If `SECRET_KEY` changes, codes from the app no longer work. Use a recovery code or the command above, then set it up again.
 
+## 🔑 API tokens
+
+A token acts as the user who created it, with the rights that the user has now. Read-only tokens can only read. No token can open live streams or a shell, or change users, passwords, tokens or hosts, or make or restore a backup. DockLog saves only a hash of each token. Changing the password does not end a token: delete it in Settings. An administrator deletes all tokens of a user with **Sign out everywhere** on the Users page; deactivating the user stops them too.
+
 ## 💾 Backups
 
 Only administrators can make or restore a backup, and not while sign-in is turned off. The file holds password hashes and every saved secret, so it is encrypted with AES-256-GCM, with a key made from the password by Argon2id. Whoever has the file and its password has everything that DockLog knows. Restoring encrypts the secrets again with the `SECRET_KEY` of the new server, ends all sessions, and keeps the replaced database as `docklog.db.before-restore`. Both actions are in the audit log.

@@ -19,7 +19,7 @@ func (s *Server) setupAPIMiddleware(r *echo.Group) {
 	} else {
 		r.Use(echojwt.WithConfig(echojwt.Config{
 			ParseTokenFunc: func(_ echo.Context, auth string) (interface{}, error) {
-				claims, err := middleware.ParseToken(auth)
+				claims, err := parseBearer(auth)
 				if err != nil {
 					return nil, err
 				}
@@ -83,6 +83,10 @@ func (s *Server) passwordChangeMiddleware() echo.MiddlewareFunc {
 				default:
 					return c.JSON(http.StatusUnauthorized, map[string]string{"error": "User verification failed"})
 				}
+			}
+
+			if reason := tokenMayDo(claims, c.Request().Method, c.Request().URL.Path); reason != "" {
+				return c.JSON(http.StatusForbidden, map[string]string{"error": reason})
 			}
 
 			var changed bool

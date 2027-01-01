@@ -26,6 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Backup and restore**: Settings > Backup saves users, settings, rules and history in one encrypted file, and restores it on the same or another server.
 - **Two-factor sign-in**: under **Settings → Security & Auth**, each user can require a code from an authenticator app in addition to the password. Ten recovery codes help when the phone is lost. Administrators can turn it off for a user, and `docklog reset-2fa <user>` does so on the server.
 - **Sign out everywhere**: end all your other sessions in Settings, or those of a user on the Users page.
+- **API tokens**: each user can create tokens for scripts under **Settings → Security & Auth**, read only by default, with an end date.
+- **Prometheus**: `/metrics` reports the state, CPU and memory of every container, and CPU, memory and disk of every host.
 
 ### 🐛 Fixes
 - **Host name in alerts**: Alerts name the real Docker host, or `DOCKLOG_HOST_NAME`, instead of the container ID of DockLog.

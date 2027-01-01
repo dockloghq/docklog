@@ -191,7 +191,7 @@ func askHost(ctx context.Context, host hosts.Host, path, token string, target an
 		return nil, err
 	}
 	defer response.Body.Close()
-	_ = json.NewDecoder(io.LimitReader(response.Body, 64<<10)).Decode(target)
+	_ = json.NewDecoder(io.LimitReader(response.Body, 16<<20)).Decode(target)
 	return response, nil
 }
 

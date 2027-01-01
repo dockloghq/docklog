@@ -73,6 +73,8 @@
       <TwoFactorRows v-if="!sharedState.isAuthDisabled" />
     </div>
 
+    <ApiTokens v-if="!sharedState.isAuthDisabled" />
+
     <!-- Actions & Shell Controls -->
     <div class="config-block">
       <div class="config-block-header">
@@ -103,6 +105,7 @@
 
 <script setup>
 import { computed } from "vue";
+import ApiTokens from "./ApiTokens.vue";
 import TwoFactorRows from "./TwoFactorRows.vue";
 import {
   sharedState,

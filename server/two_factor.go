@@ -122,6 +122,30 @@ func endSessions(userID any) error {
 	return err
 }
 
+// confirmPassword asks for the password again, so that an open browser is not
+// enough. Accounts of single sign-on have none here.
+func confirmPassword(c echo.Context, allowSSO bool) error {
+	user := requestClaims(c)
+	if middleware.LoginRateLimit.IsLimited(twoFactorKey(user.ID), maxLoginFailures, loginFailureWindow) {
+		return jsonError(http.StatusTooManyRequests, "Too many attempts. Try again later.")
+	}
+	var hash string
+	if err := db.DB.QueryRow("SELECT password FROM users WHERE id = ?", user.ID).Scan(&hash); err != nil {
+		return err
+	}
+	if hash == "" {
+		if allowSSO {
+			return nil
+		}
+		return jsonError(http.StatusBadRequest, "This account signs in with single sign-on. Turn on the second step there.")
+	}
+	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(c.FormValue("password"))) != nil {
+		middleware.LoginRateLimit.RecordFailure(twoFactorKey(user.ID))
+		return jsonError(http.StatusBadRequest, "The password is wrong.")
+	}
+	return nil
+}
+
 func (s *Server) registerTwoFactorRoutes(r *echo.Group) {
 	// own refuses what makes no sense without an account with a password here.
 	own := func(next echo.HandlerFunc) echo.HandlerFunc {
@@ -132,26 +156,6 @@ func (s *Server) registerTwoFactorRoutes(r *echo.Group) {
 			return next(c)
 		}
 	}
-	// confirm asks for the password again, so that an open browser is not enough.
-	confirm := func(c echo.Context) error {
-		user := requestClaims(c)
-		if middleware.LoginRateLimit.IsLimited(twoFactorKey(user.ID), maxLoginFailures, loginFailureWindow) {
-			return jsonError(http.StatusTooManyRequests, "Too many attempts. Try again later.")
-		}
-		var hash string
-		if err := db.DB.QueryRow("SELECT password FROM users WHERE id = ?", user.ID).Scan(&hash); err != nil {
-			return err
-		}
-		if hash == "" {
-			return jsonError(http.StatusBadRequest, "This account signs in with single sign-on. Turn on the second step there.")
-		}
-		if bcrypt.CompareHashAndPassword([]byte(hash), []byte(c.FormValue("password"))) != nil {
-			middleware.LoginRateLimit.RecordFailure(twoFactorKey(user.ID))
-			return jsonError(http.StatusBadRequest, "The password is wrong.")
-		}
-		return nil
-	}
-
 	r.GET("/user/two-factor", func(c echo.Context) error {
 		user := requestClaims(c)
 		on, err := twoFactorEnabled(user.ID)
@@ -172,7 +176,7 @@ func (s *Server) registerTwoFactorRoutes(r *echo.Group) {
 	}, own)
 
 	r.POST("/user/two-factor", func(c echo.Context) error {
-		if err := confirm(c); err != nil {
+		if err := confirmPassword(c, false); err != nil {
 			return err
 		}
 		user := requestClaims(c)
@@ -215,7 +219,7 @@ func (s *Server) registerTwoFactorRoutes(r *echo.Group) {
 	}, own)
 
 	r.POST("/user/two-factor/off", func(c echo.Context) error {
-		if err := confirm(c); err != nil {
+		if err := confirmPassword(c, false); err != nil {
 			return err
 		}
 		if err := removeTwoFactor(requestClaims(c).ID); err != nil {
@@ -263,7 +267,10 @@ func (s *Server) registerTwoFactorRoutes(r *echo.Group) {
 		if err := endSessions(c.Param("id")); err != nil {
 			return err
 		}
-		s.auditRequest(c, "SIGN_OUT_EVERYWHERE", "User:"+c.Param("id"), "Success", "Administrator ended all sessions")
+		if _, err := db.DB.Exec("DELETE FROM api_tokens WHERE user_id = ?", c.Param("id")); err != nil {
+			return err
+		}
+		s.auditRequest(c, "SIGN_OUT_EVERYWHERE", "User:"+c.Param("id"), "Success", "Administrator ended all sessions and deleted the API tokens")
 		return c.NoContent(http.StatusNoContent)
 	})
 }

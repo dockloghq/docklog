@@ -46,7 +46,10 @@ func (s *Server) sampleHosts(ctx context.Context, others *hosts.List) []services
 }
 
 func (s *Server) sampleThisHost(ctx context.Context) services.HostSample {
-	sample := services.HostSample{Name: s.deps.Alerts.HostName(), ListName: hosts.LocalName()}
+	sample := services.HostSample{ListName: hosts.LocalName()}
+	if s.deps.Alerts != nil {
+		sample.Name = s.deps.Alerts.HostName()
+	}
 	if s.deps.Docker != nil {
 		if _, err := s.deps.Docker.Ping(ctx, client.PingOptions{}); err != nil {
 			sample.Problem = "has no working Docker"

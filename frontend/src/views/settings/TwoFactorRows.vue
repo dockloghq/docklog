@@ -47,7 +47,7 @@
   <div class="config-row auth-status-row">
     <div class="setting-text-col">
       <span class="setting-name">Sign out everywhere</span>
-      <span class="setting-caption">Ends your sessions in all other browsers. You stay signed in here.</span>
+      <span class="setting-caption">Ends your sessions in all other browsers. You stay signed in here, and API tokens keep working.</span>
     </div>
     <button type="button" class="action-sub-btn" :disabled="busy" @click="signOutEverywhere">Sign out everywhere</button>
   </div>
@@ -199,7 +199,7 @@ onMounted(() => run(load));
 }
 
 .two-factor-error {
-  color: var(--danger);
+  color: var(--error);
 }
 
 .recovery-codes {

@@ -102,6 +102,16 @@ func InitDB(dataSourceName string) error {
 		url TEXT NOT NULL,
 		secret TEXT NOT NULL
 	);
+	CREATE TABLE IF NOT EXISTS api_tokens (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		user_id INTEGER NOT NULL,
+		name TEXT NOT NULL,
+		hash TEXT NOT NULL UNIQUE,
+		read_only BOOLEAN NOT NULL,
+		created INTEGER NOT NULL,
+		last_used INTEGER NOT NULL DEFAULT 0,
+		expires_at INTEGER NOT NULL DEFAULT 0
+	);
 	CREATE TABLE IF NOT EXISTS recovery_codes (
 		user_id INTEGER NOT NULL,
 		hash TEXT NOT NULL,

@@ -188,4 +188,3 @@ func TestContainerUpdateChecker_PinnedLocalOnlyAndTagAhead(t *testing.T) {
 		t.Fatalf("expected update_available when local tag is ahead, got %+v", aheadRes)
 	}
 }
-

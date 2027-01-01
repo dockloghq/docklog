@@ -46,105 +46,10 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 	cli := s.deps.Docker
 
 	r.GET("/containers", func(c echo.Context) error {
-		res, err := cli.ContainerList(context.Background(), client.ContainerListOptions{All: true})
+		list, err := s.listContainers(c.Request().Context(), scopeOf(requestClaims(c)))
 		if err != nil {
 			log.Printf("Could not list containers: %v", err)
 			return jsonError(http.StatusServiceUnavailable, dockerNoAnswer)
-		}
-
-		containerList := dockerutil.ExtractContainers(res)
-
-		visible := scopeOf(requestClaims(c))
-
-		list := make([]models.Container, 0)
-		for _, ctr := range containerList {
-			name := "unknown"
-			names, _ := ctr["Names"].([]interface{})
-			if len(names) > 0 {
-				name = names[0].(string)[1:]
-			}
-
-			image, _ := ctr["Image"].(string)
-			state, _ := ctr["State"].(string)
-
-			id, ok := ctr["ID"].(string)
-			if !ok {
-				id, _ = ctr["Id"].(string)
-			}
-
-			if id == "" {
-				continue
-			}
-
-			if containers.IsExcludedContainer(name, image) {
-				continue
-			}
-
-			shortID := id
-			if len(id) > 12 {
-				shortID = id[:12]
-			}
-
-			if visible.allows(name) {
-				createdVal, _ := ctr["Created"].(float64)
-				statusVal, _ := ctr["Status"].(string)
-
-				specs := containers.GetOrInspectSpecs(context.Background(), cli, id)
-
-				var lastCPU float64
-				var lastMem int64
-				var netRx, netTx, blkRead, blkWrite uint64
-				var netRxRate, netTxRate, blkReadRate, blkWriteRate float64
-				if full, ok := containerLiveStatsHub.latestFullFresh(id, 5*time.Second); ok {
-					lastCPU = full.CPU
-					lastMem = full.Memory
-					netRx = full.NetRx
-					netTx = full.NetTx
-					netRxRate = full.NetRxRate
-					netTxRate = full.NetTxRate
-					blkRead = full.BlkRead
-					blkWrite = full.BlkWrite
-					blkReadRate = full.BlkReadRate
-					blkWriteRate = full.BlkWriteRate
-				} else if cpu, mem, ok := stats.GetLiveOrFleetContainerStat(id); ok {
-					lastCPU = cpu
-					lastMem = mem
-				} else if pt, ok := stats.Registry.GetContainerLast(id); ok {
-					lastCPU = pt.CPU
-					lastMem = pt.Memory
-				} else {
-					_ = db.DB.QueryRow("SELECT cpu, memory FROM stats WHERE container_id = ? ORDER BY timestamp DESC LIMIT 1", id).Scan(&lastCPU, &lastMem)
-				}
-
-				list = append(list, models.Container{
-					ID:             shortID,
-					Name:           name,
-					Image:          image,
-					State:          state,
-					Created:        int64(createdVal),
-					Status:         statusVal,
-					Health:         dockerutil.HealthFromStatus(statusVal),
-					CPULimit:       specs.CPULimit,
-					MemLimit:       specs.MemLimit,
-					CPU:            lastCPU,
-					Memory:         lastMem,
-					NetRx:          netRx,
-					NetTx:          netTx,
-					NetRxRate:      netRxRate,
-					NetTxRate:      netTxRate,
-					BlkRead:        blkRead,
-					BlkWrite:       blkWrite,
-					BlkReadRate:    blkReadRate,
-					BlkWriteRate:   blkWriteRate,
-					IsSwarm:        specs.IsSwarm,
-					SwarmService:   specs.SwarmService,
-					ComposeProject: specs.ComposeProject,
-					ComposeService: specs.ComposeService,
-					ComposeDir:     specs.ComposeDir,
-					ComposeFiles:   specs.ComposeFiles,
-					Ports:          specs.PortList,
-				})
-			}
 		}
 		return c.JSON(http.StatusOK, list)
 	})
@@ -1009,4 +914,108 @@ func readLastContainerLines(ctx context.Context, cli *client.Client, id string, 
 		logs[i] = string(ring[(startIdx+i)%limit])
 	}
 	return logs, nil
+}
+
+// listContainers returns the containers that a user may see, with their latest
+// values.
+func (s *Server) listContainers(ctx context.Context, visible scope) ([]models.Container, error) {
+	cli := s.deps.Docker
+	res, err := cli.ContainerList(ctx, client.ContainerListOptions{All: true})
+	if err != nil {
+		return nil, err
+	}
+
+	containerList := dockerutil.ExtractContainers(res)
+
+	list := make([]models.Container, 0)
+	for _, ctr := range containerList {
+		name := "unknown"
+		names, _ := ctr["Names"].([]interface{})
+		if len(names) > 0 {
+			name = names[0].(string)[1:]
+		}
+
+		image, _ := ctr["Image"].(string)
+		state, _ := ctr["State"].(string)
+
+		id, ok := ctr["ID"].(string)
+		if !ok {
+			id, _ = ctr["Id"].(string)
+		}
+
+		if id == "" {
+			continue
+		}
+
+		if containers.IsExcludedContainer(name, image) {
+			continue
+		}
+
+		shortID := id
+		if len(id) > 12 {
+			shortID = id[:12]
+		}
+
+		if visible.allows(name) {
+			createdVal, _ := ctr["Created"].(float64)
+			statusVal, _ := ctr["Status"].(string)
+
+			specs := containers.GetOrInspectSpecs(ctx, cli, id)
+
+			var lastCPU float64
+			var lastMem int64
+			var netRx, netTx, blkRead, blkWrite uint64
+			var netRxRate, netTxRate, blkReadRate, blkWriteRate float64
+			if full, ok := containerLiveStatsHub.latestFullFresh(id, 5*time.Second); ok {
+				lastCPU = full.CPU
+				lastMem = full.Memory
+				netRx = full.NetRx
+				netTx = full.NetTx
+				netRxRate = full.NetRxRate
+				netTxRate = full.NetTxRate
+				blkRead = full.BlkRead
+				blkWrite = full.BlkWrite
+				blkReadRate = full.BlkReadRate
+				blkWriteRate = full.BlkWriteRate
+			} else if cpu, mem, ok := stats.GetLiveOrFleetContainerStat(id); ok {
+				lastCPU = cpu
+				lastMem = mem
+			} else if pt, ok := stats.Registry.GetContainerLast(id); ok {
+				lastCPU = pt.CPU
+				lastMem = pt.Memory
+			} else {
+				_ = db.DB.QueryRow("SELECT cpu, memory FROM stats WHERE container_id = ? ORDER BY timestamp DESC LIMIT 1", id).Scan(&lastCPU, &lastMem)
+			}
+
+			list = append(list, models.Container{
+				ID:             shortID,
+				Name:           name,
+				Image:          image,
+				State:          state,
+				Created:        int64(createdVal),
+				Status:         statusVal,
+				Health:         dockerutil.HealthFromStatus(statusVal),
+				CPULimit:       specs.CPULimit,
+				MemLimit:       specs.MemLimit,
+				CPU:            lastCPU,
+				Memory:         lastMem,
+				NetRx:          netRx,
+				NetTx:          netTx,
+				NetRxRate:      netRxRate,
+				NetTxRate:      netTxRate,
+				BlkRead:        blkRead,
+				BlkWrite:       blkWrite,
+				BlkReadRate:    blkReadRate,
+				BlkWriteRate:   blkWriteRate,
+				IsSwarm:        specs.IsSwarm,
+				SwarmService:   specs.SwarmService,
+				ComposeProject: specs.ComposeProject,
+				ComposeService: specs.ComposeService,
+				ComposeDir:     specs.ComposeDir,
+				ComposeFiles:   specs.ComposeFiles,
+				Ports:          specs.PortList,
+			})
+		}
+	}
+	return list, nil
 }
