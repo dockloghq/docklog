@@ -332,17 +332,36 @@ func TestCommandsFollowShellPermission(t *testing.T) {
 	}
 }
 
-func TestSystemStatsWebSocketRequiresPermission(t *testing.T) {
+func TestHeaderStatsStreamIsOpenToSignedInUsers(t *testing.T) {
 	setActionFlags(t, true)
 	env := newPermissionEnv(t)
-	token := env.addUser("readonly", false, false, false, "")
-	if rec := env.do(token, "GET", "/ws/system-stats", "", ""); rec.Code != http.StatusForbidden {
-		t.Fatalf("got %d, want 403", rec.Code)
+	web := httptest.NewServer(env.server.echo)
+	defer web.Close()
+	dial := func(token string) (*websocket.Conn, *http.Response, error) {
+		return websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(web.URL, "http")+"/ws/system-stats",
+			http.Header{"Authorization": {"Bearer " + token}})
 	}
-	// Past the permission check, a plain HTTP request fails the upgrade instead.
-	viewer := env.addUser("viewer", false, false, true, "")
-	if rec := env.do(viewer, "GET", "/ws/system-stats", "", ""); rec.Code == http.StatusForbidden {
-		t.Fatal("viewer was refused")
+
+	for _, token := range []string{
+		env.addUser("readonly", false, false, false, ""),
+		env.addUser("restricted", false, false, false, "web*"),
+	} {
+		ws, _, err := dial(token)
+		if err != nil {
+			t.Fatalf("read-only user was refused: %v", err)
+		}
+		ws.Close()
+	}
+
+	disabled := env.addUser("disabled", false, false, false, "")
+	if _, err := db.DB.Exec("UPDATE users SET is_active = 0 WHERE username = 'disabled'"); err != nil {
+		t.Fatal(err)
+	}
+	for name, token := range map[string]string{"signed out": "", "disabled": disabled} {
+		if ws, _, err := dial(token); err == nil {
+			ws.Close()
+			t.Errorf("%s user could open the stream", name)
+		}
 	}
 }
 

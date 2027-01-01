@@ -38,7 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Peaks in charts**: The last 24 hours are kept minute by minute, and older averages keep their peak.
 - **Retention**: `AUDIT_RETENTION_DAYS` (90) limits the audit log and the alert history. `STATS_RETENTION_DAYS` (7) is now documented.
 - **Swarm secrets and configs**: Listed by name for users with the System stats permission.
-- **System stats in the header**: Live CPU, memory and disk use of the selected host on every page and screen size, for users with the System stats permission.
+- **System stats in the header**: Live CPU, memory and disk use of the selected host on every page and screen size, for every signed-in user.
 
 ### 🔧 Changed
 - **Default data volume**: The image keeps its data in `/app/data` even when no volume or `DB_PATH` is given.

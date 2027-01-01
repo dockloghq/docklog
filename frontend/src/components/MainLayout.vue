@@ -67,7 +67,7 @@
           >
             <option v-for="name in hostState.names" :key="name" :value="name">{{ name }}</option>
           </select>
-          <HeaderStats v-if="canViewSystem" class="desktop-only" :connected="statsConnected" />
+          <HeaderStats v-if="canSeeHeaderStats" class="desktop-only" :connected="statsConnected" />
 
           <button
             class="nav-icon-btn glass"
@@ -137,7 +137,7 @@
         </div>
       </header>
 
-      <HeaderStats v-if="canViewSystem" class="mobile-only" :connected="statsConnected" />
+      <HeaderStats v-if="canSeeHeaderStats" class="mobile-only" :connected="statsConnected" />
 
       <p v-if="sharedState.hostError" class="host-banner" role="alert">{{ sharedState.hostError }}</p>
 
@@ -217,6 +217,8 @@ const PAGE_HEADINGS = {
 const route = useRoute();
 const router = useRouter();
 const canViewSystem = computed(() => userCanViewSystem(sharedState.currentUser));
+// The header figures are for everyone who is signed in, read-only users too.
+const canSeeHeaderStats = computed(() => Boolean(sharedState.currentUser));
 const showUserMenu = ref(false);
 const globalSearchInputRef = ref(null);
 const isMobileMenuOpen = ref(false);
@@ -292,7 +294,7 @@ const initializeLayoutData = () => {
   const connectSysStats = () => {
     if (typeof document !== "undefined" && document.hidden) return;
     closeStatsWs();
-    if (!canViewSystem.value) return;
+    if (!canSeeHeaderStats.value) return;
     statsWs = createAuthenticatedWebSocket("/ws/system-stats");
 
     statsWs.onopen = () => {
@@ -404,8 +406,8 @@ onMounted(async () => {
   window.addEventListener("offline", handleOffline);
 });
 
-// Open or close the host stats stream when an admin changes this permission.
-watch(canViewSystem, () => {
+// Open or close the host stats stream when the user signs in or out.
+watch(canSeeHeaderStats, () => {
   if (layoutMounted && !sharedState.forcePasswordChange) syncSystemStats?.();
 });
 

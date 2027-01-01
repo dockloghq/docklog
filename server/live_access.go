@@ -18,6 +18,9 @@ var accessCheckInterval = 5 * time.Second
 
 type accessCheck func(*models.UserClaims) bool
 
+// anySignedInUser is for streams that need an active session and no permission.
+func anySignedInUser(*models.UserClaims) bool { return true }
+
 // closeOnAccessLoss closes ws once the user is deactivated, signed out or no
 // longer passes allowed. Two failed checks in a row are needed, so one database
 // error does not end a session. The returned function stops the checks.

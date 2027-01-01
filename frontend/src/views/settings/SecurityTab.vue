@@ -120,7 +120,7 @@ const myPermissions = computed(() => {
     { name: "Restart", caption: "Restart containers and scale Swarm services.", allowed: userCanRestart(user), serverEnabled: sharedState.envRestartPermission },
     { name: "Delete", caption: "Remove containers, pods and Swarm services.", allowed: userCanDelete(user), serverEnabled: sharedState.envDeletePermission },
     { name: "Shell", caption: "Open a terminal inside running containers.", allowed: userCanShell(user), serverEnabled: sharedState.envShellPermission },
-    { name: "System stats", caption: "View host stats, Docker storage and Swarm nodes.", allowed: canViewSystem, serverEnabled: true },
+    { name: "System stats", caption: "View System Health, Docker storage and Swarm nodes.", allowed: canViewSystem, serverEnabled: true },
   ];
 });
 

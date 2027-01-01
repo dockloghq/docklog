@@ -22,15 +22,11 @@ import (
 func (s *Server) registerWebSocketRoutes() {
 	cli := s.deps.Docker
 
+	// The CPU, memory and disk figures in the page header. Every signed-in user
+	// may see these; the rest of the host data needs canViewSystem.
 	s.echo.GET("/ws/system-stats", func(c echo.Context) error {
-		if !config.AuthDisabled {
-			userClaims, err := middleware.AuthenticateWS(c)
-			if err != nil {
-				return middleware.WSAuthError(c, err)
-			}
-			if !canViewSystem(userClaims) {
-				return c.JSON(http.StatusForbidden, map[string]string{"error": "System stats are not permitted for this account."})
-			}
+		if _, err := middleware.AuthenticateWS(c); err != nil {
+			return middleware.WSAuthError(c, err)
 		}
 
 		ws, err := middleware.UpgradeAuthenticatedWS(c)
@@ -38,7 +34,7 @@ func (s *Server) registerWebSocketRoutes() {
 			return err
 		}
 		defer ws.Close()
-		defer closeOnAccessLoss(c, ws, canViewSystem)()
+		defer closeOnAccessLoss(c, ws, anySignedInUser)()
 
 		stats.RegisterSystemStatsSubscriber()
 		defer stats.UnregisterSystemStatsSubscriber()

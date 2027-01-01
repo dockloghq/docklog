@@ -57,10 +57,12 @@ DockLog reads and writes only the `.yml` and `.yaml` files that the containers o
 
 ### 3. System Stats
 Host-level data is hidden from staff accounts unless an administrator grants **System stats** (`can_view_system`) under **Users**. Administrators always have it. It covers:
-- Host CPU, memory and disk usage, and the System Health page
+- The System Health page and the history of host CPU, memory and disk usage
 - Docker Storage (disk usage, images, volumes and networks)
 - Swarm nodes
 - DockLog database and Docker engine details
+
+The live CPU, memory and disk figures in the page header are not part of it: every signed-in user sees them.
 
 Pruning storage or deleting an image, volume or network needs `can_view_system`, `can_delete` and `ALLOW_DELETE=true`. This applies to administrators too.
 

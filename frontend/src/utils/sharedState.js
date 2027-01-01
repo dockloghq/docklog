@@ -453,7 +453,7 @@ export function userIsAdmin(user) {
   return user?.is_admin === true;
 }
 
-// Host-level data: system stats, Docker storage, Swarm nodes, instance details.
+// Host-level data: System Health, Docker storage, Swarm nodes, instance details.
 export function userCanViewSystem(user) {
   return userIsAdmin(user) || user?.can_view_system === true;
 }

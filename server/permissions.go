@@ -25,8 +25,9 @@ func requestClaims(c echo.Context) *models.UserClaims {
 	return claims
 }
 
-// canViewSystem reports whether a user may see host-level data: system stats,
-// Docker storage, Swarm nodes and the DockLog instance details.
+// canViewSystem reports whether a user may see host-level data: System
+// Health, Docker storage, Swarm nodes and the DockLog instance details. The live
+// figures in the page header are open to every signed-in user.
 func canViewSystem(claims *models.UserClaims) bool {
 	if config.AuthDisabled {
 		return true

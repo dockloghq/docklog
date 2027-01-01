@@ -322,7 +322,7 @@ const baseActionRights = [
 const viewSystemRight = {
   key: "system",
   label: "System stats",
-  title: "View host stats, Docker storage and Swarm nodes",
+  title: "View System Health, Docker storage and Swarm nodes",
   field: "can_view_system",
   createField: "canViewSystem",
 };
