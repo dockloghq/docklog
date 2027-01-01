@@ -11,6 +11,7 @@ const (
 	AlertSourceEvents   = "events"
 	AlertSourceMetrics  = "metrics"
 	AlertSourceK8sEvents = "k8s_events"
+	AlertSourceHost     = "host"
 
 	AlertScopeAll      = "all"
 	AlertScopeNames    = "names"

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"docklog/config"
+	"docklog/db"
 	"docklog/models"
 	"docklog/repositories"
 )
@@ -62,6 +63,19 @@ func (e *AlertEngine) Initialize() error {
 	}
 	if count == 0 {
 		for _, rule := range defaultTemplateRules() {
+			if _, err := e.repo.UpsertRule(rule); err != nil {
+				return err
+			}
+		}
+	}
+	if first, err := db.Once("host-alert-rules"); err != nil {
+		return err
+	} else if first {
+		// Databases from before these rules get them too.
+		for _, rule := range hostTemplateRules() {
+			if _, err := e.repo.GetRuleByKey(rule.RuleKey); err == nil {
+				continue
+			}
 			if _, err := e.repo.UpsertRule(rule); err != nil {
 				return err
 			}
@@ -187,7 +201,7 @@ func (e *AlertEngine) DeleteRule(id int64) error {
 }
 
 func (e *AlertEngine) CreateFromTemplate(ruleKey string, channelIDs []int64) (models.AlertRulePublic, error) {
-	for _, template := range defaultTemplateRules() {
+	for _, template := range append(defaultTemplateRules(), hostTemplateRules()...) {
 		if template.RuleKey != ruleKey {
 			continue
 		}
@@ -266,7 +280,7 @@ func (e *AlertEngine) Emit(rule models.AlertRule, alert models.AlertNotification
 // suppressionMessage is what the cooldown compares. Metric messages contain the
 // current reading, which would make every alert look new.
 func suppressionMessage(alert models.AlertNotification) string {
-	if alert.Source == models.AlertSourceMetrics {
+	if alert.Source == models.AlertSourceMetrics || alert.Source == models.AlertSourceHost {
 		return ""
 	}
 	return alert.Message

@@ -217,6 +217,29 @@
                   </div>
                 </div>
 
+                <div v-else-if="form.source_type === 'host'" class="trigger-panel">
+                  <div class="form-grid triple">
+                    <div class="input-group">
+                      <label class="label-caps" for="host-metric">Alert when</label>
+                      <select id="host-metric" v-model="hostConfig.metric" class="premium-input">
+                        <option value="unreachable">Host does not answer</option>
+                        <option value="disk">Disk use is high</option>
+                        <option value="cpu">CPU use is high</option>
+                        <option value="memory">Memory use is high</option>
+                      </select>
+                    </div>
+                    <div v-if="hostConfig.metric !== 'unreachable'" class="input-group">
+                      <label class="label-caps" for="host-threshold">Above %</label>
+                      <input id="host-threshold" v-model.number="hostConfig.threshold" class="premium-input" type="number" min="1" max="100" />
+                    </div>
+                    <div class="input-group">
+                      <label class="label-caps" for="host-duration">For (min)</label>
+                      <input id="host-duration" v-model.number="hostConfig.duration_minutes" class="premium-input" type="number" min="1" />
+                    </div>
+                  </div>
+                  <p class="field-hint">This DockLog checks itself and every other host in Settings &gt; Hosts.</p>
+                </div>
+
                 <div v-else-if="form.source_type === 'metrics'" class="trigger-panel">
                   <div class="form-grid triple">
                     <div class="input-group">
@@ -241,10 +264,10 @@
               <section id="section-scope" class="editor-section">
                 <div class="section-head">
                   <h4>Scope</h4>
-                  <p>{{ isK8sSource ? 'Limit which pods or namespaces this rule applies to.' : 'Limit which containers this rule applies to.' }}</p>
+                  <p>{{ `Limit which ${targets.many} this rule applies to.` }}</p>
                 </div>
                 <div class="input-group">
-                  <label class="label-caps">{{ isK8sSource ? 'Target resources' : 'Target containers' }}</label>
+                  <label class="label-caps">{{ `Target ${targets.short}` }}</label>
                   <div class="scope-picker">
                     <button
                       v-for="option in scopeOptions"
@@ -259,14 +282,14 @@
                   </div>
                 </div>
                 <div v-if="form.scope.type === 'names'" class="input-group">
-                  <label class="label-caps">{{ isK8sSource ? 'Resource names' : 'Container names' }}</label>
-                  <input v-model="scopeNames" class="premium-input" :placeholder="isK8sSource ? 'default/api, worker' : 'api, worker'" />
-                  <p class="field-hint">{{ isK8sSource ? 'Comma-separated pod names or namespace/pod values' : 'Comma-separated exact container names' }}</p>
+                  <label class="label-caps">{{ `${targets.one} names` }}</label>
+                  <input v-model="scopeNames" class="premium-input" :placeholder="targets.names" />
+                  <p class="field-hint">{{ targets.namesHint }}</p>
                 </div>
                 <div v-if="form.scope.type === 'patterns'" class="input-group">
                   <label class="label-caps">Name patterns</label>
-                  <input v-model="scopePatterns" class="premium-input mono" :placeholder="isK8sSource ? 'default/*, *api*' : 'backend-*, *api*'" />
-                  <p class="field-hint">{{ isK8sSource ? 'Comma-separated glob patterns against namespace/pod' : 'Comma-separated glob patterns' }}</p>
+                  <input v-model="scopePatterns" class="premium-input mono" :placeholder="targets.patterns" />
+                  <p class="field-hint">{{ targets.patternsHint }}</p>
                 </div>
               </section>
 
@@ -384,20 +407,28 @@ const severityOptions = [
   { value: 'critical', label: 'Critical', hint: 'Immediate action' },
 ];
 
-const scopeOptions = computed(() => {
-  if (isK8sSource.value) {
-    return [
-      { value: 'all', label: 'All resources' },
-      { value: 'names', label: 'By name' },
-      { value: 'patterns', label: 'By pattern' },
-    ];
-  }
-  return [
-    { value: 'all', label: 'All containers' },
-    { value: 'names', label: 'By name' },
-    { value: 'patterns', label: 'By pattern' },
-  ];
-});
+// How the form calls what a rule is about.
+const TARGETS = {
+  containers: {
+    one: 'Container', short: 'containers', many: 'containers', names: 'api, worker', patterns: 'backend-*, *api*',
+    namesHint: 'Comma-separated exact container names', patternsHint: 'Comma-separated glob patterns',
+  },
+  k8s_events: {
+    one: 'Resource', short: 'resources', many: 'pods or namespaces', names: 'default/api, worker', patterns: 'default/*, *api*',
+    namesHint: 'Comma-separated pod names or namespace/pod values', patternsHint: 'Comma-separated glob patterns against namespace/pod',
+  },
+  host: {
+    one: 'Host', short: 'hosts', many: 'hosts', names: 'nas, vps', patterns: 'web-*',
+    namesHint: 'Comma-separated names, as in the host list', patternsHint: 'Comma-separated glob patterns',
+  },
+};
+const targets = computed(() => TARGETS[form.source_type] || TARGETS.containers);
+
+const scopeOptions = computed(() => [
+  { value: 'all', label: `All ${targets.value.short}` },
+  { value: 'names', label: 'By name' },
+  { value: 'patterns', label: 'By pattern' },
+]);
 
 const eventOptionMeta = {
   start: { label: 'Start', desc: 'Container started' },
@@ -427,7 +458,7 @@ const editorSections = computed(() => [
     id: 'scope',
     step: '3',
     label: 'Scope',
-    hint: form.source_type === 'k8s_events' ? 'Which pods or namespaces' : 'Which containers',
+    hint: `Which ${targets.value.many}`,
   },
   { id: 'destinations', step: '4', label: 'Destinations', hint: 'Where to send' },
   { id: 'throttle', step: '5', label: 'Throttling', hint: 'Noise control' },
@@ -452,9 +483,9 @@ const logConfig = reactive({ pattern: 'ERROR', match_count: 10, window_seconds: 
 const eventConfig = reactive({ events: ['restart'], min_occurrences: 1, window_seconds: 300 });
 const k8sEventConfig = reactive({ events: ['crash_loop_backoff'], min_occurrences: 1, window_seconds: 300 });
 const metricConfig = reactive({ metric: 'cpu', operator: 'gt', threshold: 90, duration_minutes: 5 });
+const hostConfig = reactive({ metric: 'unreachable', operator: 'gt', threshold: 90, duration_minutes: 2 });
 const scopeNames = ref('');
 const scopePatterns = ref('');
-const isK8sSource = computed(() => form.source_type === 'k8s_events');
 
 function resetConfig() {
   if (form.source_type === 'logs') {
@@ -524,6 +555,9 @@ function buildConfig() {
   if (form.source_type === 'k8s_events') {
     return { ...k8sEventConfig };
   }
+  if (form.source_type === 'host') {
+    return { ...hostConfig };
+  }
   return { ...metricConfig };
 }
 
@@ -583,6 +617,7 @@ function fillForm(rule) {
   }
   if (rule.source_type === 'events' && rule.config) Object.assign(eventConfig, rule.config);
   if (rule.source_type === 'k8s_events' && rule.config) Object.assign(k8sEventConfig, rule.config);
+  if (rule.source_type === 'host' && rule.config) Object.assign(hostConfig, rule.config);
   if (rule.source_type === 'metrics' && rule.config) Object.assign(metricConfig, rule.config);
 }
 

@@ -198,9 +198,9 @@ func validateAlertRuleUpsert(input models.AlertRuleUpsert) error {
 		return fmt.Errorf("severity must be info, warning, or critical")
 	}
 	switch input.SourceType {
-	case models.AlertSourceLogs, models.AlertSourceEvents, models.AlertSourceMetrics, models.AlertSourceK8sEvents:
+	case models.AlertSourceLogs, models.AlertSourceEvents, models.AlertSourceMetrics, models.AlertSourceK8sEvents, models.AlertSourceHost:
 	default:
-		return fmt.Errorf("source type must be logs, events, metrics, or k8s_events")
+		return fmt.Errorf("source type must be logs, events, metrics, k8s_events, or host")
 	}
 	if input.Enabled && len(input.ChannelIDs) == 0 {
 		return fmt.Errorf("select at least one notification destination")
@@ -260,6 +260,20 @@ func validateAlertRuleUpsert(input models.AlertRuleUpsert) error {
 		}
 		if cfg.Threshold <= 0 {
 			return fmt.Errorf("threshold must be greater than zero")
+		}
+	case models.AlertSourceHost:
+		cfg, err := decodeMetricConfig(input.Config)
+		if err != nil {
+			return err
+		}
+		switch cfg.Metric {
+		case "unreachable":
+		case "cpu", "memory", "disk":
+			if cfg.Threshold <= 0 {
+				return fmt.Errorf("threshold must be greater than zero")
+			}
+		default:
+			return fmt.Errorf("choose unreachable, cpu, memory or disk")
 		}
 	}
 	return nil

@@ -8,6 +8,10 @@ var defaultAlertTemplates = []models.AlertTemplate{
 	{RuleKey: "restart-loop", Name: "Container restart loop", Description: "Repeated restarts within a short window", Severity: models.AlertSeverityWarning, SourceType: models.AlertSourceEvents},
 	{RuleKey: "high-cpu", Name: "High CPU usage", Description: "CPU usage above 90% for 5 minutes", Severity: models.AlertSeverityCritical, SourceType: models.AlertSourceMetrics},
 	{RuleKey: "high-memory", Name: "High memory usage", Description: "Memory usage above 80% for 10 minutes", Severity: models.AlertSeverityWarning, SourceType: models.AlertSourceMetrics},
+	{RuleKey: "host-unreachable", Name: "Host unreachable", Description: "A host has not answered for 2 minutes", Severity: models.AlertSeverityCritical, SourceType: models.AlertSourceHost},
+	{RuleKey: "host-disk-full", Name: "Host disk almost full", Description: "Disk use above 90%", Severity: models.AlertSeverityCritical, SourceType: models.AlertSourceHost},
+	{RuleKey: "host-high-cpu", Name: "Host CPU high", Description: "CPU use above 90% for 10 minutes", Severity: models.AlertSeverityWarning, SourceType: models.AlertSourceHost},
+	{RuleKey: "host-high-memory", Name: "Host memory high", Description: "Memory use above 90% for 10 minutes", Severity: models.AlertSeverityWarning, SourceType: models.AlertSourceHost},
 	{RuleKey: "error-log-spike", Name: "Error log spike", Description: "10 ERROR log lines within 2 minutes", Severity: models.AlertSeverityWarning, SourceType: models.AlertSourceLogs},
 	{RuleKey: "k8s-crash-loop", Name: "Pod crash loop", Description: "Kubernetes CrashLoopBackOff warning event", Severity: models.AlertSeverityCritical, SourceType: models.AlertSourceK8sEvents},
 	{RuleKey: "k8s-image-pull", Name: "Image pull failure", Description: "Kubernetes ImagePullBackOff warning event", Severity: models.AlertSeverityCritical, SourceType: models.AlertSourceK8sEvents},
@@ -97,5 +101,22 @@ func defaultTemplateRules() []models.AlertRule {
 			ScopeJSON: `{"type":"all"}`, ChannelIDsJSON: "[]",
 			CooldownMinutes: 15, MaxPerHour: 20, GroupWindowMinutes: 5, IsTemplate: true,
 		},
+	}
+}
+
+// hostTemplateRules are about the servers themselves.
+func hostTemplateRules() []models.AlertRule {
+	rule := func(key, name, description, severity, config string) models.AlertRule {
+		return models.AlertRule{
+			RuleKey: key, Name: name, Description: description, Severity: severity,
+			SourceType: models.AlertSourceHost, ConfigJSON: config, ScopeJSON: `{"type":"all"}`, ChannelIDsJSON: "[]",
+			CooldownMinutes: 60, MaxPerHour: 10, GroupWindowMinutes: 5, RecoveryEnabled: true, IsTemplate: true,
+		}
+	}
+	return []models.AlertRule{
+		rule("host-unreachable", "Host unreachable", "A host has not answered for 2 minutes", models.AlertSeverityCritical, `{"metric":"unreachable","duration_minutes":2}`),
+		rule("host-disk-full", "Host disk almost full", "Disk use above 90%", models.AlertSeverityCritical, `{"metric":"disk","operator":"gt","threshold":90,"duration_minutes":1}`),
+		rule("host-high-cpu", "Host CPU high", "CPU use above 90% for 10 minutes", models.AlertSeverityWarning, `{"metric":"cpu","operator":"gt","threshold":90,"duration_minutes":10}`),
+		rule("host-high-memory", "Host memory high", "Memory use above 90% for 10 minutes", models.AlertSeverityWarning, `{"metric":"memory","operator":"gt","threshold":90,"duration_minutes":10}`),
 	}
 }

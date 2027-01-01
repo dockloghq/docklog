@@ -131,8 +131,12 @@ func alertTitle(alert models.AlertNotification) string {
 func buildSlackAlertPayload(alert models.AlertNotification) map[string]interface{} {
 	title := alertTitle(alert)
 	color := alertSeverityColor(alert.Severity)
-	text := fmt.Sprintf("*Rule:* `%s`\n*Severity:* %s\n*Container:* `%s`\n*Host:* %s\n*Source:* %s\n%s",
-		alert.RuleID, alert.Severity, alert.Container, alert.Host, alert.Source, alert.Timestamp.Format(time.RFC3339))
+	container := fmt.Sprintf("*Container:* `%s`\n", alert.Container)
+	if alert.Source == models.AlertSourceHost {
+		container = ""
+	}
+	text := fmt.Sprintf("*Rule:* `%s`\n*Severity:* %s\n%s*Host:* %s\n*Source:* %s\n%s",
+		alert.RuleID, alert.Severity, container, alert.Host, alert.Source, alert.Timestamp.Format(time.RFC3339))
 	return map[string]interface{}{
 		"text": fmt.Sprintf("DockLog Alert: %s", title),
 		"attachments": []map[string]interface{}{{
@@ -143,21 +147,23 @@ func buildSlackAlertPayload(alert models.AlertNotification) map[string]interface
 }
 
 func buildTeamsAlertPayload(webhookURL string, alert models.AlertNotification) map[string]interface{} {
-	return teamsPayload(webhookURL, "DockLog Alert", alertTitle(alert), alertSeverityColor(alert.Severity), []teamsFact{
-		{"Rule", alert.RuleID},
-		{"Severity", alert.Severity},
-		{"Container", alert.Container},
-		{"Host", alert.Host},
-		{"Source", alert.Source},
-		{"Time", alert.Timestamp.Format(time.RFC3339)},
-	})
+	facts := []teamsFact{{"Rule", alert.RuleID}, {"Severity", alert.Severity}}
+	if alert.Source != models.AlertSourceHost {
+		facts = append(facts, teamsFact{"Container", alert.Container})
+	}
+	facts = append(facts, teamsFact{"Host", alert.Host}, teamsFact{"Source", alert.Source}, teamsFact{"Time", alert.Timestamp.Format(time.RFC3339)})
+	return teamsPayload(webhookURL, "DockLog Alert", alertTitle(alert), alertSeverityColor(alert.Severity), facts)
 }
 
 func buildDiscordAlertPayload(alert models.AlertNotification) map[string]interface{} {
 	title := alertTitle(alert)
 	colorInt, _ := strconv.ParseInt(alertSeverityColor(alert.Severity), 16, 64)
-	desc := fmt.Sprintf("Rule: %s\nSeverity: %s\nContainer: %s\nHost: %s\nSource: %s",
-		alert.RuleID, alert.Severity, alert.Container, alert.Host, alert.Source)
+	container := "Container: " + alert.Container + "\n"
+	if alert.Source == models.AlertSourceHost {
+		container = ""
+	}
+	desc := fmt.Sprintf("Rule: %s\nSeverity: %s\n%sHost: %s\nSource: %s",
+		alert.RuleID, alert.Severity, container, alert.Host, alert.Source)
 	return map[string]interface{}{
 		"content": fmt.Sprintf("DockLog Alert: %s", title),
 		"embeds": []map[string]interface{}{{

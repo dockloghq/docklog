@@ -291,7 +291,8 @@ const editingId = computed(() => editedRule.value?.id || 0);
 const baseSourceOptions = [
   { value: 'logs', label: 'Logs', hint: 'Pattern matching in container output' },
   { value: 'events', label: 'Events', hint: 'Docker lifecycle and health signals' },
-  { value: 'metrics', label: 'Metrics', hint: 'CPU or memory thresholds' },
+  { value: 'metrics', label: 'Metrics', hint: 'CPU or memory of containers' },
+  { value: 'host', label: 'Host', hint: 'Unreachable host, full disk, high CPU or memory' },
 ];
 
 const sourceOptions = computed(() => {

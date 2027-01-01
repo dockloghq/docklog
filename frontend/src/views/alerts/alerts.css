@@ -93,6 +93,7 @@
 .source-badge.logs { background: rgba(8, 145, 178, 0.12); color: var(--accent); }
 .source-badge.events { background: rgba(139, 92, 246, 0.12); color: #a78bfa; }
 .source-badge.k8s_events { background: rgba(59, 130, 246, 0.12); color: #60a5fa; }
+.source-badge.host { background: rgba(168, 85, 247, 0.12); color: #a855f7; }
 .source-badge.metrics { background: rgba(245, 158, 11, 0.12); color: #fbbf24; }
 
 .premium-toggle {

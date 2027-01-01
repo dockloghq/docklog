@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"log"
 	"net/http"
 	"os"
@@ -160,6 +161,7 @@ func (s *Server) Run(rt cli.Runtime) error {
 	s.registerUserRoutes(api)
 	others := hosts.NewList(fromEnv)
 	s.registerHostRoutes(api, others)
+	services.StartHostAlertMonitor(s.deps.Alerts, func(ctx context.Context) []services.HostSample { return s.sampleHosts(ctx, others) })
 	if s.updates != nil {
 		s.watchUpdates(s.updates, others)
 	}

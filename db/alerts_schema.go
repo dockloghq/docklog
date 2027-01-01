@@ -60,6 +60,7 @@ func migrateAlertsSchema() error {
 		reason TEXT NOT NULL DEFAULT '',
 		created_by TEXT NOT NULL DEFAULT ''
 	);
+	CREATE TABLE IF NOT EXISTS done_once (name TEXT PRIMARY KEY);
 	CREATE TABLE IF NOT EXISTS image_update_notices (
 		host TEXT NOT NULL,
 		container TEXT NOT NULL,
@@ -89,4 +90,14 @@ func logAlertsMigrationNote(err error) {
 	if err != nil {
 		log.Printf("Alerts migration note (safe to ignore): %v", err)
 	}
+}
+
+// Once reports true the first time it is asked about a name in this database.
+func Once(name string) (bool, error) {
+	result, err := DB.Exec("INSERT OR IGNORE INTO done_once (name) VALUES (?)", name)
+	if err != nil {
+		return false, err
+	}
+	added, err := result.RowsAffected()
+	return added > 0, err
 }

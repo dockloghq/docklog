@@ -4,6 +4,7 @@ export function formatSourceType(source) {
     events: 'Events',
     metrics: 'Metrics',
     k8s_events: 'Kubernetes',
+    host: 'Host',
     log: 'Logs',
     metric: 'Metrics',
     event: 'Events',

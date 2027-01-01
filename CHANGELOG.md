@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Actions on several containers**: Tick containers in the list to start, stop, restart or delete them together, also across hosts.
 - **Update overview**: Containers > Updates lists every container with a newer image, on all hosts, and updates it with one click. DockLog checks once a day (`UPDATE_CHECK_INTERVAL`) and can tell your notification channels ("Version updates").
 - **Private registries**: Settings > Registries keeps a sign-in per registry. Pulls, update checks and Compose stacks use it.
+- **Alerts for hosts**: New alert source "Host" warns when a host does not answer or when its disk, CPU or memory use is high. The main DockLog checks all hosts. Four ready-made rules are in the list, switched off.
 
 ### 🐛 Fixes
 - **Host name in alerts**: Alerts name the real Docker host, or `DOCKLOG_HOST_NAME`, instead of the container ID of DockLog.
