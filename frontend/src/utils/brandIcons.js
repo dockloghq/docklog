@@ -50,6 +50,20 @@ export const brandIcons = {
       { d: "M7 13h2v2H7v-2zm4 0h6v2h-6v-2z", fill: "#94A3B8" },
     ],
   },
+  telegram: {
+    viewBox: "0 0 24 24",
+    paths: [
+      { d: "M12 0a12 12 0 1 0 0 24 12 12 0 0 0 0-24z", fill: "#26A5E4" },
+      { d: "M5.2 11.7l11.9-4.6c.6-.2 1 .1.8 1l-2 9.5c-.2.7-.6.8-1.1.5l-3.1-2.3-1.5 1.5c-.2.2-.3.3-.6.3l.2-3.2 5.8-5.2c.2-.2 0-.3-.4-.1l-7.1 4.5-3.1-1c-.6-.2-.6-.7.2-.9z", fill: "#FFFFFF" },
+    ],
+  },
+  ntfy: {
+    viewBox: "0 0 24 24",
+    paths: [
+      { d: "M5 2h14a3 3 0 0 1 3 3v11a3 3 0 0 1-3 3H8l-6 3V5a3 3 0 0 1 3-3z", fill: "#338574" },
+      { d: "M6.5 6.5l4.5 4-4.5 4V12l1.8-1.5L6.5 9zM12 13h6v2h-6z", fill: "#FFFFFF" },
+    ],
+  },
   webhook: {
     viewBox: "0 0 24 24",
     paths: [
@@ -76,4 +90,6 @@ export const channelIconMap = {
   discord: "discord",
   custom: "webhook",
   email: "smtp",
+  telegram: "telegram",
+  ntfy: "ntfy",
 };

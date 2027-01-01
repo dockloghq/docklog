@@ -67,8 +67,20 @@ export function channelWebhookValue(channelTypeMeta, entry) {
   return (entry?.config?.[field.key] || "").trim();
 }
 
+const isWebhookType = (channelTypeMeta) => (channelTypeMeta?.config_fields || []).some((f) => f.key === "webhook_url");
+
+// The required fields of an email, Telegram or ntfy channel that are empty.
+// A saved secret comes back masked, and stays if the field is left empty.
+export function missingFields(channelTypeMeta, entry) {
+  return (channelTypeMeta?.config_fields || []).filter(
+    (f) => f.required && !(entry?.config?.[f.key] || "").trim() && !(f.secret && channelTypeMeta.stored?.config_masked?.[f.key]),
+  );
+}
+
+// Reports whether the channel knows where to send to.
 export function channelHasWebhook(channelTypeMeta, entry, isConfigured, type) {
   if (!entry || entry.clear) return false;
+  if (!isWebhookType(channelTypeMeta)) return missingFields(channelTypeMeta, entry).length === 0;
   const typed = channelWebhookValue(channelTypeMeta, entry);
   if (typed) return true;
   return isConfigured(type);
@@ -99,7 +111,13 @@ export function validateChannelEntry(channelTypeMeta, entry, isConfigured) {
   const stored = isConfigured(type);
   const active = entry.enabled;
 
-  if (webhookInput) {
+  if (!isWebhookType(channelTypeMeta)) {
+    if (active) {
+      for (const field of missingFields(channelTypeMeta, entry)) {
+        issues.push({ scope: type, field: field.key, message: `${label}: fill in "${field.label}" or disable this channel` });
+      }
+    }
+  } else if (webhookInput) {
     const check = validateWebhookUrl(webhookInput, channelTypeMeta.kind || type);
     if (!check.valid) {
       issues.push({ scope: type, field: "webhook_url", message: `${label}: ${check.message}` });
@@ -170,7 +188,7 @@ export function validateNotificationSettings({
   });
 
   if (activeWithWebhook.length === 0) {
-    issues.push("Enable at least one channel with a valid webhook URL");
+    issues.push("Enable at least one channel");
   }
 
   const routesEvents = activeWithWebhook.some((ct) => {

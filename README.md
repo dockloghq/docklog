@@ -106,7 +106,7 @@ Track administrative actions and security events with a complete audit trail.
   <img src="assets/notification.webp" alt="Notifications" style="max-height: 400px; height: auto; width: auto;">
 </p>
 
-Route events to Slack, Microsoft Teams, Discord, or a custom HTTPS webhook with per-channel filters.
+Route events to email, Telegram, ntfy, Slack, Microsoft Teams, Discord, or a custom HTTPS webhook with per-channel filters.
 
 ---
 
@@ -331,15 +331,15 @@ Google sends no username, so set `OIDC_USERNAME_CLAIM=email`. With a public prov
 
 The DockLog container itself is **always hidden** (matched by name `docklog` or image containing `docklog`).
 
-### Notifications (Slack, Teams, Discord, Custom webhooks)
+### Notifications
 
-Configure notifications from **Admin → Notifications** in the UI. Webhook URLs are stored in SQLite; there are no environment variables for notification delivery.
+Configure notifications from **Admin → Notifications** in the UI. The settings are stored in SQLite, with SMTP passwords, bot tokens and ntfy tokens encrypted; there are no environment variables for notification delivery.
 
 - **Master switch** turns delivery on or off for all channels.
-- **Per channel** (Slack, Microsoft Teams, Discord, **Custom webhook**): webhook URL, enable/disable, and event filters.
+- **Per channel** (Email, Telegram, ntfy, Slack, Microsoft Teams, Discord, **Custom webhook**): enable/disable, and event filters.
 - **Custom webhook** — POST JSON to any HTTPS endpoint (PagerDuty, n8n, Zapier, your own service). Set a display name and webhook URL in the UI.
-- **Event types** (chosen per channel): container actions (start/stop/restart/delete), security events (blocked or failed actions), admin actions (password reset, log export), intelligent alerts, and DockLog version updates.
-- **Email (SMTP)** is planned; the UI lists it as coming soon.
+- **Event types** (chosen per channel): container actions (start/stop/restart/delete), security events (blocked or failed actions), admin actions (password reset, log export), intelligent alerts, and newer versions of DockLog and of your images.
+- **Email** uses your SMTP server: TLS on port 465, STARTTLS elsewhere. **Telegram** needs a bot from @BotFather and a chat ID. **ntfy** works with ntfy.sh and your own server.
 
 **Custom webhook JSON payloads** (`Content-Type: application/json`):
 

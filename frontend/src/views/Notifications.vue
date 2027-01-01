@@ -11,7 +11,7 @@
             <h1>Notifications</h1>
           </div>
           <p class="page-hero-sub">
-            Route DockLog alerts to Slack, Teams, Discord, or any HTTPS webhook. Each channel has its own URL and event filters.
+            Send DockLog alerts by email, Telegram, ntfy, Slack, Teams, Discord, or any HTTPS webhook. Each channel has its own event filters.
           </p>
         </div>
         <div class="page-hero-stats">
@@ -62,7 +62,7 @@
                 Delivery enabled for live alerts
               </li>
               <li :class="{ ok: activeChannelCount > 0 }">
-                At least one channel with a webhook
+                At least one channel
               </li>
               <li :class="{ ok: eventRouteCount > 0 }">
                 At least one channel routing events
@@ -130,11 +130,11 @@
           </div>
 
           <div v-if="channelForms[channelType.type]?.clear" class="clear-pending-banner">
-            <span>Webhook will be removed when you save.</span>
+            <span>This channel will be removed when you save.</span>
             <button type="button" class="text-link" @click="toggleRemove(channelType.type)">Undo</button>
           </div>
 
-          <div v-if="isConfigured(channelType.type) && !channelForms[channelType.type]?.clear" class="stored-url">
+          <div v-if="isWebhook(channelType) && isConfigured(channelType.type) && !channelForms[channelType.type]?.clear" class="stored-url">
             <div class="stored-url-head">
               <span class="stored-label">Saved webhook</span>
               <button
@@ -210,8 +210,8 @@
               :type="field.secret ? 'password' : 'text'"
               class="premium-input"
               :class="{ invalid: fieldError(channelType.type, field.key) }"
-              :placeholder="field.placeholder"
-              autocomplete="off"
+              :placeholder="field.secret && channelType.stored?.config_masked?.[field.key] ? 'Saved. Leave empty to keep it.' : field.placeholder"
+              :autocomplete="field.secret ? 'new-password' : 'off'"
               @input="touch()"
               @blur="markTouched(channelType.type, field.key)"
             />
@@ -225,8 +225,10 @@
             (PagerDuty, n8n, Zapier, your own service).
           </p>
 
+          <p v-if="SETUP_HINTS[channelType.kind]" class="hint">{{ SETUP_HINTS[channelType.kind] }}</p>
+
           <button
-            v-if="channelType.kind !== 'custom'"
+            v-if="channelType.kind !== 'custom' && isWebhook(channelType)"
             type="button"
             class="text-link"
             @click="openGuideModal(channelType.kind)"
@@ -312,7 +314,7 @@
             </button>
           </div>
           <p v-if="canTestChannel(channelType.type) && dirty" class="hint warn">
-            Save settings before testing so DockLog uses the latest webhook URL.
+            Save settings before testing so DockLog uses the latest values.
           </p>
         </div>
 
@@ -423,6 +425,7 @@ import {
 } from "../services/notificationService";
 import { apiErrorMessage } from "../utils/authSession";
 import {
+  channelHasWebhook,
   channelStatus,
   countActiveChannels,
   countEventRoutes,
@@ -579,16 +582,21 @@ const fieldError = (type, field) => {
   return validation.value.fieldErrors[type]?.[field] || "";
 };
 
-const channelHasWebhook = (type) => {
+const isWebhook = (channelType) => (channelType.config_fields || []).some((f) => f.key === "webhook_url");
+
+const SETUP_HINTS = {
+  email: "Port 465 uses TLS from the start. On other ports DockLog switches to TLS if the server offers it, and never sends the password without it. Leave the user name empty if your server needs no sign-in.",
+  telegram: "Write to @BotFather in Telegram, send /newbot and copy the token. Then send your bot a message, or add it to a group. @userinfobot tells you your own chat ID.",
+  ntfy: "Subscribe to the same topic in the ntfy app. On ntfy.sh anyone who knows the topic can read it, so choose a name that is hard to guess.",
+};
+
+const canSend = (type) => {
   const ct = channelTypes.value.find((c) => c.type === type);
-  const entry = channelForms[type];
-  if (!ct || !entry || entry.clear) return false;
-  const hasNew = (ct.config_fields || []).some((f) => (entry.config[f.key] || "").trim());
-  return isConfigured(type) || hasNew;
+  return Boolean(ct) && channelHasWebhook(ct, channelForms[type], isConfigured, type);
 };
 
 const canTestChannel = (type) =>
-  channelForms[type]?.enabled && channelHasWebhook(type) && !dirty.value;
+  channelForms[type]?.enabled && canSend(type) && !dirty.value;
 
 const configurationState = computed(() => {
   if (channelIssues.value.length > 0 || (form.enabled && !validation.value.ready)) return { label: "Fix", tone: "warning" };
@@ -601,7 +609,7 @@ const statusLabel = (channelType) => {
   const map = {
     active: "Active",
     paused: "Paused",
-    incomplete: "Needs URL",
+    incomplete: isWebhook(channelType) ? "Needs URL" : "Not complete",
     "no-events": "No events",
     disconnected: "Not set up",
   };
@@ -639,7 +647,8 @@ const resetChannelForms = () => {
       notify_version_updates: existing?.events?.notify_version_updates ?? false,
     };
     for (const field of channelType.config_fields || []) {
-      entry.config[field.key] = "";
+      // The values that are no secret can be edited.
+      entry.config[field.key] = isWebhook(channelType) || field.secret ? "" : existing?.config_masked?.[field.key] || "";
     }
   }
   savedSnapshot.value = snapshot();
@@ -775,10 +784,10 @@ const clearWebhookUrl = async (type) => {
   try {
     const data = await saveNotificationSettings(buildPayload());
     applySettingsResponse(data);
-    showToast("Webhook cleared", `${channelType.label} integration removed`, "success");
+    showToast("Channel removed", `${channelType.label} integration removed`, "success");
   } catch (e) {
     entry.clear = false;
-    showToast("Clear failed", apiErrorMessage(e, "Failed to clear webhook"), "error");
+    showToast("Clear failed", apiErrorMessage(e, "Failed to remove the channel"), "error");
   } finally {
     clearing.value = false;
   }

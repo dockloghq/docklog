@@ -94,6 +94,9 @@ func (s *NotificationService) deliverAlertWithRetry(channelType string, config m
 }
 
 func (s *NotificationService) deliverAlert(channelType string, config map[string]string, alert models.AlertNotification) error {
+	if directChannel(channelType) {
+		return s.sendPlain(channelType, config, alertMessage(alert))
+	}
 	webhookURL := config["webhook_url"]
 	switch channelType {
 	case models.ChannelTypeSlack:

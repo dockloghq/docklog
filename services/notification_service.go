@@ -62,14 +62,29 @@ var channelCatalog = []models.NotificationChannelTypeInfo{
 		},
 	},
 	{
-		Type: models.ChannelTypeEmail, Label: "Email", Description: "SMTP delivery (coming soon)", Available: false,
+		Type: models.ChannelTypeEmail, Label: "Email", Description: "Your SMTP server", Available: true,
 		ConfigFields: []models.NotificationChannelField{
-			{Key: "smtp_host", Label: "SMTP host", Placeholder: "smtp.example.com"},
-			{Key: "smtp_port", Label: "SMTP port", Placeholder: "587"},
-			{Key: "smtp_user", Label: "SMTP username", Placeholder: "notifications@example.com"},
-			{Key: "smtp_password", Label: "SMTP password", Secret: true},
-			{Key: "from_address", Label: "From address", Placeholder: "docklog@example.com"},
-			{Key: "to_addresses", Label: "Recipients", Placeholder: "ops@example.com"},
+			{Key: "smtp_host", Label: "SMTP server", Placeholder: "smtp.example.com", Required: true},
+			{Key: "smtp_port", Label: "Port", Placeholder: "587"},
+			{Key: "smtp_user", Label: "User name", Placeholder: "notifications@example.com"},
+			{Key: "smtp_password", Label: "Password", Secret: true},
+			{Key: "from_address", Label: "From", Placeholder: "docklog@example.com", Required: true},
+			{Key: "to_addresses", Label: "To", Placeholder: "ops@example.com, me@example.com", Required: true},
+		},
+	},
+	{
+		Type: models.ChannelTypeTelegram, Label: "Telegram", Description: "Messages from your own bot", Available: true,
+		ConfigFields: []models.NotificationChannelField{
+			{Key: "bot_token", Label: "Bot token", Secret: true, Placeholder: "123456789:AA...", Required: true},
+			{Key: "chat_id", Label: "Chat ID", Placeholder: "123456789, -100123456789 or @channel", Required: true},
+		},
+	},
+	{
+		Type: models.ChannelTypeNtfy, Label: "ntfy", Description: "Push messages from ntfy.sh or your own server", Available: true,
+		ConfigFields: []models.NotificationChannelField{
+			{Key: "topic", Label: "Topic", Placeholder: "docklog-8f3k2m", Required: true},
+			{Key: "server_url", Label: "Server", Placeholder: defaultNtfyServer},
+			{Key: "access_token", Label: "Access token", Secret: true, Placeholder: "Only if the topic is protected"},
 		},
 	},
 }
@@ -236,7 +251,11 @@ func (s *NotificationService) UpdateSettings(req models.NotificationsUpdateReque
 		if channelUpdate.Enabled && s.channelIsConfigured(channelUpdate.Type, config) && !eventsFromConfig(config).AnyEnabled() {
 			return models.NotificationsPublicResponse{}, fmt.Errorf("%s: select at least one event type", name)
 		}
-		if err := s.repo.SaveChannel(channelID(existing), channelUpdate.Type, name, channelUpdate.Enabled, config); err != nil {
+		sealed, err := sealChannelSecrets(channelUpdate.Type, config)
+		if err != nil {
+			return models.NotificationsPublicResponse{}, fmt.Errorf("save channel: %w", err)
+		}
+		if err := s.repo.SaveChannel(channelID(existing), channelUpdate.Type, name, channelUpdate.Enabled, sealed); err != nil {
 			return models.NotificationsPublicResponse{}, fmt.Errorf("save channel: %w", err)
 		}
 	}
@@ -292,7 +311,7 @@ func (s *NotificationService) TestNotification(req models.NotificationTestReques
 		ready = append(ready, channel)
 	}
 	if len(ready) == 0 {
-		return fmt.Errorf("no configured notification channels to test. Save a webhook URL first")
+		return fmt.Errorf("no configured notification channels to test. Save one first")
 	}
 
 	var errs []string
@@ -391,7 +410,7 @@ func (s *NotificationService) validateDeliveryReady(enabled bool) error {
 			return nil
 		}
 	}
-	return fmt.Errorf("enable at least one notification channel with a webhook URL before turning notifications on")
+	return fmt.Errorf("enable at least one notification channel before turning notifications on")
 }
 
 func (s *NotificationService) validateChannelEventPreferences(enabled bool) error {
@@ -593,6 +612,9 @@ func (s *NotificationService) mergeChannelUpdate(existing *models.NotificationCh
 	for key, value := range update.Config {
 		if value = strings.TrimSpace(value); value != "" {
 			next[key] = value
+		} else if directChannel(update.Type) && !info.Secret(key) {
+			// The editor shows these values, so an empty one was emptied.
+			delete(next, key)
 		}
 	}
 	if err := s.validateChannelConfig(update.Type, next); err != nil {
@@ -612,6 +634,9 @@ func (s *NotificationService) validateChannelConfig(channelType string, config m
 	}
 	if !info.Available {
 		return fmt.Errorf("%s is not available yet", info.Label)
+	}
+	if err := validateDirectChannel(channelType, config); err != nil {
+		return fmt.Errorf("%s: %w", info.Label, err)
 	}
 	for _, field := range info.ConfigFields {
 		if field.Key == "webhook_url" {
@@ -634,11 +659,15 @@ func (s *NotificationService) channelIsConfigured(channelType string, config map
 		return false
 	}
 	for _, field := range info.ConfigFields {
-		if strings.TrimSpace(config[field.Key]) != "" {
+		filled := strings.TrimSpace(config[field.Key]) != ""
+		if field.Required && !filled {
+			return false
+		}
+		if !field.Required && filled && !directChannel(channelType) {
 			return true
 		}
 	}
-	return false
+	return directChannel(channelType)
 }
 
 func (s *NotificationService) maskChannelConfig(channelType string, config map[string]string) map[string]string {
@@ -652,7 +681,9 @@ func (s *NotificationService) maskChannelConfig(channelType string, config map[s
 		if value == "" {
 			continue
 		}
-		if field.Secret {
+		if field.Secret && directChannel(channelType) {
+			masked[field.Key] = "••••••••"
+		} else if field.Secret {
 			masked[field.Key] = maskSecretValue(value)
 		} else {
 			masked[field.Key] = value
@@ -680,7 +711,19 @@ func (s *NotificationService) resolveTestTargets(channels []models.NotificationC
 	return targets
 }
 
+// directChannel reports whether a channel is no webhook.
+func directChannel(channelType string) bool {
+	switch channelType {
+	case models.ChannelTypeEmail, models.ChannelTypeTelegram, models.ChannelTypeNtfy:
+		return true
+	}
+	return false
+}
+
 func (s *NotificationService) deliver(channelType string, config map[string]string, event models.AuditNotificationEvent) error {
+	if directChannel(channelType) {
+		return s.sendPlain(channelType, config, auditMessage(event))
+	}
 	webhookURL := strings.TrimSpace(config["webhook_url"])
 	switch channelType {
 	case models.ChannelTypeSlack:
@@ -720,7 +763,7 @@ func (s *NotificationService) postWebhook(url string, payload map[string]interfa
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := s.httpClient.Do(req)
 	if err != nil {
-		return err
+		return withoutAddress(err) // the address of a webhook is a secret
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
@@ -741,7 +784,7 @@ func parseChannelConfig(configJSON string) (map[string]string, error) {
 	for key, value := range raw {
 		switch typed := value.(type) {
 		case string:
-			config[key] = typed
+			config[key] = openChannelSecret(key, typed)
 		case bool:
 			config[key] = boolConfigValue(typed)
 		case float64:

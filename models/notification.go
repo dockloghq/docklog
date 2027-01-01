@@ -6,6 +6,8 @@ const (
 	ChannelTypeDiscord = "discord"
 	ChannelTypeCustom  = "custom"
 	ChannelTypeEmail   = "email"
+	ChannelTypeTelegram = "telegram"
+	ChannelTypeNtfy     = "ntfy"
 )
 
 type NotificationPreferences struct {
@@ -42,6 +44,8 @@ type NotificationChannelField struct {
 	Label       string `json:"label"`
 	Secret      bool   `json:"secret"`
 	Placeholder string `json:"placeholder"`
+	// Required fields must be filled in before the channel works.
+	Required bool `json:"required,omitempty"`
 }
 
 type NotificationEventTypeInfo struct {
@@ -105,4 +109,14 @@ type AuditNotificationEvent struct {
 type NotificationTestRequest struct {
 	Target    string `json:"target"`
 	ChannelID int64  `json:"channel_id"`
+}
+
+// Secret reports whether a field of this channel type must not be shown.
+func (t NotificationChannelTypeInfo) Secret(key string) bool {
+	for _, field := range t.ConfigFields {
+		if field.Key == key {
+			return field.Secret
+		}
+	}
+	return false
 }
