@@ -148,7 +148,7 @@ func notificationEventCatalog() []models.NotificationEventTypeInfo {
 		},
 		models.NotificationEventTypeInfo{
 			Key: configKeyNotifyVersion, Label: "Version updates",
-			Description: "A newer DockLog image version is available on Docker Hub",
+			Description: "A newer version of DockLog, or a newer image for one of your containers",
 		},
 	)
 	return catalog
@@ -508,7 +508,7 @@ func eventMatchesChannel(events models.NotificationChannelEvents, event models.A
 	if adminActions[strings.ToLower(action)] {
 		return events.NotifyAdminActions
 	}
-	if action == "version_update" {
+	if action == "version_update" || action == "image_updates" {
 		return events.NotifyVersionUpdates
 	}
 	healthActions := map[string]bool{"health_check_failed": true, "health_check_recovered": true}
@@ -903,6 +903,8 @@ func notificationPresentation(event models.AuditNotificationEvent) (title, color
 	switch action {
 	case "health_check_failed":
 		title = fmt.Sprintf("Health check failed: %s", event.Resource)
+	case "image_updates":
+		title = "Image updates available"
 	case "health_check_recovered":
 		title = fmt.Sprintf("Health check recovered: %s", event.Resource)
 	default:

@@ -609,6 +609,8 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 	})
 
 	updateCache := newContainerUpdateCache()
+	s.updates = &updateOverview{cli: cli, cache: updateCache}
+	s.registerUpdateRoutes(r, s.updates)
 
 	r.GET("/containers/:id/update-status", func(c echo.Context) error {
 		id := c.Param("id")

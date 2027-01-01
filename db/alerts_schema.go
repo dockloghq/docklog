@@ -60,6 +60,12 @@ func migrateAlertsSchema() error {
 		reason TEXT NOT NULL DEFAULT '',
 		created_by TEXT NOT NULL DEFAULT ''
 	);
+	CREATE TABLE IF NOT EXISTS image_update_notices (
+		host TEXT NOT NULL,
+		container TEXT NOT NULL,
+		digest TEXT NOT NULL,
+		PRIMARY KEY (host, container)
+	);
 	CREATE INDEX IF NOT EXISTS idx_alert_deliveries_history ON alert_deliveries(alert_history_id);
 	`
 	if _, err := DB.Exec(schema); err != nil {

@@ -105,6 +105,8 @@
             </button>
           </div>
 
+          <router-link to="/updates" class="refresh-btn" title="Containers with a newer image">Updates</router-link>
+
           <button type="button" class="refresh-btn" @click="fetchContainers" :disabled="loading">
             <svg
               viewBox="0 0 24 24"
@@ -506,6 +508,7 @@ const filters = computed(() => [
   color: var(--text-main);
   font-size: 0.76rem;
   font-weight: 700;
+  text-decoration: none;
   cursor: pointer;
   transition: all 0.15s ease;
 }

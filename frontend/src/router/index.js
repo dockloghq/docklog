@@ -27,6 +27,12 @@ const routes = [
     meta: { requiresAuth: true, layout: 'main', title: 'Container Management', requiresDocker: true }
   },
   {
+    path: '/updates',
+    name: 'Updates',
+    component: () => import('../views/Updates.vue'),
+    meta: { requiresAuth: true, layout: 'main', title: 'Image Updates', requiresDocker: true }
+  },
+  {
     path: '/compose',
     name: 'Compose',
     component: () => import('../views/Compose.vue'),

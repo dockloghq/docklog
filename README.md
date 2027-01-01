@@ -184,6 +184,7 @@ When connected to a Docker Engine in Swarm mode:
 - **Docker Storage & Prune** (`Settings → Docker Storage`): Inspect `docker system df` (Images, Containers, Volumes, Build Cache), run **Safe Cleanup (No Volumes)**, **Images Only**, **Volumes Only**, **Unused Networks**, or **Prune All Unused**, and delete individual images, volumes, or networks in the Resource Explorer.
 - **Dynamic Container Columns & Live I/O**: Customize visible columns (`CPU`, `Memory`, `Uptime`, `Network`, `Disk I/O`, `Ports`, `Created`, `Status`) with real-time WebSocket stats, limits, and 1-minute averages.
 - **Live Processes (`docker top`), Pull & Recreate**: Inspect running container processes, check registry digests, pull newer images, and recreate containers directly from Container Details.
+- **Update overview** (`Containers → Updates`): One list of every container with a newer image, on all hosts, with an Update button. Checked once a day; turn on "Version updates" for a notification channel to be told.
 - **In-App Self-Update** (`Settings → About DockLog`): Update DockLog to the latest image with automatic container rollback on failure.
 
 ## ☸️ Kubernetes (optional)
@@ -324,6 +325,7 @@ Google sends no username, so set `OIDC_USERNAME_CLAIM=email`. With a public prov
 | `ALLOW_COMPOSE`      | Let administrators open, edit and deploy Compose files. This is full access to the server               | `false`                       |
 | `COMPOSE_STACKS_DIR` | Where the files of stacks made in DockLog are kept. Must be in a volume                                  | `compose_stacks` next to the database |
 | `EXCLUDE_CONTAINERS` | Comma-separated container names to hide from the dashboard                                              | _(empty)_                     |
+| `UPDATE_CHECK_INTERVAL`       | How often to look for newer images of all containers, such as `12h`; `off` to never do it by itself | `24h` |
 | `HOST_PROC`          | Host `/proc` mount path for real host CPU/RAM stats inside Docker (e.g. `/host/proc`)                   | auto (`/host/proc` if mounted) |
 
 The DockLog container itself is **always hidden** (matched by name `docklog` or image containing `docklog`).

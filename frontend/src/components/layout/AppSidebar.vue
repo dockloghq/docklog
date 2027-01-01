@@ -93,7 +93,7 @@
         v-if="dockerEnabled()"
         to="/containers"
         class="nav-link"
-        :class="{ active: route.path === '/containers' || route.path.startsWith('/containers/') }"
+        :class="{ active: route.path === '/containers' || route.path.startsWith('/containers/') || route.path === '/updates' }"
         :data-tooltip="isSidebarCollapsed ? 'Containers' : null"
       >
         <svg

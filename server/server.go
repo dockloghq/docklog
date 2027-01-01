@@ -29,6 +29,8 @@ type Server struct {
 	deps Deps
 	// logArchive is nil unless LOG_ARCHIVE is on.
 	logArchive *logarchive.Store
+	// updates is nil without Docker.
+	updates *updateOverview
 }
 
 func (s *Server) Echo() *echo.Echo {
@@ -155,7 +157,11 @@ func (s *Server) Run(rt cli.Runtime) error {
 		s.registerK8sLogRoutes(api)
 	}
 	s.registerUserRoutes(api)
-	s.registerHostRoutes(api, hosts.NewList(fromEnv))
+	others := hosts.NewList(fromEnv)
+	s.registerHostRoutes(api, others)
+	if s.updates != nil {
+		s.watchUpdates(s.updates, others)
+	}
 	s.registerAdminRoutes(api)
 	s.registerWebSocketRoutes()
 	if config.DockerEnabled() {

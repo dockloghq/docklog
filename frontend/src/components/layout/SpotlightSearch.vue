@@ -591,6 +591,7 @@ const allNavigationPages = computed(() => {
   const pages = [
     { name: "Dashboard", desc: "Fleet overview & system metrics", path: "/dashboard", iconType: "dashboard", keywords: "home overview fleet stats" },
     { name: "Containers", desc: "Manage Docker containers", path: "/containers", iconType: "containers", keywords: "docker containers list manage" },
+    { name: "Image updates", desc: "Containers with a newer image", path: "/updates", iconType: "containers", keywords: "update upgrade newer version pull" },
   ];
 
   if (dockerEnabled()) {
