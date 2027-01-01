@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
-	"os"
 	"sync"
 	"time"
 
@@ -40,10 +39,6 @@ type AlertEngine struct {
 }
 
 func NewAlertEngine(repo *repositories.AlertRepository, notifications *NotificationService) *AlertEngine {
-	host, _ := os.Hostname()
-	if host == "" {
-		host = "docker-host"
-	}
 	engine := &AlertEngine{
 		repo:                  repo,
 		notifications:         notifications,
@@ -53,7 +48,7 @@ func NewAlertEngine(repo *repositories.AlertRepository, notifications *Notificat
 		sharedK8sEventTracker: newOccurrenceTracker(),
 		recoveryState:         make(map[string]pendingRecovery),
 		metricTracker:         newMetricBreachTracker(),
-		host:                  host,
+		host:                  fallbackHostName(),
 	}
 	go engine.runDeliveryWorkers(2)
 	return engine
@@ -219,6 +214,19 @@ func (e *AlertEngine) CreateFromTemplate(ruleKey string, channelIDs []int64) (mo
 	return models.AlertRulePublic{}, fmt.Errorf("unknown template %q", ruleKey)
 }
 
+// HostName is how alerts call the host that this DockLog runs on.
+func (e *AlertEngine) HostName() string {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	return e.host
+}
+
+func (e *AlertEngine) SetHostName(name string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.host = name
+}
+
 func (e *AlertEngine) TestRule(ruleID int64) error {
 	rule, err := e.repo.GetRule(ruleID)
 	if err != nil {
@@ -230,7 +238,7 @@ func (e *AlertEngine) TestRule(ruleID int64) error {
 	}
 	alert := models.AlertNotification{
 		RuleID: rule.RuleKey, Severity: rule.Severity, Container: "sample-container",
-		Host: e.host, Source: rule.SourceType,
+		Host: e.HostName(), Source: rule.SourceType,
 		Message: fmt.Sprintf("Test alert for rule %s", rule.Name),
 		Timestamp: time.Now().UTC(), URL: "/containers/sample-container/logs",
 		Metadata: map[string]interface{}{"test": true},
@@ -260,7 +268,7 @@ func suppressionMessage(alert models.AlertNotification) string {
 
 func (e *AlertEngine) tryFire(rule models.AlertRule, alert models.AlertNotification) {
 	if alert.Host == "" {
-		alert.Host = e.host
+		alert.Host = e.HostName()
 	}
 	if alert.Timestamp.IsZero() {
 		alert.Timestamp = time.Now().UTC()

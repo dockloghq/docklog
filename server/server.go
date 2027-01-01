@@ -105,6 +105,7 @@ func (s *Server) Run(rt cli.Runtime) error {
 			s.deps.Docker = cli
 		}
 
+		services.StartHostNaming(s.deps.Docker, s.deps.Alerts)
 		services.StartHealthMonitor(s.deps.Docker, audit.Log, s.deps.Alerts)
 		services.StartContainerEventMonitor(s.deps.Docker, audit.Log, s.deps.Alerts)
 		services.StartLogAlertMonitor(s.deps.Docker, s.deps.Alerts)

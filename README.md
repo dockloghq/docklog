@@ -253,7 +253,7 @@ On the main DockLog:
 | `DOCKLOG_HOSTS`               | The other hosts, such as `nas=http://10.0.0.5:8000,vps=https://docklog.example.com`      | _(empty)_ |
 | `DOCKLOG_HOSTS_SECRET`        | The secret of the other hosts                                                           | _(empty)_ |
 | `DOCKLOG_HOSTS_SECRET_<NAME>` | A separate secret for one host. In the name, use capitals, and `_` for `-` and `.`       | _(empty)_ |
-| `DOCKLOG_HOST_NAME`           | What to call the host of the main DockLog                                               | `local`   |
+| `DOCKLOG_HOST_NAME`           | What to call this host, in the host list of the main DockLog and in alerts               | `local`, in alerts the name Docker reports |
 
 - Secrets saved in the settings are encrypted with `SECRET_KEY`. If you change that key, enter them again.
 - Pick a host in the header, or turn on **All hosts** in the container list to see everything at once.

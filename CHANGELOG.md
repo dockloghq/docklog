@@ -17,6 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Compose files**: With `ALLOW_COMPOSE=true`, administrators can open, edit and deploy the Compose file of a stack, and make new stacks. DockLog checks the file before it replaces the old one, keeps `.env` files and relative folders working, and needs no extra mounts. The image now contains the Docker CLI and Compose.
 - **Add hosts in Settings**: Administrators can add, test, edit and remove other Docker hosts under Settings > Hosts, without editing the Compose file or restarting. DockLog makes the secret and gives the command for the other server. Hosts in `DOCKLOG_HOSTS` keep working.
 
+### 🐛 Fixes
+- **Host name in alerts**: Alerts name the real Docker host, or `DOCKLOG_HOST_NAME`, instead of the container ID of DockLog.
+
 ---
 
 ## [1.2.0] - Unreleased
