@@ -19,6 +19,7 @@ const (
 
 	AlertStatusFired      = "fired"
 	AlertStatusSuppressed = "suppressed"
+	AlertStatusMuted      = "muted"
 	AlertStatusRecovered  = "recovered"
 	AlertStatusDelivered  = "delivered"
 	AlertStatusFailed     = "failed"
@@ -160,4 +161,17 @@ type AlertsPublicResponse struct {
 
 type AlertTestRequest struct {
 	RuleID int64 `json:"rule_id"`
+}
+
+// AlertMute holds back the alerts of matching containers for a time.
+type AlertMute struct {
+	ID int64 `json:"id"`
+	// Target is a container name or a pattern with *. A lone * means all.
+	Target string `json:"target"`
+	// StartsAt and EndsAt are Unix times in seconds. EndsAt 0 means until the
+	// mute is removed.
+	StartsAt  int64  `json:"starts_at"`
+	EndsAt    int64  `json:"ends_at"`
+	Reason    string `json:"reason"`
+	CreatedBy string `json:"created_by"`
 }

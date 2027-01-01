@@ -272,3 +272,40 @@ func EncodeChannelIDs(ids []int64) string {
 	data, _ := json.Marshal(ids)
 	return string(data)
 }
+
+func (r *AlertRepository) ListMutes() ([]models.AlertMute, error) {
+	rows, err := db.DB.Query(`SELECT id, target, starts_at, ends_at, reason, created_by FROM alert_mutes ORDER BY starts_at, id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	mutes := []models.AlertMute{}
+	for rows.Next() {
+		var m models.AlertMute
+		if err := rows.Scan(&m.ID, &m.Target, &m.StartsAt, &m.EndsAt, &m.Reason, &m.CreatedBy); err != nil {
+			return nil, err
+		}
+		mutes = append(mutes, m)
+	}
+	return mutes, rows.Err()
+}
+
+func (r *AlertRepository) InsertMute(m models.AlertMute) (int64, error) {
+	res, err := db.DB.Exec(`INSERT INTO alert_mutes (target, starts_at, ends_at, reason, created_by) VALUES (?, ?, ?, ?, ?)`,
+		m.Target, m.StartsAt, m.EndsAt, m.Reason, m.CreatedBy)
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
+func (r *AlertRepository) DeleteMute(id int64) error {
+	_, err := db.DB.Exec(`DELETE FROM alert_mutes WHERE id = ?`, id)
+	return err
+}
+
+// DeleteMutesEndedBefore clears mutes that are over.
+func (r *AlertRepository) DeleteMutesEndedBefore(unix int64) error {
+	_, err := db.DB.Exec(`DELETE FROM alert_mutes WHERE ends_at > 0 AND ends_at < ?`, unix)
+	return err
+}

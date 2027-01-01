@@ -52,6 +52,14 @@ func migrateAlertsSchema() error {
 		created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 		FOREIGN KEY (alert_history_id) REFERENCES alert_history(id)
 	);
+	CREATE TABLE IF NOT EXISTS alert_mutes (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		target TEXT NOT NULL,
+		starts_at INTEGER NOT NULL,
+		ends_at INTEGER NOT NULL DEFAULT 0,
+		reason TEXT NOT NULL DEFAULT '',
+		created_by TEXT NOT NULL DEFAULT ''
+	);
 	CREATE INDEX IF NOT EXISTS idx_alert_deliveries_history ON alert_deliveries(alert_history_id);
 	`
 	if _, err := DB.Exec(schema); err != nil {

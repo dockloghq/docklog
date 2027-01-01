@@ -30,6 +30,15 @@
               <span>History</span>
               <span class="pill-count">{{ historyLoaded ? history.length : 0 }}</span>
             </button>
+            <button
+              type="button"
+              class="filter-pill"
+              :class="{ active: tab === 'mutes' }"
+              @click="tab = 'mutes'"
+            >
+              <span>Muted</span>
+              <span class="pill-count">{{ mutes.length }}</span>
+            </button>
           </div>
 
           <div class="status-pills">
@@ -51,7 +60,7 @@
             </option>
           </select>
 
-          <div class="search-box">
+          <div v-if="tab !== 'mutes'" class="search-box">
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
               <circle cx="11" cy="11" r="8"></circle>
               <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
@@ -93,7 +102,7 @@
             </button>
           </div>
 
-          <button type="button" class="new-rule-btn" @click="openCreate">
+          <button v-if="tab !== 'mutes'" type="button" class="new-rule-btn" @click="openCreate">
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5">
               <line x1="12" y1="5" x2="12" y2="19" />
               <line x1="5" y1="12" x2="19" y2="12" />
@@ -119,6 +128,8 @@
           :page-size="pageSize"
         />
       </template>
+
+      <AlertMutes v-else-if="tab === 'mutes'" :mutes="mutes" @changed="loadMutes" />
 
       <!-- History Tab -->
       <template v-else>
@@ -193,10 +204,11 @@
 <script setup>
 import { computed, onMounted, ref, watch } from "vue";
 import { showToast, kubernetesEnabled } from "../utils/sharedState";
-import { fetchAlertHistory, fetchAlerts, fetchNotifications } from "../services/alertService";
+import { fetchAlertHistory, fetchAlerts, fetchMutes, fetchNotifications } from "../services/alertService";
 import { buildPaginationPages } from "../utils/sharedState";
 import AlertRules from "./alerts/AlertRules.vue";
 import AlertHistory from "./alerts/AlertHistory.vue";
+import AlertMutes from "./alerts/AlertMutes.vue";
 import AlertRuleEditor from "./alerts/AlertRuleEditor.vue";
 
 const loading = ref(true);
@@ -210,6 +222,7 @@ const currentPage = ref(1);
 const pageSize = ref(10);
 const rules = ref([]);
 const history = ref([]);
+const mutes = ref([]);
 
 const filteredRules = computed(() => {
   let list = rules.value;
@@ -241,9 +254,10 @@ const filteredHistory = computed(() => {
   );
 });
 
-const activeTotalCount = computed(() =>
-  tab.value === 'rules' ? filteredRules.value.length : filteredHistory.value.length,
-);
+const activeTotalCount = computed(() => {
+  if (tab.value === 'mutes') return 0;
+  return tab.value === 'rules' ? filteredRules.value.length : filteredHistory.value.length;
+});
 
 const activeTotalPages = computed(() =>
   Math.max(1, Math.ceil(activeTotalCount.value / pageSize.value)),
@@ -307,6 +321,14 @@ async function load() {
   }
 }
 
+async function loadMutes() {
+  try {
+    mutes.value = await fetchMutes();
+  } catch (err) {
+    showToast('Could not load muted containers', err.message, 'error');
+  }
+}
+
 async function openHistory() {
   tab.value = 'history';
   historyLoading.value = true;
@@ -331,7 +353,10 @@ function editRule(rule) {
   editorOpen.value = true;
 }
 
-onMounted(load);
+onMounted(() => {
+  load();
+  loadMutes();
+});
 </script>
 
 <style scoped src="./alerts/alerts.css"></style>

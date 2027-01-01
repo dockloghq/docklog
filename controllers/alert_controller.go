@@ -28,6 +28,9 @@ func (ac *AlertController) RegisterRoutes(admin *echo.Group) {
 	admin.POST("/alerts/templates/:ruleKey", ac.CreateFromTemplate)
 	admin.POST("/alerts/test", ac.Test)
 	admin.GET("/alerts/history", ac.History)
+	admin.GET("/alerts/mutes", ac.ListMutes)
+	admin.POST("/alerts/mutes", ac.CreateMute)
+	admin.DELETE("/alerts/mutes/:id", ac.DeleteMute)
 	admin.GET("/alerts/history/:id/deliveries", ac.Deliveries)
 }
 
@@ -154,4 +157,43 @@ func (ac *AlertController) Deliveries(c echo.Context) error {
 		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "Failed to load deliveries"})
 	}
 	return c.JSON(http.StatusOK, deliveries)
+}
+
+func (ac *AlertController) ListMutes(c echo.Context) error {
+	return c.JSON(http.StatusOK, map[string]any{"mutes": ac.engine.Mutes()})
+}
+
+func (ac *AlertController) CreateMute(c echo.Context) error {
+	user, err := ac.sessionResolver(c)
+	if err != nil {
+		return err
+	}
+	var input models.AlertMute
+	if err := c.Bind(&input); err != nil {
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": "Invalid request body"})
+	}
+	input.CreatedBy = user.Username
+	mute, err := ac.engine.AddMute(input)
+	if err != nil {
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": err.Error()})
+	}
+	ac.auditLogger(user.ID, user.Username, "MUTE_ALERTS", mute.Target, "Success", "Alerts muted "+services.MutePeriod(mute))
+	return c.JSON(http.StatusCreated, mute)
+}
+
+func (ac *AlertController) DeleteMute(c echo.Context) error {
+	user, err := ac.sessionResolver(c)
+	if err != nil {
+		return err
+	}
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil {
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": "Invalid mute id"})
+	}
+	mute, err := ac.engine.RemoveMute(id)
+	if err != nil {
+		return c.JSON(http.StatusNotFound, map[string]string{"error": err.Error()})
+	}
+	ac.auditLogger(user.ID, user.Username, "UNMUTE_ALERTS", mute.Target, "Success", "Alerts are sent again")
+	return c.NoContent(http.StatusNoContent)
 }

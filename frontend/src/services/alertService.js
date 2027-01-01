@@ -69,3 +69,28 @@ export async function fetchNotifications() {
   if (!res.ok) throw new Error('Failed to load notification channels');
   return res.json();
 }
+
+export async function fetchMutes() {
+  const res = await apiFetch('/api/admin/alerts/mutes');
+  if (!res.ok) throw new Error('Failed to load muted containers');
+  return (await res.json()).mutes;
+}
+
+export async function createMute(mute) {
+  const res = await apiFetch('/api/admin/alerts/mutes', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(mute),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Failed to mute alerts');
+  return data;
+}
+
+export async function deleteMute(id) {
+  const res = await apiFetch(`/api/admin/alerts/mutes/${id}`, { method: 'DELETE' });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.error || 'Failed to remove the mute');
+  }
+}

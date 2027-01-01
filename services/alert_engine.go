@@ -35,7 +35,8 @@ type AlertEngine struct {
 	recoveryState      map[string]pendingRecovery
 	metricTracker      *metricBreachTracker
 
-	host string
+	host  string
+	mutes []models.AlertMute
 }
 
 func NewAlertEngine(repo *repositories.AlertRepository, notifications *NotificationService) *AlertEngine {
@@ -74,8 +75,13 @@ func (e *AlertEngine) Reload() error {
 	if err != nil {
 		return err
 	}
+	mutes, err := e.repo.ListMutes()
+	if err != nil {
+		return err
+	}
 	e.mu.Lock()
 	e.rules = rules
+	e.mutes = mutes
 	e.mu.Unlock()
 	return nil
 }
@@ -274,13 +280,18 @@ func (e *AlertEngine) tryFire(rule models.AlertRule, alert models.AlertNotificat
 		alert.Timestamp = time.Now().UTC()
 	}
 
-	allowed, reason := e.suppressor.allow(
-		rule.RuleKey, alert.Container, suppressionMessage(alert),
-		rule.CooldownMinutes, rule.MaxPerHour, rule.GroupWindowMinutes, alert.Recovery,
-	)
-	status := models.AlertStatusFired
-	if !allowed {
-		status = models.AlertStatusSuppressed
+	status, allowed, reason := models.AlertStatusMuted, false, "muted"
+	// A muted alert must not start a cooldown, or the first one after the mute
+	// would be lost too.
+	if !e.IsMuted(alert.Container) {
+		status = models.AlertStatusFired
+		allowed, reason = e.suppressor.allow(
+			rule.RuleKey, alert.Container, suppressionMessage(alert),
+			rule.CooldownMinutes, rule.MaxPerHour, rule.GroupWindowMinutes, alert.Recovery,
+		)
+		if !allowed {
+			status = models.AlertStatusSuppressed
+		}
 	}
 
 	metadataJSON, _ := json.Marshal(alert.Metadata)

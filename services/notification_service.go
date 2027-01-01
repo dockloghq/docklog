@@ -20,6 +20,8 @@ import (
 type NotificationService struct {
 	repo       *repositories.NotificationRepository
 	httpClient *http.Client
+	// Muted reports whether the messages about a container are held back.
+	Muted func(container string) bool
 
 	mu       sync.RWMutex
 	prefs    models.NotificationPreferences
@@ -327,6 +329,9 @@ func (s *NotificationService) DispatchAuditEvent(event models.AuditNotificationE
 		config.Debugf("Notifications: delivery off; skipped %s on %s", event.Action, event.Resource)
 		return
 	}
+	if s.Muted != nil && isContainerNews(event) && s.Muted(event.Resource) {
+		return
+	}
 	for _, channel := range s.activeChannels() {
 		ch := channel
 		go func() {
@@ -470,6 +475,16 @@ func (s *NotificationService) ConfiguredChannelIDs() []int64 {
 		ids = append(ids, channel.ID)
 	}
 	return ids
+}
+
+// isContainerNews reports whether the event says what happened to a container.
+// Refused attempts are about the user, so a mute does not hide them.
+func isContainerNews(event models.AuditNotificationEvent) bool {
+	switch strings.ToLower(strings.TrimSpace(event.Action)) {
+	case "start", "stop", "restart", "remove", "health_check_failed", "health_check_recovered":
+		return event.Status != "Forbidden"
+	}
+	return false
 }
 
 func eventMatchesChannel(events models.NotificationChannelEvents, event models.AuditNotificationEvent) bool {

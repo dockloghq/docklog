@@ -12,4 +12,5 @@ func initAlertModule() {
 	if err := alertEngine.Initialize(); err != nil {
 		panic(err)
 	}
+	notificationService.Muted = alertEngine.IsMuted
 }
