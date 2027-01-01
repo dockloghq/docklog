@@ -117,6 +117,7 @@ func (s *Server) registerSSORoutes(settings sso.Config) {
 		var refusal sso.Refusal
 		if errors.As(err, &refusal) {
 			log.Printf("SSO: refused %q (subject %q): %s", identity.Username, identity.Subject, refusal)
+			s.audit(0, identity.Username, "sign_in", "account", "Forbidden", "Single sign-on refused ("+string(refusal)+"), from "+c.RealIP())
 			return refuse(string(refusal))
 		}
 		if err != nil {
@@ -132,7 +133,7 @@ func (s *Server) registerSSORoutes(settings sso.Config) {
 		if !ok {
 			return jsonError(http.StatusUnauthorized, "The sign-in took too long. Please try again.")
 		}
-		return issueSession(c, userID)
+		return s.issueSession(c, userID, "single sign-on")
 	})
 }
 

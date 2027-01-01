@@ -407,13 +407,15 @@ func (rl *loginRateLimiter) IsLimited(key string, max int, window time.Duration)
 	return len(recent) >= max
 }
 
-func (rl *loginRateLimiter) RecordFailure(key string) {
+// RecordFailure counts a failed sign-in and returns how many there are now.
+func (rl *loginRateLimiter) RecordFailure(key string) int {
 	rl.mu.Lock()
 	defer rl.mu.Unlock()
 	if rl.attempts == nil {
 		rl.attempts = make(map[string][]time.Time)
 	}
 	rl.attempts[key] = append(rl.attempts[key], time.Now())
+	return len(rl.attempts[key])
 }
 
 func (rl *loginRateLimiter) Clear(key string) {

@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Compose page**: Shows every Compose stack with its services, on one or all hosts. Start, stop, restart, update or delete a whole stack. A user acts only on the containers they may see, with the same permissions as for a single container.
 - **Compose files**: With `ALLOW_COMPOSE=true`, administrators can open, edit and deploy the Compose file of a stack, and make new stacks. DockLog checks the file before it replaces the old one, keeps `.env` files and relative folders working, and needs no extra mounts. The image now contains the Docker CLI and Compose.
 - **Add hosts in Settings**: Administrators can add, test, edit and remove other Docker hosts under Settings > Hosts, without editing the Compose file or restarting. DockLog makes the secret and gives the command for the other server. Hosts in `DOCKLOG_HOSTS` keep working.
+- **Sign-ins in the audit log**: Successful and refused sign-ins are recorded with the address they came from. Refused ones go to channels that receive security events. A name that is no account is stored as "unknown", because people type passwords into the wrong field.
 
 ### 🐛 Fixes
 - **Host name in alerts**: Alerts name the real Docker host, or `DOCKLOG_HOST_NAME`, instead of the container ID of DockLog.
