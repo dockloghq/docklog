@@ -26,7 +26,7 @@
             </svg>
             <span>{{ versionStatusText }}</span>
           </button>
-          <span v-if="updateAvailable && appVersionClean" class="ver-pill mono">V{{ appVersionClean }}</span>
+          <span v-if="updateAvailable && displayVersion" class="ver-pill mono">V{{ displayVersion }}</span>
           <span v-if="updateAvailable && latestVersionClean" class="ver-pill-update mono">
             V{{ latestVersionClean }} AVAILABLE
           </span>

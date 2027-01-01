@@ -117,295 +117,45 @@
 
       <div class="resource-list tree-resource-list">
         <!-- DOCKER RUNTIME: STANDALONE DOCKER CONTAINERS ONLY -->
-        <template v-if="dockerEnabled() && activeRuntime === 'docker'">
-          <div class="tree-group all-containers-group">
-            <div
-              class="tree-group-header"
-              @click="allContainersCollapsed = !allContainersCollapsed"
-            >
-              <div class="header-main-side">
-                <svg
-                  class="chevron-arrow"
-                  :class="{ collapsed: allContainersCollapsed }"
-                  viewBox="0 0 24 24"
-                  width="12"
-                  height="12"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="3"
-                >
-                  <polyline points="6 9 12 15 18 9"></polyline>
-                </svg>
-                <!-- Cube / Package icon matching reference -->
-                <svg
-                  class="group-type-icon box-icon"
-                  viewBox="0 0 24 24"
-                  width="16"
-                  height="16"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                >
-                  <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
-                  <polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline>
-                  <line x1="12" y1="22.08" x2="12" y2="12"></line>
-                </svg>
-                <span class="group-title">All Containers</span>
-              </div>
-              <span class="group-count">{{ filteredStandaloneContainers.length }}</span>
-            </div>
-
-            <!-- Standalone Containers List -->
-            <div v-if="!allContainersCollapsed" class="tree-group-children">
-              <div
-                v-for="c in filteredStandaloneContainers"
-                :key="c.id"
-                class="tree-item container-item"
-                :class="{ active: isContainerVisible(c.id) }"
-                @click="toggleContainerStream(c.id)"
-                @mouseenter="handleContainerMouseEnter(c, $event)"
-                @mouseleave="handleContainerMouseLeave"
-              >
-                <div class="tree-item-icon-wrapper">
-                  <!-- Cylinder/Container database-style icon matching reference -->
-                  <svg
-                    class="item-icon container-cylinder-icon"
-                    viewBox="0 0 24 24"
-                    width="16"
-                    height="16"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="1.8"
-                  >
-                    <ellipse cx="12" cy="5" rx="9" ry="3"></ellipse>
-                    <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"></path>
-                    <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"></path>
-                  </svg>
-                  <span
-                    class="mini-status-dot"
-                    :class="c.state"
-                  ></span>
-                </div>
-                <span class="tree-item-name truncate">{{ c.name }}</span>
-              </div>
-
-              <div v-if="filteredStandaloneContainers.length === 0" class="empty-search-msg">
-                <p class="text-mute">No standalone containers</p>
-              </div>
-            </div>
-          </div>
-        </template>
+        <DockerLogTree
+          v-if="dockerEnabled() && activeRuntime === 'docker'"
+          :is-container-visible="isContainerVisible"
+          :toggle-container-stream="toggleContainerStream"
+          :handle-container-mouse-enter="handleContainerMouseEnter"
+          :handle-container-mouse-leave="handleContainerMouseLeave"
+          :containers="containers"
+        />
 
         <!-- SWARM RUNTIME: SWARM STACKS, SERVICES & TASK CONTAINERS -->
-        <template v-if="activeRuntime === 'swarm'">
-          <div
-            v-for="grp in swarmGroups"
-            :key="'swarm-group-' + grp.name"
-            class="tree-group swarm-tree-group"
-          >
-            <div
-              class="tree-group-header"
-              @click="toggleSwarmCollapse(grp.name)"
-            >
-              <div class="header-main-side">
-                <svg
-                  class="chevron-arrow"
-                  :class="{ collapsed: swarmCollapsed[grp.name] }"
-                  viewBox="0 0 24 24"
-                  width="12"
-                  height="12"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="3"
-                >
-                  <polyline points="6 9 12 15 18 9"></polyline>
-                </svg>
-                <!-- Swarm Stack Icon (layers) -->
-                <svg
-                  class="group-type-icon swarm-icon"
-                  viewBox="0 0 24 24"
-                  width="16"
-                  height="16"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                >
-                  <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
-                  <polyline points="2 17 12 22 22 17"></polyline>
-                  <polyline points="2 12 12 17 22 12"></polyline>
-                </svg>
-                <span class="group-title">{{ grp.name }}</span>
-              </div>
-              <span class="group-count">{{ grp.containers.length || grp.services.length }}</span>
-            </div>
-
-            <!-- Swarm Containers & Services within this Stack -->
-            <div v-if="!swarmCollapsed[grp.name]" class="tree-group-children">
-              <!-- Swarm Service Log shortcut if available -->
-              <div
-                v-for="svc in grp.services"
-                :key="'svc-' + svc.id"
-                class="tree-item service-item"
-                :class="{ active: isServiceVisible(svc.id) }"
-                @click="toggleServiceStream(svc.id)"
-                :title="svc.name + ' (All replicas aggregated stream)'"
-              >
-                <div class="tree-item-icon-wrapper">
-                  <!-- Service aggregate icon -->
-                  <svg
-                    class="item-icon svc-icon"
-                    viewBox="0 0 24 24"
-                    width="15"
-                    height="15"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                  >
-                    <rect x="2" y="2" width="20" height="8" rx="2" ry="2"></rect>
-                    <rect x="2" y="14" width="20" height="8" rx="2" ry="2"></rect>
-                    <line x1="6" y1="6" x2="6.01" y2="6"></line>
-                    <line x1="6" y1="18" x2="6.01" y2="18"></line>
-                  </svg>
-                  <span
-                    class="mini-status-dot"
-                    :class="svc.running === svc.replicas && svc.replicas > 0 ? 'running' : (svc.running > 0 ? 'partial' : 'stopped')"
-                  ></span>
-                </div>
-                <div class="tree-item-name">
-                  <span>{{ svc.name }}</span>
-                  <span class="mini-tag">svc</span>
-                </div>
-              </div>
-
-              <!-- Swarm Task Containers -->
-              <div
-                v-for="c in grp.containers"
-                :key="c.id"
-                class="tree-item container-item"
-                :class="{ active: isContainerVisible(c.id) }"
-                @click="toggleContainerStream(c.id)"
-                @mouseenter="handleContainerMouseEnter(c, $event)"
-                @mouseleave="handleContainerMouseLeave"
-              >
-                <div class="tree-item-icon-wrapper">
-                  <!-- Cylinder/Container database-style icon matching reference -->
-                  <svg
-                    class="item-icon container-cylinder-icon"
-                    viewBox="0 0 24 24"
-                    width="16"
-                    height="16"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="1.8"
-                  >
-                    <ellipse cx="12" cy="5" rx="9" ry="3"></ellipse>
-                    <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"></path>
-                    <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"></path>
-                  </svg>
-                  <span
-                    class="mini-status-dot"
-                    :class="c.state"
-                  ></span>
-                </div>
-                <span class="tree-item-name truncate">{{ c.name }}</span>
-              </div>
-            </div>
-          </div>
-
-          <div v-if="swarmGroups.length === 0" class="empty-search-msg">
-            <p class="text-mute">No swarm services or stacks found</p>
-          </div>
-        </template>
+        <SwarmLogTree
+          v-if="activeRuntime === 'swarm'"
+          :is-container-visible="isContainerVisible"
+          :toggle-container-stream="toggleContainerStream"
+          :handle-container-mouse-enter="handleContainerMouseEnter"
+          :handle-container-mouse-leave="handleContainerMouseLeave"
+          :split-view="splitView"
+          :update-url="updateUrl"
+          :display-services="displayServices"
+          :containers="containers"
+          :swarm-services="swarmServices"
+          v-model:selected-service-ids="selectedServiceIds"
+          v-model:selected-container-ids="selectedContainerIds"
+          v-model:selected-pod-keys="selectedPodKeys"
+          v-model:is-sidebar-hidden="isSidebarHidden"
+        />
 
         <!-- KUBERNETES RUNTIME: NAMESPACES & PODS (TREE-VIEW STYLED) -->
-        <template v-if="kubernetesEnabled() && activeRuntime === 'kubernetes'">
-          <div
-            v-for="grp in k8sNamespaceGroups"
-            :key="'k8s-ns-' + grp.namespace"
-            class="tree-group k8s-tree-group"
-          >
-            <div
-              class="tree-group-header"
-              @click="toggleK8sCollapse(grp.namespace)"
-            >
-              <div class="header-main-side">
-                <svg
-                  class="chevron-arrow"
-                  :class="{ collapsed: k8sCollapsed[grp.namespace] }"
-                  viewBox="0 0 24 24"
-                  width="12"
-                  height="12"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="3"
-                >
-                  <polyline points="6 9 12 15 18 9"></polyline>
-                </svg>
-                <!-- Kubernetes wheel icon -->
-                <svg
-                  class="group-type-icon k8s-icon"
-                  viewBox="0 0 24 24"
-                  width="16"
-                  height="16"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                >
-                  <circle cx="12" cy="12" r="9"></circle>
-                  <circle cx="12" cy="12" r="3"></circle>
-                  <line x1="12" y1="3" x2="12" y2="9"></line>
-                  <line x1="12" y1="15" x2="12" y2="21"></line>
-                  <line x1="4.2" y1="7.5" x2="9.4" y2="10.5"></line>
-                  <line x1="14.6" y1="13.5" x2="19.8" y2="16.5"></line>
-                  <line x1="4.2" y1="16.5" x2="9.4" y2="13.5"></line>
-                  <line x1="14.6" y1="10.5" x2="19.8" y2="7.5"></line>
-                </svg>
-                <span class="group-title">{{ grp.namespace }}</span>
-              </div>
-              <span class="group-count">{{ grp.pods.length }}</span>
-            </div>
-
-            <!-- Pods inside namespace -->
-            <div v-if="!k8sCollapsed[grp.namespace]" class="tree-group-children">
-              <div
-                v-for="pod in grp.pods"
-                :key="podKey(pod)"
-                class="tree-item container-item"
-                :class="{ active: isPodVisible(pod) }"
-                @click="togglePodStream(pod)"
-                :title="pod.name"
-              >
-                <div class="tree-item-icon-wrapper">
-                  <!-- Cylinder/pod container icon matching Docker & Swarm -->
-                  <svg
-                    class="item-icon container-cylinder-icon"
-                    viewBox="0 0 24 24"
-                    width="16"
-                    height="16"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="1.8"
-                  >
-                    <ellipse cx="12" cy="5" rx="9" ry="3"></ellipse>
-                    <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"></path>
-                    <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"></path>
-                  </svg>
-                  <span
-                    class="mini-status-dot"
-                    :class="(pod.phase || '').toLowerCase() === 'running' ? 'running' : 'stopped'"
-                  ></span>
-                </div>
-                <div class="tree-item-name">
-                  <span class="truncate">{{ pod.name }}</span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div v-if="k8sNamespaceGroups.length === 0" class="empty-search-msg">
-            <p class="text-mute">No pods found</p>
-          </div>
-        </template>
+        <KubernetesLogTree
+          v-if="kubernetesEnabled() && activeRuntime === 'kubernetes'"
+          :split-view="splitView"
+          :update-url="updateUrl"
+          :display-pods="displayPods"
+          :pods="pods"
+          v-model:selected-pod-keys="selectedPodKeys"
+          v-model:selected-container-ids="selectedContainerIds"
+          v-model:selected-service-ids="selectedServiceIds"
+          v-model:is-sidebar-hidden="isSidebarHidden"
+        />
       </div>
     </aside>
 
@@ -454,55 +204,7 @@
       </div>
 
       <!-- PREMIUM HERO EMPTY STATE -->
-      <div v-else class="empty-state-wrapper animate-fade-in">
-        <div class="observability-hero">
-          <div class="hero-visual">
-            <div class="radar-scan">
-              <div class="circle c1"></div>
-              <div class="circle c2"></div>
-              <div class="circle c3"></div>
-              <svg
-                viewBox="0 0 24 24"
-                class="hero-icon"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.5"
-              >
-                <path
-                  d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"
-                ></path>
-                <path d="M8 9h8M8 13h5" stroke-linecap="round"></path>
-              </svg>
-            </div>
-          </div>
-          <div class="hero-text">
-            <h2 class="display-title">Ready for Insight?</h2>
-            <p class="subtitle">
-              Select a resource from the sidebar to launch a real-time log
-              stream. Toggle split-view to monitor up to two resources
-              simultaneously.
-            </p>
-            <div class="hero-actions" v-if="isSidebarHidden">
-              <button
-                @click="isSidebarHidden = false"
-                class="premium-btn primary"
-              >
-                <svg
-                  viewBox="0 0 24 24"
-                  width="18"
-                  height="18"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="3"
-                >
-                  <path d="M9 18l6-6-6-6"></path>
-                </svg>
-                Open Resources
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
+      <LogsWelcome v-else v-model:is-sidebar-hidden="isSidebarHidden" />
     </main>
 
     <!-- Interactive Container Hover Card -->
@@ -523,7 +225,14 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { sharedState, dockerEnabled, kubernetesEnabled, swarmEnabled, showToast, normalizeContainerStats } from "../utils/sharedState";
+import {
+  sharedState,
+  dockerEnabled,
+  kubernetesEnabled,
+  swarmEnabled,
+  showToast,
+  normalizeContainerStats,
+} from "../utils/sharedState";
 import { parsePodKey } from "../utils/logRoutes";
 import { usePods } from "../composables/usePods";
 import { useSwarm } from "../composables/useSwarm";
@@ -533,6 +242,11 @@ import { createAuthenticatedWebSocket } from "../utils/wsAuth";
 import { canHover } from "../utils/device";
 import ContainerHoverCard from "../components/ContainerHoverCard.vue";
 import LogViewer from "../components/LogViewer.vue";
+import DockerLogTree from "./logstream/DockerLogTree.vue";
+import SwarmLogTree from "./logstream/SwarmLogTree.vue";
+import KubernetesLogTree from "./logstream/KubernetesLogTree.vue";
+import LogsWelcome from "./logstream/LogsWelcome.vue";
+import { podKey } from "./logstream/helpers";
 
 const route = useRoute();
 const router = useRouter();
@@ -548,8 +262,6 @@ const formatBytes = (bytes) => {
 const containers = ref([]);
 const { pods } = usePods({ autoPoll: false });
 const { swarmServices, fetchSwarmData } = useSwarm();
-
-const podKey = (pod) => `${pod.namespace}/${pod.name}`;
 
 // Live Stats on Hover Logic
 const activeLiveId = ref(null);
@@ -661,74 +373,6 @@ const filteredContainers = computed(() => {
   );
 });
 
-const swarmCollapsed = ref({});
-const allContainersCollapsed = ref(false);
-
-const toggleSwarmCollapse = (groupName) => {
-  swarmCollapsed.value[groupName] = !swarmCollapsed.value[groupName];
-};
-
-const standaloneContainers = computed(() => {
-  return containers.value.filter((c) => !c.is_swarm);
-});
-
-const filteredStandaloneContainers = computed(() => {
-  let list = standaloneContainers.value;
-  if (!sharedState.searchQuery) return list;
-  const q = sharedState.searchQuery.toLowerCase();
-  return list.filter(
-    (c) =>
-      c.name.toLowerCase().includes(q) ||
-      c.id.toLowerCase().includes(q) ||
-      c.image.toLowerCase().includes(q)
-  );
-});
-
-// Group swarm containers and services under their stack / service family
-const swarmGroups = computed(() => {
-  const groupsMap = {};
-  const q = (sharedState.searchQuery || "").toLowerCase();
-
-  // Swarm containers
-  containers.value.filter((c) => c.is_swarm).forEach((c) => {
-    // Determine group/stack name: e.g. "adminer-swarm_adminer.1..." -> "adminer-swarm"
-    let groupName = c.swarm_service || "swarm";
-    if (groupName.includes("_")) {
-      groupName = groupName.split("_")[0];
-    }
-    if (!groupsMap[groupName]) {
-      groupsMap[groupName] = {
-        name: groupName,
-        services: [],
-        containers: [],
-      };
-    }
-    if (!q || c.name.toLowerCase().includes(q) || c.id.toLowerCase().includes(q) || (c.swarm_service && c.swarm_service.toLowerCase().includes(q))) {
-      groupsMap[groupName].containers.push(c);
-    }
-  });
-
-  // Also include Swarm services if present
-  swarmServices.value.forEach((s) => {
-    let groupName = s.name || "swarm";
-    if (groupName.includes("_")) {
-      groupName = groupName.split("_")[0];
-    }
-    if (!groupsMap[groupName]) {
-      groupsMap[groupName] = {
-        name: groupName,
-        services: [],
-        containers: [],
-      };
-    }
-    if (!q || s.name.toLowerCase().includes(q) || s.id.toLowerCase().includes(q) || s.image.toLowerCase().includes(q)) {
-      groupsMap[groupName].services.push(s);
-    }
-  });
-
-  return Object.values(groupsMap).filter((g) => g.containers.length > 0 || g.services.length > 0);
-});
-
 const filteredSwarmServices = computed(() => {
   if (!sharedState.searchQuery) return swarmServices.value;
   const q = sharedState.searchQuery.toLowerCase();
@@ -738,37 +382,6 @@ const filteredSwarmServices = computed(() => {
       s.id.toLowerCase().includes(q) ||
       s.image.toLowerCase().includes(q)
   );
-});
-
-const filteredPods = computed(() => {
-  if (!sharedState.searchQuery) return pods.value;
-  const q = sharedState.searchQuery.toLowerCase();
-  return pods.value.filter(
-    (pod) =>
-      pod.name.toLowerCase().includes(q) ||
-      pod.namespace.toLowerCase().includes(q) ||
-      (pod.images || []).some((image) => image.toLowerCase().includes(q)),
-  );
-});
-
-const k8sCollapsed = ref({});
-const toggleK8sCollapse = (namespace) => {
-  k8sCollapsed.value[namespace] = !k8sCollapsed.value[namespace];
-};
-
-const k8sNamespaceGroups = computed(() => {
-  const groupsMap = {};
-  filteredPods.value.forEach((p) => {
-    const ns = p.namespace || "default";
-    if (!groupsMap[ns]) {
-      groupsMap[ns] = {
-        namespace: ns,
-        pods: [],
-      };
-    }
-    groupsMap[ns].pods.push(p);
-  });
-  return Object.values(groupsMap);
 });
 
 const selectedContainerIds = ref([]);
@@ -1000,10 +613,6 @@ watch(
 
 const isContainerVisible = (id) =>
   displayContainers.value.some((c) => c.id === id);
-const isPodVisible = (pod) =>
-  displayPods.value.some((item) => podKey(item) === podKey(pod));
-const isServiceVisible = (serviceId) =>
-  displayServices.value.some((s) => s.id === serviceId);
 
 const gridClass = computed(() =>
   displayStreams.value.length > 1 ? "grid-dual" : "grid-single",
@@ -1283,53 +892,6 @@ const toggleContainerStream = (id) => {
   updateUrl();
 };
 
-const toggleServiceStream = (serviceId) => {
-  if (splitView.value) {
-    if (selectedServiceIds.value.includes(serviceId)) {
-      selectedServiceIds.value = selectedServiceIds.value.filter((sid) => sid !== serviceId);
-    } else {
-      if (selectedContainerIds.value.length + selectedServiceIds.value.length >= 2) {
-        if (selectedContainerIds.value.length > 0) {
-          selectedContainerIds.value.shift();
-        } else {
-          selectedServiceIds.value.shift();
-        }
-      }
-      selectedServiceIds.value.push(serviceId);
-    }
-  } else {
-    selectedPodKeys.value = [];
-    selectedContainerIds.value = [];
-    selectedServiceIds.value = selectedServiceIds.value.includes(serviceId) ? [] : [serviceId];
-  }
-  if (window.innerWidth < 900) {
-    isSidebarHidden.value = true;
-  }
-  updateUrl();
-};
-
-const togglePodStream = (pod) => {
-  const key = podKey(pod);
-  if (splitView.value) {
-    if (selectedPodKeys.value.includes(key)) {
-      selectedPodKeys.value = selectedPodKeys.value.filter((sid) => sid !== key);
-    } else {
-      if (selectedPodKeys.value.length >= 2) {
-        selectedPodKeys.value.shift();
-      }
-      selectedPodKeys.value.push(key);
-    }
-  } else {
-    selectedContainerIds.value = [];
-    selectedServiceIds.value = [];
-    selectedPodKeys.value = selectedPodKeys.value.includes(key) ? [] : [key];
-  }
-  if (window.innerWidth < 900) {
-    isSidebarHidden.value = true;
-  }
-  updateUrl();
-};
-
 const removeStream = (stream) => {
   if (stream.type === "container") {
     selectedContainerIds.value = selectedContainerIds.value.filter(
@@ -1432,6 +994,8 @@ onUnmounted(() => {
 watch(() => route.query, syncStateFromUrl, { immediate: true });
 </script>
 
+<style scoped src="./logstream/logs.css"></style>
+
 <style scoped>
 .logs-container-layout {
   display: flex;
@@ -1439,24 +1003,6 @@ watch(() => route.query, syncStateFromUrl, { immediate: true });
   position: relative;
   overflow: hidden;
   background: var(--bg-main);
-}
-
-.resource-section-label {
-  margin: 0.75rem 0 0.35rem;
-  font-size: 0.62rem;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--text-mute);
-}
-
-.card-status-dot.pending {
-  background: var(--warning);
-}
-
-.card-status-dot.failed,
-.card-status-dot.unknown {
-  background: var(--error);
 }
 
 /* SIDEBAR UI FIXES */
@@ -1478,31 +1024,6 @@ watch(() => route.query, syncStateFromUrl, { immediate: true });
   gap: 1.25rem;
 }
 
-.sidebar-logo {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  text-decoration: none;
-  width: 280px;
-}
-
-.logo-img-sidebar {
-  width: 36px;
-  height: 36px;
-  object-fit: contain;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  border: none;
-}
-
-.logo-text {
-  font-size: 1.2rem;
-  font-weight: 950;
-  color: var(--text-main);
-  letter-spacing: -0.03em;
-}
-
-.back-nav-link,
 .back-nav-link-mobile {
   display: inline-flex;
   align-items: center;
@@ -1518,7 +1039,6 @@ watch(() => route.query, syncStateFromUrl, { immediate: true });
   transition: all 0.2s;
 }
 
-.back-nav-link:hover,
 .back-nav-link-mobile:hover {
   color: var(--accent);
   border-color: rgba(var(--accent-rgb), 0.35);
@@ -1555,222 +1075,6 @@ watch(() => route.query, syncStateFromUrl, { immediate: true });
   gap: 0.75rem;
   overflow-y: auto;
   padding: 0 0.5rem;
-}
-
-.resource-card {
-  padding: 0.85rem 1rem;
-  border-radius: var(--radius-md);
-  display: flex;
-  align-items: center;
-  gap: 0.85rem;
-  border: 1px solid var(--border);
-  background: var(--bg-card);
-  cursor: pointer;
-  transition: border-color 0.2s, background 0.2s, transform 0.2s;
-  position: relative;
-  overflow: hidden;
-}
-
-.resource-card:hover {
-  border-color: var(--accent);
-  transform: translateX(4px);
-  background: var(--card-hover);
-}
-
-/* Stats Peek Styling */
-.stats-peek-inline {
-  position: absolute;
-  right: 0.75rem;
-  top: 50%;
-  transform: translateY(-50%) translateX(10px);
-  display: flex;
-  gap: 0.75rem;
-  background: var(--bg-glass);
-  backdrop-filter: blur(8px);
-  padding: 0.4rem 0.6rem;
-  border-radius: 8px;
-  border: 1px solid var(--border-light);
-  opacity: 0;
-  pointer-events: none;
-  transition: all 0.2s ease;
-  z-index: 10;
-}
-
-.resource-card:hover .stats-peek-inline {
-  opacity: 1;
-  transform: translateY(-50%) translateX(0);
-}
-
-.peek-stat {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 2px;
-}
-
-.p-label {
-  font-size: 0.55rem;
-  font-weight: 900;
-  color: var(--text-mute);
-  text-transform: uppercase;
-}
-
-.p-value {
-  font-size: 0.7rem;
-  font-weight: 800;
-  color: var(--accent);
-  font-family: var(--font-mono);
-  transition: color 0.3s;
-}
-
-.text-live {
-  color: var(--success) !important;
-  text-shadow: 0 0 8px rgba(var(--success-rgb), 0.4);
-}
-
-.resource-card.active {
-  border-color: var(--accent);
-  background: rgba(var(--accent-rgb), 0.05);
-}
-
-.card-status-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: #4b5563;
-  flex-shrink: 0;
-}
-
-.card-status-dot.running {
-  background: var(--success);
-  box-shadow: 0 0 10px var(--success);
-}
-
-.card-status-dot.partial {
-  background: var(--warning);
-  box-shadow: 0 0 10px var(--warning);
-}
-
-.service-card {
-  border-left: 3px solid var(--accent);
-}
-
-.swarm-header-label {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.count-pill {
-  font-size: 0.65rem;
-  background: var(--bg-input);
-  padding: 0.1rem 0.4rem;
-  border-radius: 999px;
-  color: var(--text-mute);
-  border: 1px solid var(--border);
-}
-
-.service-tag {
-  font-size: 0.6rem;
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  padding: 0.1rem 0.35rem;
-  border-radius: 4px;
-  background: rgba(56, 189, 248, 0.18);
-  color: #38bdf8;
-  flex-shrink: 0;
-}
-
-.card-info {
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  min-width: 0;
-  flex: 1;
-}
-
-.card-name-row {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  min-width: 0;
-}
-
-.card-name {
-  font-weight: 800;
-  font-size: 0.9rem;
-  color: var(--text-main);
-  white-space: nowrap !important;
-  overflow: hidden !important;
-  text-overflow: ellipsis !important;
-  display: block;
-  min-width: 0;
-  flex: 1;
-}
-
-.swarm-tag {
-  font-size: 0.6rem;
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  padding: 0.1rem 0.35rem;
-  border-radius: 4px;
-  background: rgba(var(--accent-rgb), 0.18);
-  color: var(--accent);
-  flex-shrink: 0;
-}
-
-.scope-toggle-pills {
-  display: flex;
-  gap: 0.25rem;
-  padding: 0.25rem;
-  margin-bottom: 0.65rem;
-  border-radius: 8px;
-  background: var(--bg-input);
-  border: 1px solid var(--border);
-}
-
-.scope-pill {
-  flex: 1;
-  border: none;
-  background: transparent;
-  color: var(--text-mute);
-  font-size: 0.7rem;
-  font-weight: 700;
-  padding: 0.3rem 0;
-  border-radius: 6px;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  text-align: center;
-}
-
-.scope-pill:hover {
-  color: var(--text-main);
-}
-
-.scope-pill.active {
-  background: var(--accent);
-  color: #fff;
-}
-
-.card-image-tag {
-  font-size: 0.7rem;
-  color: var(--text-mute);
-  font-family: monospace;
-  white-space: nowrap !important;
-  overflow: hidden !important;
-  text-overflow: ellipsis !important;
-  max-width: 100%;
-  display: block;
-}
-
-.sidebar-header-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.6rem;
-  margin-top: 0.5rem;
 }
 
 .mini-icon-btn {
@@ -1849,98 +1153,6 @@ watch(() => route.query, syncStateFromUrl, { immediate: true });
   grid-template-columns: 1fr 1fr;
 }
 
-/* HERO EMPTY STATE */
-.empty-state-wrapper {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 100%;
-}
-
-.observability-hero {
-  text-align: center;
-  max-width: 460px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2.5rem;
-}
-
-.hero-visual {
-  position: relative;
-  width: 120px;
-  height: 120px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.radar-scan {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.hero-icon {
-  width: 56px;
-  height: 56px;
-  color: var(--accent);
-  z-index: 2;
-  filter: drop-shadow(0 0 15px rgba(var(--accent-rgb), 0.4));
-}
-
-.circle {
-  position: absolute;
-  border: 1px solid var(--accent);
-  border-radius: 50%;
-  opacity: 0;
-  animation: radar 4s infinite linear;
-}
-
-.c1 {
-  width: 60px;
-  height: 60px;
-  animation-delay: 0s;
-}
-.c2 {
-  width: 60px;
-  height: 60px;
-  animation-delay: 1.3s;
-}
-.c3 {
-  width: 60px;
-  height: 60px;
-  animation-delay: 2.6s;
-}
-
-@keyframes radar {
-  0% {
-    transform: scale(1);
-    opacity: 0.6;
-  }
-  100% {
-    transform: scale(3);
-    opacity: 0;
-  }
-}
-
-.display-title {
-  font-size: 2.2rem;
-  font-weight: 950;
-  color: var(--text-main);
-  letter-spacing: -0.04em;
-  margin-bottom: 1rem;
-}
-
-.subtitle {
-  font-size: 1rem;
-  line-height: 1.6;
-  color: var(--text-mute);
-  font-weight: 500;
-  margin-bottom: 2rem;
-}
-
 .runtime-toggle {
   display: flex;
   width: 100%;
@@ -2007,32 +1219,6 @@ watch(() => route.query, syncStateFromUrl, { immediate: true });
     width: 100%;
     padding-bottom: 0.75rem;
     border-bottom: 1px solid var(--border);
-  }
-
-  .sidebar-logo-mobile {
-    display: flex;
-    align-items: center;
-    gap: 0.85rem;
-    text-decoration: none;
-  }
-
-  .logo-icon-premium {
-    width: 36px;
-    height: 36px;
-    background: var(--accent);
-    color: #fff;
-    border-radius: 10px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    box-shadow: 0 0 20px rgba(var(--accent-rgb), 0.35);
-  }
-
-  .logo-text-premium {
-    font-size: 1.25rem;
-    font-weight: 900;
-    letter-spacing: -0.03em;
-    color: #fff;
   }
 
   .minimal-close-btn-glass {
@@ -2105,10 +1291,6 @@ watch(() => route.query, syncStateFromUrl, { immediate: true });
     grid-template-rows: 1fr 1fr;
   }
 
-  .display-title {
-    font-size: 1.75rem;
-  }
-
   .hide-mobile {
     display: none !important;
   }
@@ -2117,50 +1299,12 @@ watch(() => route.query, syncStateFromUrl, { immediate: true });
     display: flex !important;
   }
 
-  .mobile-close-btn {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 0.75rem;
-    padding: 1rem;
-    background: rgba(239, 68, 68, 0.08);
-    color: #ef4444;
-    border: 1px solid rgba(239, 68, 68, 0.15);
-    border-radius: 18px;
-    font-size: 0.9rem;
-    font-weight: 900;
-    cursor: pointer;
-    margin-top: 0.5rem;
-    width: 100%;
-    transition: all 0.3s cubic-bezier(0.23, 1, 0.32, 1);
-  }
-
-  .mobile-close-btn:hover {
-    background: #ef4444;
-    color: #fff;
-    box-shadow: 0 10px 25px rgba(239, 68, 68, 0.3);
-    transform: translateY(-2px);
-  }
-
   .mobile-sidebar-overlay {
     position: fixed;
     inset: 0;
     background: rgba(2, 6, 23, 0.8);
     z-index: 4000;
     animation: fade-in 0.4s ease;
-  }
-}
-
-.hero-actions {
-  justify-items: center;
-}
-
-@keyframes fade-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
   }
 }
 
@@ -2183,176 +1327,6 @@ watch(() => route.query, syncStateFromUrl, { immediate: true });
   gap: 0.5rem;
 }
 
-.tree-group {
-  display: flex;
-  flex-direction: column;
-}
-
-.tree-group-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 0.45rem 0.6rem;
-  border-radius: 6px;
-  cursor: pointer;
-  user-select: none;
-  transition: background 0.15s ease;
-}
-
-.tree-group-header:hover {
-  background: var(--bg-subtle);
-}
-
-.header-main-side {
-  display: flex;
-  align-items: center;
-  gap: 0.55rem;
-  color: var(--text-main);
-}
-
-.chevron-arrow {
-  color: var(--text-mute);
-  transition: transform 0.2s ease;
-}
-
-.chevron-arrow.collapsed {
-  transform: rotate(-90deg);
-}
-
-.group-type-icon {
-  color: var(--text-mute);
-  flex-shrink: 0;
-}
-
-.group-title {
-  font-size: 0.88rem;
-  font-weight: 800;
-  color: var(--text-main);
-  letter-spacing: -0.01em;
-}
-
-.group-count {
-  font-size: 0.82rem;
-  font-weight: 600;
-  color: var(--text-mute);
-}
-
-.tree-group-children {
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-  padding-left: 0.75rem;
-  margin-top: 0.15rem;
-}
-
-.tree-item {
-  display: flex;
-  align-items: center;
-  gap: 0.65rem;
-  padding: 0.45rem 0.65rem;
-  border-radius: 8px;
-  border: 1px solid transparent;
-  cursor: pointer;
-  transition: all 0.15s ease;
-  color: var(--text-dim);
-}
-
-.tree-item:hover {
-  background: var(--bg-subtle);
-  color: var(--text-main);
-}
-
-.tree-item.active {
-  background: rgba(16, 185, 129, 0.1);
-  border-color: rgba(16, 185, 129, 0.38);
-  color: var(--success);
-  font-weight: 700;
-}
-
-.tree-item.active .tree-item-name,
-.tree-item.active .item-icon {
-  color: var(--success);
-}
-
-.tree-item-icon-wrapper {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  flex-shrink: 0;
-}
-
-.item-icon {
-  color: #0284c7;
-}
-
-[data-theme="dark"] .item-icon {
-  color: #38bdf8;
-}
-
-.svc-icon {
-  color: #7c3aed;
-}
-
-[data-theme="dark"] .svc-icon {
-  color: #a78bfa;
-}
-
-.mini-status-dot {
-  position: absolute;
-  top: -1px;
-  right: -2px;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  border: 1.5px solid var(--bg-sidebar);
-  background: var(--text-mute);
-}
-
-.mini-status-dot.running {
-  background: #10b981;
-}
-
-.mini-status-dot.partial {
-  background: #f59e0b;
-}
-
-.mini-status-dot.exited,
-.mini-status-dot.stopped {
-  background: #64748b;
-}
-
-.tree-item-name {
-  font-size: 0.82rem;
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--text-main);
-}
-
-div.tree-item-name {
-  display: flex;
-  align-items: center;
-  gap: 0.35rem;
-}
-
-.mini-tag {
-  font-size: 0.58rem;
-  font-weight: 800;
-  text-transform: uppercase;
-  padding: 0.05rem 0.25rem;
-  border-radius: 3px;
-  background: rgba(167, 139, 250, 0.2);
-  color: #7c3aed;
-}
-
-[data-theme="dark"] .mini-tag {
-  color: #c084fc;
-}
-
 
 .removed-link {
   padding: 0.5rem 1rem;
@@ -2363,5 +1337,14 @@ div.tree-item-name {
 }
 .removed-link:hover {
   text-decoration: underline;
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 </style>

@@ -1,5 +1,5 @@
 <template>
-  <section class="webhook-guide" :class="{ wide, modal: isModal }">
+  <section class="webhook-guide" :class="{ modal: isModal }">
     <div v-if="!isModal" class="guide-header">
       <div>
         <h2>How to create webhooks</h2>
@@ -442,7 +442,4 @@ defineExpose({ openGuide });
   font-family: "JetBrains Mono", monospace;
 }
 
-.wide {
-  grid-column: 1 / -1;
-}
 </style>

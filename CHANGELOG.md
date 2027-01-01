@@ -36,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### 🐛 Fixes
 - **Host name in alerts**: Alerts name the real Docker host, or `DOCKLOG_HOST_NAME`, instead of the container ID of DockLog.
 - The log and the test result no longer contain the full webhook address when a delivery fails.
+- The **About** page shows the current version next to the new one again when an update is available.
 
 ### 🔧 Changed
 - The level of a JSON log line comes from its level field, so `"error": null` no longer marks a line as an error. This applies to the log level filter too.
