@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Add hosts in Settings**: Administrators can add, test, edit and remove other Docker hosts under Settings > Hosts, without editing the Compose file or restarting. DockLog makes the secret and gives the command for the other server. Hosts in `DOCKLOG_HOSTS` keep working.
 - **Sign-ins in the audit log**: Successful and refused sign-ins are recorded with the address they came from. Refused ones go to channels that receive security events. A name that is no account is stored as "unknown", because people type passwords into the wrong field.
 - **Mute alerts**: Hold back the alerts and notifications about a container, a name pattern or everything for a while, under Alerts > Muted. Muted alerts stay in the history.
+- **Actions on several containers**: Tick containers in the list to start, stop, restart or delete them together, also across hosts.
 
 ### 🐛 Fixes
 - **Host name in alerts**: Alerts name the real Docker host, or `DOCKLOG_HOST_NAME`, instead of the container ID of DockLog.

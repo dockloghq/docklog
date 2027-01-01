@@ -168,6 +168,7 @@
         :state-filter="stateFilter"
         :view-mode="viewMode"
         :grouped="grouped && hasProjects"
+        selectable
         paginated
         show-inline-stats
         embedded

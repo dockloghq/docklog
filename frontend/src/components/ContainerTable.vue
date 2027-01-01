@@ -1,11 +1,23 @@
 <template>
   <div class="container-table" :class="{ embedded }">
+    <BulkActionBar v-if="selectable && selectedContainers.length" :selected="selectedContainers" @clear="selected = new Set()" />
     <div class="premium-table-container" :class="{ embedded }">
       <!-- TABLE VIEW -->
       <table v-if="viewMode !== 'list'" class="premium-table containers-table card-table">
         <thead>
           <tr>
-            <th>Container</th>
+            <th>
+              <label v-if="selectable" class="pick pick-all">
+                <input
+                  type="checkbox"
+                  aria-label="Select all containers on this page"
+                  :checked="allPicked"
+                  :indeterminate="!allPicked && selectedContainers.length > 0"
+                  @change="pickAll($event.target.checked)"
+                />
+              </label>
+              Container
+            </th>
             <th v-if="isColVisible('image')">Image</th>
             <th v-if="isColVisible('cpu')">CPU</th>
             <th v-if="isColVisible('memory')">Memory</th>
@@ -45,6 +57,9 @@
           >
             <td data-label="Container">
               <div class="name-cell clickable" @click="goToDetail(c.id)">
+                <label v-if="selectable" class="pick" @click.stop>
+                  <input type="checkbox" :aria-label="`Select ${c.name}`" :checked="selected.has(c.id)" @change="pick(c.id, $event.target.checked)" />
+                </label>
                 <div class="container-avatar" :class="c.state === 'running' ? 'running' : 'stopped'">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
@@ -262,6 +277,9 @@
           @click="goToDetail(c.id)"
         >
           <div class="list-row-left">
+            <label v-if="selectable" class="pick" @click.stop>
+              <input type="checkbox" :aria-label="`Select ${c.name}`" :checked="selected.has(c.id)" @change="pick(c.id, $event.target.checked)" />
+            </label>
             <span class="list-dot" :class="c.state === 'running' ? 'running' : 'stopped'"></span>
             <router-link
               :to="pageOnHost(`/containers/${encodeURIComponent(c.id)}`, c.host)"
@@ -477,6 +495,7 @@
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import { containersError, useContainers } from '../composables/useContainers';
 import AppIcon from './AppIcon.vue';
+import BulkActionBar from './BulkActionBar.vue';
 import ComposeGroupHeader from './ComposeGroupHeader.vue';
 import { hostState, pageOnHost } from '../utils/hosts';
 import { groupByProject, groupKey } from '../utils/composeGroups';
@@ -523,6 +542,10 @@ const props = defineProps({
     default: 'table',
   },
   paginated: {
+    type: Boolean,
+    default: false,
+  },
+  selectable: {
     type: Boolean,
     default: false,
   },
@@ -603,6 +626,23 @@ const visibleContainers = computed(() => {
   }
   return displayContainers.value;
 });
+
+const selected = ref(new Set());
+// Only what the list still shows: a filter must not hide part of a selection.
+const selectedContainers = computed(() => displayContainers.value.filter((c) => selected.value.has(c.id)));
+const pickable = computed(() => visibleContainers.value.filter((c) => !isCollapsed(c)));
+const allPicked = computed(() => pickable.value.length > 0 && pickable.value.every((c) => selected.value.has(c.id)));
+
+function pick(id, on) {
+  const next = new Set(selected.value);
+  if (on) next.add(id);
+  else next.delete(id);
+  selected.value = next;
+}
+
+function pickAll(on) {
+  selected.value = new Set(on ? pickable.value.map((c) => c.id) : []);
+}
 
 const showViewAllLink = computed(
   () => props.maxRows > 0 && totalCount.value > props.maxRows && !!props.viewAllTo,
@@ -900,6 +940,26 @@ const handleCardMouseLeave = () => {
 </script>
 
 <style scoped>
+.pick {
+  display: inline-flex;
+  align-self: center;
+  padding: 0.35rem;
+  margin: 0 0 0 -0.35rem;
+  cursor: pointer;
+}
+
+.pick input {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.pick-all {
+  margin-right: 0.3rem;
+  vertical-align: middle;
+}
+
 .host-badge {
   display: inline-block;
   width: fit-content;
