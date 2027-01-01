@@ -25,6 +25,7 @@ go.work
 *.db-shm
 *.db-wal
 .docklog_secret_key
+stats_snapshot.json
 data/
 
 # Frontend
