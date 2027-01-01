@@ -45,12 +45,15 @@ type containerUpdateCache struct {
 	mu      sync.RWMutex
 	entries map[string]cachedContainerUpdate
 	now     func() time.Time
+	// signIn returns the sign-in for the registry of an image, or "".
+	signIn func(imageRef string) string
 }
 
 func newContainerUpdateCache() *containerUpdateCache {
 	return &containerUpdateCache{
 		entries: make(map[string]cachedContainerUpdate),
 		now:     time.Now,
+		signIn:  func(string) string { return "" },
 	}
 }
 
@@ -130,7 +133,7 @@ func (c *containerUpdateCache) check(
 
 	distCtx, cancel := context.WithTimeout(ctx, containerUpdateCheckTimeout)
 	defer cancel()
-	distRes, distErr := cli.DistributionInspect(distCtx, imageRef, client.DistributionInspectOptions{})
+	distRes, distErr := cli.DistributionInspect(distCtx, imageRef, client.DistributionInspectOptions{EncodedRegistryAuth: c.signIn(imageRef)})
 
 	if distErr != nil {
 		if localTagAhead {
@@ -369,7 +372,7 @@ func summarizeDistributionError(err error) string {
 	case strings.Contains(lower, "too many requests") || strings.Contains(lower, "toomanyrequests"):
 		return "Registry rate limit reached; try again later."
 	case strings.Contains(lower, "unauthorized") || strings.Contains(lower, "authentication required") || strings.Contains(lower, "denied"):
-		return "Registry requires authentication or access was denied."
+		return "The registry asks for a sign-in, or this one has no access. Add it under Settings > Registries."
 	case strings.Contains(lower, "context deadline exceeded") || strings.Contains(lower, "timeout"):
 		return "Timed out contacting the image registry."
 	case isRegistryNotFoundError(err):

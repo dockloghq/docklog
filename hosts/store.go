@@ -2,20 +2,14 @@ package hosts
 
 import (
 	"bytes"
-	"crypto/aes"
-	"crypto/cipher"
-	"crypto/hmac"
-	"crypto/rand"
-	"crypto/sha256"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"log"
 	"strings"
 	"sync"
 
-	"docklog/config"
 	"docklog/db"
+	"docklog/secrets"
 )
 
 // ErrNotFound is returned for a host that is not in the database.
@@ -65,7 +59,7 @@ func (l *List) load() error {
 			return err
 		}
 		target, addressErr := parseAddress(e.URL)
-		secret, secretErr := open(sealed, e.Name)
+		secret, secretErr := secrets.Open(sealed, e.Name)
 		switch {
 		case l.reserved(e.Name):
 			e.Problem = "This name is also used in DOCKLOG_HOSTS or for this server. Give the host another name."
@@ -188,7 +182,7 @@ func (l *List) Save(id int, name, address, secret string) (Host, error) {
 	}
 
 	address = strings.TrimSuffix(host.URL.String(), "/")
-	sealed, err := seal(host.secret, host.Name)
+	sealed, err := secrets.Seal(host.secret, host.Name)
 	if err != nil {
 		return Host{}, err
 	}
@@ -234,44 +228,4 @@ func storageError(err error) error {
 // Same reports whether both lead to the same place with the same secret.
 func (h Host) Same(other Host) bool {
 	return h.URL.String() == other.URL.String() && bytes.Equal(h.secret, other.secret)
-}
-
-// The secrets are encrypted, so that a copy of the database alone does not give
-// access to other hosts. The key comes from SECRET_KEY, and each value is bound
-// to the name of its host.
-func secretCipher() (cipher.AEAD, error) {
-	mac := hmac.New(sha256.New, config.SecretKey)
-	mac.Write([]byte("docklog hosts"))
-	block, err := aes.NewCipher(mac.Sum(nil))
-	if err != nil {
-		return nil, err
-	}
-	return cipher.NewGCM(block)
-}
-
-func seal(secret []byte, name string) (string, error) {
-	aead, err := secretCipher()
-	if err != nil {
-		return "", err
-	}
-	nonce := make([]byte, aead.NonceSize())
-	if _, err := rand.Read(nonce); err != nil {
-		return "", err
-	}
-	return base64.StdEncoding.EncodeToString(aead.Seal(nonce, nonce, secret, []byte(name))), nil
-}
-
-func open(sealed, name string) ([]byte, error) {
-	data, err := base64.StdEncoding.DecodeString(sealed)
-	if err != nil {
-		return nil, err
-	}
-	aead, err := secretCipher()
-	if err != nil {
-		return nil, err
-	}
-	if len(data) < aead.NonceSize() {
-		return nil, errors.New("too short")
-	}
-	return aead.Open(nil, data[:aead.NonceSize()], data[aead.NonceSize():], []byte(name))
 }

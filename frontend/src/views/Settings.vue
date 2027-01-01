@@ -106,6 +106,26 @@
         </button>
 
         <button
+          v-if="canOpenTab('registries')"
+          type="button"
+          class="nav-tab-btn"
+          :class="{ active: currentTab === 'registries' }"
+          @click="selectTab('registries')"
+        >
+          <span class="tab-icon">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="7.5" cy="15.5" r="4.5"></circle>
+              <path d="M10.7 12.3 20 3"></path>
+              <path d="m16 7 3 3"></path>
+            </svg>
+          </span>
+          <div class="tab-label-group">
+            <span class="tab-title">Registries</span>
+            <span class="tab-desc">Sign-ins for private images</span>
+          </div>
+        </button>
+
+        <button
           v-if="canOpenTab('hosts')"
           type="button"
           class="nav-tab-btn"
@@ -181,6 +201,7 @@
         <SecurityTab v-else-if="currentTab === 'security'" :can-view-system="canViewSystem" />
 
         <!-- ================= TAB: HOSTS ================= -->
+        <RegistriesTab v-else-if="currentTab === 'registries'" />
         <HostsTab v-else-if="currentTab === 'hosts'" />
 
         <!-- ================= TAB: USERS ================= -->
@@ -275,6 +296,7 @@ import {
   userIsAdmin,
   userCanViewSystem,
   userCanManageStorage,
+  dockerEnabled,
 } from "../utils/sharedState";
 import { secureStorage } from "../utils/storage";
 import { apiFetch } from "../utils/apiFetch";
@@ -286,6 +308,7 @@ import GeneralTab from "./settings/GeneralTab.vue";
 import LogsTab from "./settings/LogsTab.vue";
 import SecurityTab from "./settings/SecurityTab.vue";
 import HostsTab from "./settings/HostsTab.vue";
+import RegistriesTab from "./settings/RegistriesTab.vue";
 import StorageTab from "./settings/StorageTab.vue";
 import AboutTab from "./settings/AboutTab.vue";
 
@@ -304,6 +327,7 @@ function canOpenTab(tab) {
   if (ADMIN_TABS.includes(tab)) return isAdmin.value;
   // Without sign-in anybody could add a host, so the server refuses it too.
   if (tab === "hosts") return isAdmin.value && !sharedState.isAuthDisabled;
+  if (tab === "registries") return isAdmin.value && dockerEnabled();
   if (tab === "storage") return canViewSystem.value;
   return true;
 }

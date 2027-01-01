@@ -148,6 +148,7 @@ func (s *Server) Run(rt cli.Runtime) error {
 	if config.DockerEnabled() {
 		s.registerContainerRoutes(api)
 		s.registerComposeRoutes(api)
+		s.registerRegistryRoutes(api)
 		s.registerSwarmRoutes(api)
 		s.startLogArchive()
 		s.registerLogArchiveRoutes(api)

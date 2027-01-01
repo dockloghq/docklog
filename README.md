@@ -185,6 +185,7 @@ When connected to a Docker Engine in Swarm mode:
 - **Dynamic Container Columns & Live I/O**: Customize visible columns (`CPU`, `Memory`, `Uptime`, `Network`, `Disk I/O`, `Ports`, `Created`, `Status`) with real-time WebSocket stats, limits, and 1-minute averages.
 - **Live Processes (`docker top`), Pull & Recreate**: Inspect running container processes, check registry digests, pull newer images, and recreate containers directly from Container Details.
 - **Update overview** (`Containers → Updates`): One list of every container with a newer image, on all hosts, with an Update button. Checked once a day; turn on "Version updates" for a notification channel to be told.
+- **Private registries** (`Settings → Registries`): Save a sign-in per registry, such as GitHub, GitLab, Docker Hub or your own. Pulls, update checks and Compose stacks use it. Each host has its own. If DockLog runs outside Docker, Compose uses the `docker login` of that computer instead.
 - **In-App Self-Update** (`Settings → About DockLog`): Update DockLog to the latest image with automatic container rollback on failure.
 
 ## ☸️ Kubernetes (optional)

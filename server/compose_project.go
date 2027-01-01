@@ -11,6 +11,7 @@ import (
 
 	"docklog/containers"
 	"docklog/dockerutil"
+	"docklog/registries"
 
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/mount"
@@ -328,7 +329,7 @@ func updateMember(ctx context.Context, cli *client.Client, id string, hideEvents
 	if ctr.HostConfig != nil && ctr.HostConfig.AutoRemove {
 		return false, dockerutil.ErrAutoRemove
 	}
-	reader, err := cli.ImagePull(ctx, ctr.Config.Image, client.ImagePullOptions{})
+	reader, err := cli.ImagePull(ctx, ctr.Config.Image, client.ImagePullOptions{RegistryAuth: registries.AuthFor(ctr.Config.Image)})
 	if err != nil {
 		return false, fmt.Errorf("pull %s: %w", ctr.Config.Image, err)
 	}

@@ -102,6 +102,11 @@ func InitDB(dataSourceName string) error {
 		url TEXT NOT NULL,
 		secret TEXT NOT NULL
 	);
+	CREATE TABLE IF NOT EXISTS registries (
+		server TEXT PRIMARY KEY,
+		username TEXT NOT NULL,
+		password TEXT NOT NULL
+	);
 	CREATE UNIQUE INDEX IF NOT EXISTS idx_hosts_name ON hosts (lower(name));
 	`
 	_, err = DB.Exec(schema)

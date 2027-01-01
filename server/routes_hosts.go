@@ -27,7 +27,7 @@ import (
 var forwarded = []string{
 	"config", "containers", "compose", "log-archive", "swarm", "system",
 	"k8s", "namespaces", "pods", "deployments", "services", "hpas", "events",
-	"admin/audit", "admin/alerts", "admin/notifications",
+	"admin/audit", "admin/alerts", "admin/notifications", "admin/registries",
 }
 
 func mayForward(path string) bool {

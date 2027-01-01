@@ -21,6 +21,7 @@ import (
 	"docklog/config"
 	"docklog/containers"
 	"docklog/db"
+	"docklog/registries"
 
 	"github.com/moby/moby/api/pkg/stdcopy"
 	"github.com/moby/moby/api/types/container"
@@ -34,6 +35,7 @@ const (
 	composeReadTime   = 30 * time.Second
 	composeDeployTime = 10 * time.Minute
 	helperNewFile     = "/tmp/docklog-new.yml"
+	helperSignIns     = "/tmp/docklog-registries.json" // also in composeSetup
 )
 
 // Compose must see the directory of a project under the same path as the host
@@ -78,6 +80,7 @@ dc "$@" down --remove-orphans 2>&1`
 
 const composeSetup = `set -u
 if [ -n "${DOCKLOG_HELPER:-}" ]; then unset DOCKLOG_HELPER HOME HOSTNAME; export DOCKER_CONFIG=/tmp/docker; fi
+if [ -f /tmp/docklog-registries.json ]; then mkdir -p /tmp/docker && mv /tmp/docklog-registries.json /tmp/docker/config.json; fi
 dc() { docker compose --ansi never --progress plain "$@"; }
 check() { notes=$(dc "$@" config -q 2>&1) || { printf '%s\n' "$notes" >&2; return 1; }; [ -z "$notes" ] || printf '%s\n' "$notes"; }
 complete() {
@@ -245,6 +248,11 @@ func (r composeRunner) runInHelper(ctx context.Context, self container.InspectRe
 		// The image declares a volume, so the helper gets one of its own.
 		_, _ = r.cli.ContainerRemove(cleanup, created.ID, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
 	}()
+	if signIns := registries.ConfigFile(); job.docker && signIns != nil {
+		if err := r.copyIn(ctx, created.ID, helperSignIns, signIns); err != nil {
+			return "", helperError(err)
+		}
+	}
 	if job.newFile != nil {
 		if err := r.copyIn(ctx, created.ID, helperNewFile, job.newFile); err != nil {
 			return "", helperError(err)

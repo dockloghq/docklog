@@ -16,6 +16,7 @@ import (
 	"docklog/config"
 	"docklog/db"
 	"docklog/dockerutil"
+	"docklog/registries"
 	"docklog/services"
 	"docklog/stats"
 
@@ -523,7 +524,7 @@ func (s *Server) registerSystemRoutes(r *echo.Group) {
 			return c.JSON(http.StatusBadGateway, map[string]string{"error": "Failed to prepare the update: " + err.Error()})
 		}
 
-		reader, err := dockerCli.ImagePull(ctx, image, client.ImagePullOptions{})
+		reader, err := dockerCli.ImagePull(ctx, image, client.ImagePullOptions{RegistryAuth: registries.AuthFor(image)})
 		if err == nil {
 			err = reader.Wait(ctx)
 			reader.Close()

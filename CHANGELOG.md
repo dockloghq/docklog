@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Mute alerts**: Hold back the alerts and notifications about a container, a name pattern or everything for a while, under Alerts > Muted. Muted alerts stay in the history.
 - **Actions on several containers**: Tick containers in the list to start, stop, restart or delete them together, also across hosts.
 - **Update overview**: Containers > Updates lists every container with a newer image, on all hosts, and updates it with one click. DockLog checks once a day (`UPDATE_CHECK_INTERVAL`) and can tell your notification channels ("Version updates").
+- **Private registries**: Settings > Registries keeps a sign-in per registry. Pulls, update checks and Compose stacks use it.
 
 ### 🐛 Fixes
 - **Host name in alerts**: Alerts name the real Docker host, or `DOCKLOG_HOST_NAME`, instead of the container ID of DockLog.

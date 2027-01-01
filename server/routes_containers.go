@@ -23,6 +23,7 @@ import (
 	"docklog/dockerutil"
 	"docklog/middleware"
 	"docklog/models"
+	"docklog/registries"
 	"docklog/stats"
 
 	"github.com/labstack/echo/v4"
@@ -489,7 +490,7 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 
 		ctx, cancel := context.WithTimeout(c.Request().Context(), 2*time.Minute)
 		defer cancel()
-		reader, err := cli.ImagePull(ctx, image, client.ImagePullOptions{})
+		reader, err := cli.ImagePull(ctx, image, client.ImagePullOptions{RegistryAuth: registries.AuthFor(image)})
 		if err == nil {
 			defer reader.Close()
 			err = reader.Wait(ctx)
@@ -609,6 +610,7 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 	})
 
 	updateCache := newContainerUpdateCache()
+	updateCache.signIn = registries.AuthFor
 	s.updates = &updateOverview{cli: cli, cache: updateCache}
 	s.registerUpdateRoutes(r, s.updates)
 
