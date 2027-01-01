@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **API tokens**: each user can create tokens for scripts under **Settings → Security & Auth**, read only by default, with an end date.
 - **Prometheus**: `/metrics` reports the state, CPU and memory of every container, and CPU, memory and disk of every host.
 - **Readable JSON logs**: lines that are JSON show their level, message and fields. Click the arrow for the whole object, or turn it off under **Settings → Logs Stream**.
+- **Alert rules for all hosts**: switch on **On all hosts** in a rule of the main DockLog, and every other host applies it too. The alerts go to the channels of the main DockLog and into its history. The other hosts need this version.
 
 ### 🐛 Fixes
 - **Host name in alerts**: Alerts name the real Docker host, or `DOCKLOG_HOST_NAME`, instead of the container ID of DockLog.

@@ -336,7 +336,7 @@ func ruleToPublic(rule models.AlertRule) models.AlertRulePublic {
 	case models.AlertSourceK8sEvents:
 		cfg, _ := parseEventAlertConfig(rule.ConfigJSON)
 		config = cfg
-	case models.AlertSourceMetrics:
+	case models.AlertSourceMetrics, models.AlertSourceHost:
 		cfg, _ := parseMetricAlertConfig(rule.ConfigJSON)
 		config = cfg
 	}
@@ -384,7 +384,7 @@ func mergeAlertRuleUpsert(existing models.AlertRule, input models.AlertRuleUpser
 		case models.AlertSourceK8sEvents:
 			cfg, _ := parseEventAlertConfig(existing.ConfigJSON)
 			input.Config = cfg
-		case models.AlertSourceMetrics:
+		case models.AlertSourceMetrics, models.AlertSourceHost:
 			cfg, _ := parseMetricAlertConfig(existing.ConfigJSON)
 			input.Config = cfg
 		}
@@ -401,6 +401,9 @@ func mergeAlertRuleUpsert(existing models.AlertRule, input models.AlertRuleUpser
 	}
 	if input.GroupWindowMinutes == 0 {
 		input.GroupWindowMinutes = existing.GroupWindowMinutes
+	}
+	if input.AllHosts == nil {
+		input.AllHosts = &existing.AllHosts
 	}
 	return input
 }

@@ -162,6 +162,7 @@ func (s *Server) Run(rt cli.Runtime) error {
 	others := hosts.NewList(fromEnv)
 	s.registerHostRoutes(api, others)
 	s.registerMetricsRoute(others)
+	s.shareAlertRules(api, others)
 	services.StartHostAlertMonitor(s.deps.Alerts, func(ctx context.Context) []services.HostSample { return s.sampleHosts(ctx, others) })
 	if s.updates != nil {
 		s.watchUpdates(s.updates, others)

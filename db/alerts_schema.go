@@ -20,11 +20,20 @@ func migrateAlertsSchema() error {
 		group_window_minutes INTEGER NOT NULL DEFAULT 5,
 		recovery_enabled BOOLEAN NOT NULL DEFAULT 0,
 		is_template BOOLEAN NOT NULL DEFAULT 0,
+		all_hosts BOOLEAN NOT NULL DEFAULT 0,
 		created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 		updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 	);
 	CREATE INDEX IF NOT EXISTS idx_alert_rules_enabled ON alert_rules(enabled);
 	CREATE INDEX IF NOT EXISTS idx_alert_rules_source ON alert_rules(source_type);
+	CREATE TABLE IF NOT EXISTS shared_alerts (
+		id INTEGER PRIMARY KEY,
+		alert TEXT NOT NULL
+	);
+	CREATE TABLE IF NOT EXISTS shared_alert_cursors (
+		host TEXT PRIMARY KEY,
+		last_id INTEGER NOT NULL
+	);
 	CREATE TABLE IF NOT EXISTS alert_history (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		rule_key TEXT NOT NULL,

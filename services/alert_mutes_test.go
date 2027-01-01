@@ -37,11 +37,11 @@ func TestMutes(t *testing.T) {
 	// A muted alert is kept in the history and does not use up the cooldown.
 	rule := models.AlertRule{RuleKey: "cpu", Enabled: true, CooldownMinutes: 15}
 	alert := models.AlertNotification{RuleID: "cpu", Container: "shop-db", Message: "high"}
-	engine.tryFire(rule, alert)
+	engine.tryFire(queuedAlert{rule: rule, notification: alert})
 	if _, err := engine.RemoveMute(shop.ID); err != nil {
 		t.Fatal(err)
 	}
-	engine.tryFire(rule, alert)
+	engine.tryFire(queuedAlert{rule: rule, notification: alert})
 	history, err := engine.repo.ListHistory(10)
 	if err != nil || len(history) != 2 {
 		t.Fatalf("history = %v, %v", history, err)

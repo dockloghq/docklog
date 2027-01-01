@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"log"
+	"math"
 	"net/http"
 	"os"
 	"slices"
@@ -243,8 +244,9 @@ func (s *Server) watchUpdates(overview *updateOverview, others *hosts.List) {
 	}()
 }
 
-// systemUser asks other hosts on behalf of DockLog itself.
-var systemUser = &models.UserClaims{Username: "docklog", IsAdmin: true, CanViewSystem: true}
+// systemUser asks other hosts on behalf of DockLog itself. They refuse a user
+// without an ID, and the ID must not be that of a person.
+var systemUser = &models.UserClaims{ID: math.MaxInt32, Username: "docklog", IsAdmin: true, CanViewSystem: true}
 
 func updatesOfHost(ctx context.Context, host hosts.Host) (updatesAnswer, bool) {
 	ctx, cancel := context.WithTimeout(ctx, hostTestTimeout)

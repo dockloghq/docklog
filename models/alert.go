@@ -7,11 +7,11 @@ const (
 	AlertSeverityWarning  = "warning"
 	AlertSeverityCritical = "critical"
 
-	AlertSourceLogs     = "logs"
-	AlertSourceEvents   = "events"
-	AlertSourceMetrics  = "metrics"
+	AlertSourceLogs      = "logs"
+	AlertSourceEvents    = "events"
+	AlertSourceMetrics   = "metrics"
 	AlertSourceK8sEvents = "k8s_events"
-	AlertSourceHost     = "host"
+	AlertSourceHost      = "host"
 
 	AlertScopeAll      = "all"
 	AlertScopeNames    = "names"
@@ -79,8 +79,12 @@ type AlertRule struct {
 	GroupWindowMinutes int    `json:"group_window_minutes"`
 	RecoveryEnabled    bool   `json:"recovery_enabled"`
 	IsTemplate         bool   `json:"is_template"`
-	CreatedAt          string `json:"created_at"`
-	UpdatedAt          string `json:"updated_at"`
+	// AllHosts makes a rule of the main DockLog apply on every other host too.
+	AllHosts bool `json:"all_hosts"`
+	// Shared marks a rule that the main DockLog sent to this one.
+	Shared    bool   `json:"-"`
+	CreatedAt string `json:"created_at"`
+	UpdatedAt string `json:"updated_at"`
 }
 
 type AlertRulePublic struct {
@@ -104,6 +108,28 @@ type AlertRuleUpsert struct {
 	MaxPerHour         int         `json:"max_per_hour"`
 	GroupWindowMinutes int         `json:"group_window_minutes"`
 	RecoveryEnabled    bool        `json:"recovery_enabled"`
+	// AllHosts keeps its value if it is left out.
+	AllHosts *bool `json:"all_hosts"`
+}
+
+// SharedAlertRule is a rule on its way from the main DockLog to another host.
+type SharedAlertRule struct {
+	AlertRule
+	ConfigText string `json:"config_json"`
+	ScopeText  string `json:"scope_json"`
+}
+
+// SharedAlertSync is what the main DockLog sends: its rules for all hosts, and
+// the ID of the last alert that it has received.
+type SharedAlertSync struct {
+	Rules []SharedAlertRule `json:"rules"`
+	After int64             `json:"after"`
+}
+
+// SharedAlert is an alert of a shared rule on its way back.
+type SharedAlert struct {
+	ID    int64             `json:"id"`
+	Alert AlertNotification `json:"alert"`
 }
 
 type AlertNotification struct {
@@ -120,18 +146,18 @@ type AlertNotification struct {
 }
 
 type AlertHistoryEntry struct {
-	ID           int64  `json:"id"`
-	RuleKey      string `json:"rule_id"`
-	RuleName     string `json:"rule_name,omitempty"`
-	Severity     string `json:"severity"`
-	Container    string `json:"container"`
-	Host         string `json:"host"`
-	Source       string `json:"source"`
-	Message      string `json:"message"`
-	Status       string `json:"status"`
-	MetadataJSON string `json:"-"`
+	ID           int64                  `json:"id"`
+	RuleKey      string                 `json:"rule_id"`
+	RuleName     string                 `json:"rule_name,omitempty"`
+	Severity     string                 `json:"severity"`
+	Container    string                 `json:"container"`
+	Host         string                 `json:"host"`
+	Source       string                 `json:"source"`
+	Message      string                 `json:"message"`
+	Status       string                 `json:"status"`
+	MetadataJSON string                 `json:"-"`
 	Metadata     map[string]interface{} `json:"metadata,omitempty"`
-	CreatedAt    string `json:"timestamp"`
+	CreatedAt    string                 `json:"timestamp"`
 }
 
 type AlertDeliveryEntry struct {
@@ -155,8 +181,8 @@ type AlertTemplate struct {
 }
 
 type AlertsPublicResponse struct {
-	Rules     []AlertRulePublic  `json:"rules"`
-	Templates []AlertTemplate    `json:"templates"`
+	Rules     []AlertRulePublic   `json:"rules"`
+	Templates []AlertTemplate     `json:"templates"`
 	History   []AlertHistoryEntry `json:"history,omitempty"`
 }
 

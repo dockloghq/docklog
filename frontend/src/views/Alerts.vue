@@ -114,6 +114,12 @@
 
       <!-- Rules Tab -->
       <template v-if="tab === 'rules'">
+        <p v-if="shared.from_main.length" class="shared-note">
+          The main DockLog also applies {{ shared.from_main.length === 1 ? "this rule" : "these rules" }} here: {{ shared.from_main.join(", ") }}.
+        </p>
+        <p v-for="item in shared.problems" :key="item.host" class="shared-note problem" role="alert">
+          The rules for all hosts do not work on {{ item.host }}: {{ item.problem }}.
+        </p>
         <AlertRules
           :filtered-rules="filteredRules"
           :rules="rules"
@@ -204,7 +210,7 @@
 <script setup>
 import { computed, onMounted, ref, watch } from "vue";
 import { showToast, kubernetesEnabled } from "../utils/sharedState";
-import { fetchAlertHistory, fetchAlerts, fetchMutes, fetchNotifications } from "../services/alertService";
+import { fetchAlertHistory, fetchAlerts, fetchMutes, fetchNotifications, fetchSharedRules } from "../services/alertService";
 import { buildPaginationPages } from "../utils/sharedState";
 import AlertRules from "./alerts/AlertRules.vue";
 import AlertHistory from "./alerts/AlertHistory.vue";
@@ -223,6 +229,7 @@ const pageSize = ref(10);
 const rules = ref([]);
 const history = ref([]);
 const mutes = ref([]);
+const shared = ref({ from_main: [], problems: [] });
 
 const filteredRules = computed(() => {
   let list = rules.value;
@@ -354,8 +361,17 @@ function editRule(rule) {
   editorOpen.value = true;
 }
 
+async function loadShared() {
+  try {
+    shared.value = await fetchSharedRules();
+  } catch {
+    // Older hosts do not know this. The rules themselves still show.
+  }
+}
+
 onMounted(() => {
   load();
+  loadShared();
   loadMutes();
 });
 </script>
@@ -368,6 +384,18 @@ onMounted(() => {
   flex-direction: column;
   gap: 1rem;
   padding-bottom: 0;
+}
+
+.shared-note {
+  margin: 0;
+  padding: 0.7rem 1rem;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.82rem;
+  color: var(--text-dim);
+}
+
+.shared-note.problem {
+  color: var(--error);
 }
 
 .alerts-panel {

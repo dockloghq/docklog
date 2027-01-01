@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"encoding/json"
@@ -178,9 +179,25 @@ func testHost(ctx context.Context, host hosts.Host, user *models.UserClaims) hos
 // askHost reads a JSON answer into target. An answer that is not JSON leaves
 // target as it is.
 func askHost(ctx context.Context, host hosts.Host, path, token string, target any) (*http.Response, error) {
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, host.URL.JoinPath("api", path).String(), nil)
+	return callHost(ctx, host, http.MethodGet, path, token, nil, target)
+}
+
+// callHost sends body as JSON unless it is nil, and reads the answer into target.
+func callHost(ctx context.Context, host hosts.Host, method, path, token string, body, target any) (*http.Response, error) {
+	var content io.Reader
+	if body != nil {
+		data, err := json.Marshal(body)
+		if err != nil {
+			return nil, err
+		}
+		content = bytes.NewReader(data)
+	}
+	request, err := http.NewRequestWithContext(ctx, method, host.URL.JoinPath("api", path).String(), content)
 	if err != nil {
 		return nil, err
+	}
+	if body != nil {
+		request.Header.Set("Content-Type", "application/json")
 	}
 	if token != "" {
 		request.Header.Set("Authorization", "Bearer "+token)

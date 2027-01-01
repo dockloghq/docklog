@@ -20,7 +20,7 @@ func (r *AlertRepository) ListRules() ([]models.AlertRule, error) {
 	rows, err := db.DB.Query(`
 		SELECT id, rule_key, name, description, severity, enabled, source_type,
 			config, scope, channel_ids, cooldown_minutes, max_per_hour,
-			group_window_minutes, recovery_enabled, is_template, created_at, updated_at
+			group_window_minutes, recovery_enabled, is_template, all_hosts, created_at, updated_at
 		FROM alert_rules
 		ORDER BY name ASC`)
 	if err != nil {
@@ -43,7 +43,7 @@ func (r *AlertRepository) ListEnabledRules() ([]models.AlertRule, error) {
 	rows, err := db.DB.Query(`
 		SELECT id, rule_key, name, description, severity, enabled, source_type,
 			config, scope, channel_ids, cooldown_minutes, max_per_hour,
-			group_window_minutes, recovery_enabled, is_template, created_at, updated_at
+			group_window_minutes, recovery_enabled, is_template, all_hosts, created_at, updated_at
 		FROM alert_rules
 		WHERE enabled = 1
 		ORDER BY id ASC`)
@@ -67,7 +67,7 @@ func (r *AlertRepository) GetRule(id int64) (models.AlertRule, error) {
 	row := db.DB.QueryRow(`
 		SELECT id, rule_key, name, description, severity, enabled, source_type,
 			config, scope, channel_ids, cooldown_minutes, max_per_hour,
-			group_window_minutes, recovery_enabled, is_template, created_at, updated_at
+			group_window_minutes, recovery_enabled, is_template, all_hosts, created_at, updated_at
 		FROM alert_rules WHERE id = ?`, id)
 	return scanAlertRuleRow(row)
 }
@@ -76,7 +76,7 @@ func (r *AlertRepository) GetRuleByKey(ruleKey string) (models.AlertRule, error)
 	row := db.DB.QueryRow(`
 		SELECT id, rule_key, name, description, severity, enabled, source_type,
 			config, scope, channel_ids, cooldown_minutes, max_per_hour,
-			group_window_minutes, recovery_enabled, is_template, created_at, updated_at
+			group_window_minutes, recovery_enabled, is_template, all_hosts, created_at, updated_at
 		FROM alert_rules WHERE rule_key = ?`, ruleKey)
 	return scanAlertRuleRow(row)
 }
@@ -88,12 +88,12 @@ func (r *AlertRepository) UpsertRule(rule models.AlertRule) (int64, error) {
 				rule_key = ?, name = ?, description = ?, severity = ?, enabled = ?,
 				source_type = ?, config = ?, scope = ?, channel_ids = ?,
 				cooldown_minutes = ?, max_per_hour = ?, group_window_minutes = ?,
-				recovery_enabled = ?, is_template = ?, updated_at = CURRENT_TIMESTAMP
+				recovery_enabled = ?, is_template = ?, all_hosts = ?, updated_at = CURRENT_TIMESTAMP
 			WHERE id = ?`,
 			rule.RuleKey, rule.Name, rule.Description, rule.Severity, rule.Enabled,
 			rule.SourceType, rule.ConfigJSON, rule.ScopeJSON, rule.ChannelIDsJSON,
 			rule.CooldownMinutes, rule.MaxPerHour, rule.GroupWindowMinutes,
-			rule.RecoveryEnabled, rule.IsTemplate, rule.ID,
+			rule.RecoveryEnabled, rule.IsTemplate, rule.AllHosts, rule.ID,
 		)
 		return rule.ID, err
 	}
@@ -102,12 +102,12 @@ func (r *AlertRepository) UpsertRule(rule models.AlertRule) (int64, error) {
 		INSERT INTO alert_rules (
 			rule_key, name, description, severity, enabled, source_type,
 			config, scope, channel_ids, cooldown_minutes, max_per_hour,
-			group_window_minutes, recovery_enabled, is_template
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			group_window_minutes, recovery_enabled, is_template, all_hosts
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		rule.RuleKey, rule.Name, rule.Description, rule.Severity, rule.Enabled,
 		rule.SourceType, rule.ConfigJSON, rule.ScopeJSON, rule.ChannelIDsJSON,
 		rule.CooldownMinutes, rule.MaxPerHour, rule.GroupWindowMinutes,
-		rule.RecoveryEnabled, rule.IsTemplate,
+		rule.RecoveryEnabled, rule.IsTemplate, rule.AllHosts,
 	)
 	if err != nil {
 		return 0, err
@@ -236,7 +236,7 @@ func scanAlertRule(rows *sql.Rows) (models.AlertRule, error) {
 		&rule.ID, &rule.RuleKey, &rule.Name, &rule.Description, &rule.Severity, &rule.Enabled,
 		&rule.SourceType, &rule.ConfigJSON, &rule.ScopeJSON, &rule.ChannelIDsJSON,
 		&rule.CooldownMinutes, &rule.MaxPerHour, &rule.GroupWindowMinutes,
-		&rule.RecoveryEnabled, &rule.IsTemplate, &rule.CreatedAt, &rule.UpdatedAt,
+		&rule.RecoveryEnabled, &rule.IsTemplate, &rule.AllHosts, &rule.CreatedAt, &rule.UpdatedAt,
 	)
 	return rule, err
 }
@@ -247,7 +247,7 @@ func scanAlertRuleRow(row *sql.Row) (models.AlertRule, error) {
 		&rule.ID, &rule.RuleKey, &rule.Name, &rule.Description, &rule.Severity, &rule.Enabled,
 		&rule.SourceType, &rule.ConfigJSON, &rule.ScopeJSON, &rule.ChannelIDsJSON,
 		&rule.CooldownMinutes, &rule.MaxPerHour, &rule.GroupWindowMinutes,
-		&rule.RecoveryEnabled, &rule.IsTemplate, &rule.CreatedAt, &rule.UpdatedAt,
+		&rule.RecoveryEnabled, &rule.IsTemplate, &rule.AllHosts, &rule.CreatedAt, &rule.UpdatedAt,
 	)
 	if err == sql.ErrNoRows {
 		return rule, fmt.Errorf("alert rule not found")
@@ -307,5 +307,54 @@ func (r *AlertRepository) DeleteMute(id int64) error {
 // DeleteMutesEndedBefore clears mutes that are over.
 func (r *AlertRepository) DeleteMutesEndedBefore(unix int64) error {
 	_, err := db.DB.Exec(`DELETE FROM alert_mutes WHERE ends_at > 0 AND ends_at < ?`, unix)
+	return err
+}
+
+// QueueSharedAlert keeps an alert until the main DockLog has received it. IDs
+// are times, so they keep growing even if the database starts anew.
+func (r *AlertRepository) QueueSharedAlert(now int64, alert models.AlertNotification) error {
+	data, err := json.Marshal(alert)
+	if err != nil {
+		return err
+	}
+	_, err = db.DB.Exec(`INSERT INTO shared_alerts (id, alert) VALUES (MAX(?, (SELECT COALESCE(MAX(id), 0) + 1 FROM shared_alerts)), ?)`, now, string(data))
+	return err
+}
+
+// TakeSharedAlerts drops what the main DockLog has received or what is too old,
+// and returns the next ones.
+func (r *AlertRepository) TakeSharedAlerts(after, oldest int64, limit int) ([]models.SharedAlert, error) {
+	if _, err := db.DB.Exec(`DELETE FROM shared_alerts WHERE id <= ?`, max(after, oldest)); err != nil {
+		return nil, err
+	}
+	rows, err := db.DB.Query(`SELECT id, alert FROM shared_alerts ORDER BY id LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	list := []models.SharedAlert{}
+	for rows.Next() {
+		var item models.SharedAlert
+		var data string
+		if err := rows.Scan(&item.ID, &data); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal([]byte(data), &item.Alert); err != nil {
+			return nil, err
+		}
+		list = append(list, item)
+	}
+	return list, rows.Err()
+}
+
+// SharedAlertCursor is the ID of the last alert received from a host.
+func (r *AlertRepository) SharedAlertCursor(host string) (int64, error) {
+	var last int64
+	err := db.DB.QueryRow(`SELECT COALESCE(MAX(last_id), 0) FROM shared_alert_cursors WHERE host = ?`, host).Scan(&last)
+	return last, err
+}
+
+func (r *AlertRepository) SetSharedAlertCursor(host string, last int64) error {
+	_, err := db.DB.Exec(`INSERT INTO shared_alert_cursors (host, last_id) VALUES (?, ?) ON CONFLICT (host) DO UPDATE SET last_id = excluded.last_id`, host, last)
 	return err
 }

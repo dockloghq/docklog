@@ -28,6 +28,7 @@
           <td data-label="Rule">
             <div class="rule-name-cell">
               <strong class="rule-name">{{ rule.name }}</strong>
+              <span v-if="rule.all_hosts" class="all-hosts">All hosts</span>
               <code class="rule-id">{{ rule.rule_id }}</code>
             </div>
           </td>
@@ -111,6 +112,7 @@
       <div class="list-row-left">
         <span class="list-dot" :class="rule.enabled ? 'is-on' : 'is-off'"></span>
         <strong class="list-rule-name">{{ rule.name }}</strong>
+        <span v-if="rule.all_hosts" class="all-hosts">All hosts</span>
         <code class="rule-id">{{ rule.rule_id }}</code>
       </div>
       <div class="list-row-right">
@@ -319,6 +321,15 @@ async function testRule(rule) {
 
 .list-dot.is-off {
   background: var(--text-mute);
+}
+
+.all-hosts {
+  align-self: flex-start;
+  padding: 0.05rem 0.4rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 0.68rem;
+  color: var(--text-dim);
 }
 
 .list-rule-name {

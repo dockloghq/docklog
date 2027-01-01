@@ -70,6 +70,13 @@ export async function fetchNotifications() {
   return res.json();
 }
 
+// How the rules for all hosts are doing: { from_main: [names], problems: [{ host, problem }] }.
+export async function fetchSharedRules() {
+  const res = await apiFetch('/api/admin/alerts/shared');
+  if (!res.ok) throw new Error('Failed to load the rules for all hosts');
+  return res.json();
+}
+
 export async function fetchMutes() {
   const res = await apiFetch('/api/admin/alerts/mutes');
   if (!res.ok) throw new Error('Failed to load muted containers');

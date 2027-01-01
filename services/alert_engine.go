@@ -16,8 +16,10 @@ import (
 const alertQueueSize = 256
 
 type queuedAlert struct {
-	rule      models.AlertRule
+	rule         models.AlertRule
 	notification models.AlertNotification
+	// fromHost is set if another host has already decided that this is due.
+	fromHost bool
 }
 
 type AlertEngine struct {
@@ -32,12 +34,15 @@ type AlertEngine struct {
 	trackerMu             sync.Mutex
 	sharedEventTracker    *occurrenceTracker
 	sharedK8sEventTracker *occurrenceTracker
-	recoveryMu         sync.Mutex
-	recoveryState      map[string]pendingRecovery
-	metricTracker      *metricBreachTracker
+	recoveryMu            sync.Mutex
+	recoveryState         map[string]pendingRecovery
+	metricTracker         *metricBreachTracker
 
 	host  string
 	mutes []models.AlertMute
+	// shared holds the rules from the main DockLog until sharedUntil.
+	shared      []models.AlertRule
+	sharedUntil time.Time
 }
 
 func NewAlertEngine(repo *repositories.AlertRepository, notifications *NotificationService) *AlertEngine {
@@ -109,6 +114,9 @@ func (e *AlertEngine) enabledRules() []models.AlertRule {
 			enabled = append(enabled, rule)
 		}
 	}
+	if time.Now().Before(e.sharedUntil) {
+		enabled = append(enabled, e.shared...)
+	}
 	return enabled
 }
 
@@ -175,10 +183,12 @@ func (e *AlertEngine) UpsertRule(input models.AlertRuleUpsert, existingID int64)
 		ID: existingID, RuleKey: input.RuleKey, Name: input.Name, Description: input.Description,
 		Severity: input.Severity, Enabled: input.Enabled, SourceType: input.SourceType,
 		ConfigJSON: configJSON, ScopeJSON: scopeJSON, ChannelIDsJSON: string(channelJSON),
-		CooldownMinutes: defaultInt(input.CooldownMinutes, 15),
-		MaxPerHour: defaultInt(input.MaxPerHour, 20),
+		CooldownMinutes:    defaultInt(input.CooldownMinutes, 15),
+		MaxPerHour:         defaultInt(input.MaxPerHour, 20),
 		GroupWindowMinutes: defaultInt(input.GroupWindowMinutes, 5),
-		RecoveryEnabled: input.RecoveryEnabled,
+		RecoveryEnabled:    input.RecoveryEnabled,
+		// DockLog checks hosts from here anyway.
+		AllHosts: input.AllHosts != nil && *input.AllHosts && input.SourceType != models.AlertSourceHost,
 	}
 	id, err := e.repo.UpsertRule(rule)
 	if err != nil {
@@ -259,7 +269,7 @@ func (e *AlertEngine) TestRule(ruleID int64) error {
 	alert := models.AlertNotification{
 		RuleID: rule.RuleKey, Severity: rule.Severity, Container: "sample-container",
 		Host: e.HostName(), Source: rule.SourceType,
-		Message: fmt.Sprintf("Test alert for rule %s", rule.Name),
+		Message:   fmt.Sprintf("Test alert for rule %s", rule.Name),
 		Timestamp: time.Now().UTC(), URL: "/containers/sample-container/logs",
 		Metadata: map[string]interface{}{"test": true},
 	}
@@ -286,7 +296,8 @@ func suppressionMessage(alert models.AlertNotification) string {
 	return alert.Message
 }
 
-func (e *AlertEngine) tryFire(rule models.AlertRule, alert models.AlertNotification) {
+func (e *AlertEngine) tryFire(item queuedAlert) {
+	rule, alert := item.rule, item.notification
 	if alert.Host == "" {
 		alert.Host = e.HostName()
 	}
@@ -298,7 +309,9 @@ func (e *AlertEngine) tryFire(rule models.AlertRule, alert models.AlertNotificat
 	// A muted alert must not start a cooldown, or the first one after the mute
 	// would be lost too.
 	if !e.IsMuted(alert.Container) {
-		status = models.AlertStatusFired
+		status, allowed = models.AlertStatusFired, true
+	}
+	if allowed && !item.fromHost {
 		allowed, reason = e.suppressor.allow(
 			rule.RuleKey, alert.Container, suppressionMessage(alert),
 			rule.CooldownMinutes, rule.MaxPerHour, rule.GroupWindowMinutes, alert.Recovery,
@@ -323,6 +336,13 @@ func (e *AlertEngine) tryFire(rule models.AlertRule, alert models.AlertNotificat
 		return
 	}
 
+	if rule.Shared {
+		// The main DockLog has the channels and fetches this.
+		if err := e.repo.QueueSharedAlert(time.Now().UnixNano(), alert); err != nil {
+			log.Printf("Alerts: could not keep %s for the main DockLog: %v", rule.RuleKey, err)
+		}
+		return
+	}
 	channelIDs := parseChannelIDsJSON(rule.ChannelIDsJSON)
 	if len(channelIDs) == 0 {
 		return
@@ -380,7 +400,7 @@ func (e *AlertEngine) runDeliveryWorkers(count int) {
 	for i := 0; i < count; i++ {
 		go func() {
 			for item := range e.queue {
-				e.tryFire(item.rule, item.notification)
+				e.tryFire(item)
 			}
 		}()
 	}

@@ -291,6 +291,24 @@
                   <input v-model="scopePatterns" class="premium-input mono" :placeholder="targets.patterns" />
                   <p class="field-hint">{{ targets.patternsHint }}</p>
                 </div>
+                <div
+                  v-if="canShare"
+                  class="premium-toggle panel-toggle"
+                  :class="{ active: form.all_hosts }"
+                  role="switch"
+                  :aria-checked="form.all_hosts"
+                  tabindex="0"
+                  @click="form.all_hosts = !form.all_hosts"
+                  @keydown.enter.space.prevent="form.all_hosts = !form.all_hosts"
+                >
+                  <div class="toggle-rail">
+                    <div class="toggle-handle"></div>
+                  </div>
+                  <span class="toggle-copy">
+                    <strong>On all hosts</strong>
+                    <span>Use this rule on every other host too. The alerts go to the channels chosen here.</span>
+                  </span>
+                </div>
               </section>
 
               <section id="section-destinations" class="editor-section">
@@ -376,12 +394,16 @@
 import { computed, nextTick, reactive, ref, watch } from "vue";
 import BrandIcon from "../../components/BrandIcon.vue";
 import ChannelIcon from "../../components/ChannelIcon.vue";
+import { hasSeveralHosts, hostState } from "../../utils/hosts";
 import { showToast } from "../../utils/sharedState";
 import { createAlertRule, updateAlertRule } from "../../services/alertService";
 import { sourceClass, formatSourceType } from "./helpers";
 
 const { editingId, load, editedRule } = defineProps(["editingId", "sourceOptions", "channels", "load", "editedRule"]);
 const editorOpen = defineModel("editorOpen");
+
+// Rules about hosts always cover all of them.
+const canShare = computed(() => hasSeveralHosts() && hostState.active === hostState.local && form.source_type !== "host");
 
 const saving = ref(false);
 const activeSection = ref('basics');
@@ -477,6 +499,7 @@ const form = reactive({
   max_per_hour: 20,
   group_window_minutes: 5,
   recovery_enabled: false,
+  all_hosts: false,
 });
 
 const logConfig = reactive({ pattern: 'ERROR', match_count: 10, window_seconds: 120, case_sensitive: false });
@@ -576,6 +599,7 @@ function buildPayload() {
     max_per_hour: form.max_per_hour,
     group_window_minutes: form.group_window_minutes,
     recovery_enabled: form.recovery_enabled,
+    all_hosts: form.all_hosts,
   };
 }
 
@@ -583,7 +607,7 @@ function clearForm() {
   Object.assign(form, {
     rule_id: '', name: '', description: '', severity: 'warning', enabled: true,
     source_type: 'logs', channel_ids: [], cooldown_minutes: 15, max_per_hour: 20,
-    group_window_minutes: 5, recovery_enabled: false,
+    group_window_minutes: 5, recovery_enabled: false, all_hosts: false,
   });
   form.scope = { type: 'all' };
   scopeNames.value = '';
@@ -603,6 +627,7 @@ function fillForm(rule) {
     max_per_hour: rule.max_per_hour,
     group_window_minutes: rule.group_window_minutes,
     recovery_enabled: rule.recovery_enabled,
+    all_hosts: !!rule.all_hosts,
   });
   form.scope = { ...(rule.scope || { type: 'all' }) };
   scopeNames.value = (rule.scope?.containers || []).join(', ');
