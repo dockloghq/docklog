@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Private registries**: Settings > Registries keeps a sign-in per registry. Pulls, update checks and Compose stacks use it.
 - **Alerts for hosts**: New alert source "Host" warns when a host does not answer or when its disk, CPU or memory use is high. The main DockLog checks all hosts. Four ready-made rules are in the list, switched off.
 - **Email, Telegram and ntfy**: Three more ways to get notifications and alerts. Passwords and tokens are saved encrypted.
+- **Backup and restore**: Settings > Backup saves users, settings, rules and history in one encrypted file, and restores it on the same or another server.
 
 ### 🐛 Fixes
 - **Host name in alerts**: Alerts name the real Docker host, or `DOCKLOG_HOST_NAME`, instead of the container ID of DockLog.

@@ -80,6 +80,10 @@ With `OIDC_ISSUER_URL` and `OIDC_CLIENT_ID`, users can sign in through an OpenID
 
 The main DockLog signs a token for every request to an agent, valid for one minute, with the user's name and permissions. The agent checks it with `DOCKLOG_AGENT_SECRET`, applies the same rules as for its own users, and writes `<user>@main` to its audit log. The user's own token, cookies and password never leave the main DockLog. The shared secret gives administrator access to the agent, so keep it as safe as `SECRET_KEY`, and encrypt the connection.
 
+## 💾 Backups
+
+Only administrators can make or restore a backup, and not while sign-in is turned off. The file holds password hashes and every saved secret, so it is encrypted with AES-256-GCM, with a key made from the password by Argon2id. Whoever has the file and its password has everything that DockLog knows. Restoring encrypts the secrets again with the `SECRET_KEY` of the new server, ends all sessions, and keeps the replaced database as `docklog.db.before-restore`. Both actions are in the audit log.
+
 ## 📦 Registry sign-ins
 
 Only administrators can save a sign-in for a private registry. DockLog tests it, encrypts the password with a key made from `SECRET_KEY`, and never shows it again. Everyone who may start containers can pull with it, but only the images that their containers already use. Use an access token that may only read images.

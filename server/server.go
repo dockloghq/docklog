@@ -166,6 +166,7 @@ func (s *Server) Run(rt cli.Runtime) error {
 		s.watchUpdates(s.updates, others)
 	}
 	s.registerAdminRoutes(api)
+	s.registerBackupRoutes(api)
 	s.registerWebSocketRoutes()
 	if config.DockerEnabled() {
 		s.registerSwarmWebSocketRoutes()

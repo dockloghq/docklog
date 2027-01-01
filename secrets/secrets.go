@@ -17,8 +17,8 @@ import (
 
 // aead makes the key from SECRET_KEY. Its label is as old as the first use, for
 // hosts, and must stay, or saved secrets can no longer be read.
-func aead() (cipher.AEAD, error) {
-	mac := hmac.New(sha256.New, config.SecretKey)
+func aead(secretKey []byte) (cipher.AEAD, error) {
+	mac := hmac.New(sha256.New, secretKey)
 	mac.Write([]byte("docklog hosts"))
 	block, err := aes.NewCipher(mac.Sum(nil))
 	if err != nil {
@@ -30,7 +30,7 @@ func aead() (cipher.AEAD, error) {
 // Seal encrypts a secret. It can be opened only with the same owner, so that a
 // value moved to another row is of no use.
 func Seal(secret []byte, owner string) (string, error) {
-	box, err := aead()
+	box, err := aead(config.SecretKey)
 	if err != nil {
 		return "", err
 	}
@@ -41,13 +41,18 @@ func Seal(secret []byte, owner string) (string, error) {
 	return base64.StdEncoding.EncodeToString(box.Seal(nonce, nonce, secret, []byte(owner))), nil
 }
 
-// Open decrypts what Seal returned.
+// Open decrypts what Seal returned. A new place for sealed values must also be
+// added to Rekey.
 func Open(sealed, owner string) ([]byte, error) {
+	return openWith(config.SecretKey, sealed, owner)
+}
+
+func openWith(key []byte, sealed, owner string) ([]byte, error) {
 	data, err := base64.StdEncoding.DecodeString(sealed)
 	if err != nil {
 		return nil, err
 	}
-	box, err := aead()
+	box, err := aead(key)
 	if err != nil {
 		return nil, err
 	}

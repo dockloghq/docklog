@@ -256,9 +256,6 @@ func validateDirectChannel(channelType string, config map[string]string) error {
 	return nil
 }
 
-// sealedPrefix marks a secret that is encrypted in the database.
-const sealedPrefix = "sealed:"
-
 // sealChannelSecrets returns the values as they are saved.
 func sealChannelSecrets(channelType string, config map[string]string) (map[string]string, error) {
 	if !directChannel(channelType) {
@@ -269,11 +266,11 @@ func sealChannelSecrets(channelType string, config map[string]string) (map[strin
 		if config[key] == "" {
 			continue
 		}
-		sealed, err := secrets.Seal([]byte(config[key]), "channel "+key)
+		sealed, err := secrets.Seal([]byte(config[key]), secrets.ChannelOwner(key))
 		if err != nil {
 			return nil, err
 		}
-		saved[key] = sealedPrefix + sealed
+		saved[key] = secrets.ChannelPrefix + sealed
 	}
 	return saved, nil
 }
@@ -281,11 +278,11 @@ func sealChannelSecrets(channelType string, config map[string]string) (map[strin
 // openChannelSecret returns a saved value as it was entered, or "" if SECRET_KEY
 // has changed since.
 func openChannelSecret(key, value string) string {
-	sealed, ok := strings.CutPrefix(value, sealedPrefix)
+	sealed, ok := strings.CutPrefix(value, secrets.ChannelPrefix)
 	if !ok {
 		return value
 	}
-	secret, err := secrets.Open(sealed, "channel "+key)
+	secret, err := secrets.Open(sealed, secrets.ChannelOwner(key))
 	if err != nil {
 		log.Printf("Notifications: the saved %s cannot be read, because SECRET_KEY has changed. Enter it again", key)
 		return ""

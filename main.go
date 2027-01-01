@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"docklog/audit"
+	"docklog/backup"
 	appcli "docklog/cli"
 	"docklog/config"
 	"docklog/containers"
@@ -40,6 +41,9 @@ func main() {
 	middleware.InitWSUpgrader()
 	containers.Init()
 
+	if err := backup.ApplyPending(db.ServerPath(config.AuthDisabled)); err != nil {
+		log.Fatalf("Failed to restore the backup: %v", err)
+	}
 	if err := db.InitDB(db.ServerPath(config.AuthDisabled)); err != nil {
 		log.Fatalf("Failed to init DB: %v", err)
 	}

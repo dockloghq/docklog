@@ -146,6 +146,26 @@
           </div>
         </button>
 
+        <button
+          v-if="canOpenTab('backup')"
+          type="button"
+          class="nav-tab-btn"
+          :class="{ active: currentTab === 'backup' }"
+          @click="selectTab('backup')"
+        >
+          <span class="tab-icon">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="7 10 12 15 17 10"></polyline>
+              <line x1="12" y1="15" x2="12" y2="3"></line>
+            </svg>
+          </span>
+          <div class="tab-label-group">
+            <span class="tab-title">Backup</span>
+            <span class="tab-desc">Save or restore everything</span>
+          </div>
+        </button>
+
         <div class="sidebar-category-label mt-5">SYSTEM INFO</div>
         <button
           type="button"
@@ -202,6 +222,7 @@
 
         <!-- ================= TAB: HOSTS ================= -->
         <RegistriesTab v-else-if="currentTab === 'registries'" />
+        <BackupTab v-else-if="currentTab === 'backup'" />
         <HostsTab v-else-if="currentTab === 'hosts'" />
 
         <!-- ================= TAB: USERS ================= -->
@@ -307,6 +328,7 @@ import AlertsView from "./Alerts.vue";
 import GeneralTab from "./settings/GeneralTab.vue";
 import LogsTab from "./settings/LogsTab.vue";
 import SecurityTab from "./settings/SecurityTab.vue";
+import BackupTab from "./settings/BackupTab.vue";
 import HostsTab from "./settings/HostsTab.vue";
 import RegistriesTab from "./settings/RegistriesTab.vue";
 import StorageTab from "./settings/StorageTab.vue";
@@ -325,8 +347,8 @@ const canManageStorage = computed(() => userCanManageStorage(sharedState.current
 const ADMIN_TABS = ["users", "audit", "notifications", "alerts"];
 function canOpenTab(tab) {
   if (ADMIN_TABS.includes(tab)) return isAdmin.value;
-  // Without sign-in anybody could add a host, so the server refuses it too.
-  if (tab === "hosts") return isAdmin.value && !sharedState.isAuthDisabled;
+  // Without sign-in anybody could add a host or take a backup, so the server refuses it too.
+  if (tab === "hosts" || tab === "backup") return isAdmin.value && !sharedState.isAuthDisabled;
   if (tab === "registries") return isAdmin.value && dockerEnabled();
   if (tab === "storage") return canViewSystem.value;
   return true;
