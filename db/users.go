@@ -31,3 +31,12 @@ func UsernameTaken(username string) (bool, error) {
 	}
 	return true, nil
 }
+
+// RemoveTwoFactor turns off two-factor sign-in for a user.
+func RemoveTwoFactor(userID int) error {
+	if _, err := DB.Exec("UPDATE users SET totp_secret = NULL, totp_last_step = NULL WHERE id = ?", userID); err != nil {
+		return err
+	}
+	_, err := DB.Exec("DELETE FROM recovery_codes WHERE user_id = ?", userID)
+	return err
+}

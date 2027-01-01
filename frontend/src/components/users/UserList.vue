@@ -26,6 +26,7 @@
           {{ u.is_admin ? "ADMIN" : "STAFF" }}
         </span>
         <span v-if="u.sso" class="role-badge is-staff" title="Signs in with single sign-on">SSO</span>
+        <span v-if="u.two_factor" class="role-badge is-staff" title="Signs in with a second step">2FA</span>
         <span class="perm-tier-badge" :class="permissionTier(u).cls" :title="permissionTooltip(u)">
           {{ permissionTier(u).label }}
         </span>

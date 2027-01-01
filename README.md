@@ -186,6 +186,7 @@ When connected to a Docker Engine in Swarm mode:
 - **Live Processes (`docker top`), Pull & Recreate**: Inspect running container processes, check registry digests, pull newer images, and recreate containers directly from Container Details.
 - **Update overview** (`Containers → Updates`): One list of every container with a newer image, on all hosts, with an Update button. Checked once a day; turn on "Version updates" for a notification channel to be told.
 - **Private registries** (`Settings → Registries`): Save a sign-in per registry, such as GitHub, GitLab, Docker Hub or your own. Pulls, update checks and Compose stacks use it. Each host has its own. If DockLog runs outside Docker, Compose uses the `docker login` of that computer instead.
+- **Two-factor sign-in** (`Settings → Security & Auth`): Each user can require a code from an authenticator app, with ten recovery codes for emergencies. **Sign out everywhere** ends all other sessions.
 - **Backup & restore** (`Settings → Backup`): Download users, rules, channels, hosts, registries, settings and history in one encrypted file, and restore it here or on a new server. Saved logs, containers and volumes are not part of it.
 - **In-App Self-Update** (`Settings → About DockLog`): Update DockLog to the latest image with automatic container rollback on failure.
 
@@ -523,6 +524,7 @@ docklog
 | `docklog agent`                        | Fleet agent mode (local UI + API). See [Several hosts](#several-hosts) |
 | `docklog agent-only`                   | Headless agent (API/WebSockets only, no bundled UI)             |
 | `docklog reset-password <user> <pass>` | Reset a user password in SQLite                                 |
+| `docklog reset-2fa <user>`             | Turn off two-factor sign-in for a user who lost the phone       |
 | `docklog config`                       | Print non-secret configuration                                  |
 | `docklog version`                      | Print version                                                   |
 | `docklog help [command]`               | Show help                                                       |

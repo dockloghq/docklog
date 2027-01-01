@@ -33,6 +33,13 @@
                 User will be forced to change this upon login.
               </p>
             </div>
+
+            <div class="account-help">
+              <button v-if="resetTargetUser?.two_factor" type="button" class="modal-btn cancel" @click="turnOffTwoFactor">
+                Turn off two-factor sign-in
+              </button>
+              <button type="button" class="modal-btn cancel" @click="endSessions">Sign out everywhere</button>
+            </div>
           </div>
 
           <div class="modal-divider"></div>
@@ -57,6 +64,26 @@ import { apiFetch } from "../../utils/apiFetch";
 
 const { resetTargetUser, closeAllModals } = defineProps(["showResetModal", "resetTargetUser", "closeAllModals"]);
 const resetPassword = defineModel("resetPassword");
+
+const emit = defineEmits(["two-factor-off"]);
+
+async function change(path, method, message) {
+  try {
+    const res = await apiFetch(`/api/admin/users/${resetTargetUser.id}/${path}`, { method });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "That did not work.");
+    showToast("Success", message, "success");
+    return true;
+  } catch (error) {
+    showToast("Error", error.message, "error");
+    return false;
+  }
+}
+
+const endSessions = () => change("sign-out", "POST", `${resetTargetUser.username} is signed out everywhere.`);
+
+async function turnOffTwoFactor() {
+  if (await change("two-factor", "DELETE", `${resetTargetUser.username} can sign in with the password alone.`)) emit("two-factor-off");
+}
 
 const confirmResetPassword = async () => {
   if (!resetPassword.value) {
@@ -98,6 +125,13 @@ const confirmResetPassword = async () => {
 <style scoped src="./users.css"></style>
 
 <style scoped>
+.account-help {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
 .hint-text {
   font-size: 0.75rem;
   color: var(--text-mute);

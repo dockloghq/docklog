@@ -60,6 +60,12 @@ func Dispatch(args []string) (exit bool, code int, rt Runtime) {
 			return true, 1, rt
 		}
 		return true, 0, rt
+	case "reset-2fa":
+		if err := RunResetTwoFactor(args[2:]); err != nil {
+			fmt.Fprintf(os.Stderr, "docklog reset-2fa: %v\n", err)
+			return true, 1, rt
+		}
+		return true, 0, rt
 	case dockerutil.SelfUpdateCommand:
 		// Internal: run by the updater container that DockLog starts for a self-update.
 		if len(args) != 3 {

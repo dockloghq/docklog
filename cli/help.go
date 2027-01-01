@@ -41,6 +41,7 @@ Commands:
   agent           Run as fleet agent (local UI + API)
   agent-only      Run headless agent (API/WebSockets only)
   reset-password  Reset a user password in SQLite
+  reset-2fa       Turn off two-factor sign-in for a user
   config          Print effective non-secret configuration
   version         Print version
   help            Show this help

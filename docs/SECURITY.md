@@ -80,6 +80,18 @@ With `OIDC_ISSUER_URL` and `OIDC_CLIENT_ID`, users can sign in through an OpenID
 
 The main DockLog signs a token for every request to an agent, valid for one minute, with the user's name and permissions. The agent checks it with `DOCKLOG_AGENT_SECRET`, applies the same rules as for its own users, and writes `<user>@main` to its audit log. The user's own token, cookies and password never leave the main DockLog. The shared secret gives administrator access to the agent, so keep it as safe as `SECRET_KEY`, and encrypt the connection.
 
+## 📱 Two-factor sign-in
+
+Users with a password can turn on codes from an authenticator app (TOTP, RFC 6238). The secret is encrypted with `SECRET_KEY`, and the ten recovery codes are saved only as hashes. Every code works once. Ten wrong codes within 15 minutes lock the second step of that account for a while, whatever address they come from. Turning it on or off needs the password. Accounts that sign in with single sign-on use the second step of their provider.
+
+Lost the phone and the codes? An administrator can turn it off on the Users page, or on the server:
+
+```bash
+docker exec docklog docklog reset-2fa admin
+```
+
+If `SECRET_KEY` changes, codes from the app no longer work. Use a recovery code or the command above, then set it up again.
+
 ## 💾 Backups
 
 Only administrators can make or restore a backup, and not while sign-in is turned off. The file holds password hashes and every saved secret, so it is encrypted with AES-256-GCM, with a key made from the password by Argon2id. Whoever has the file and its password has everything that DockLog knows. Restoring encrypts the secrets again with the `SECRET_KEY` of the new server, ends all sessions, and keeps the replaced database as `docklog.db.before-restore`. Both actions are in the audit log.

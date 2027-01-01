@@ -15,6 +15,8 @@ import (
 )
 
 func (s *Server) registerUserRoutes(r *echo.Group) {
+	s.registerTwoFactorRoutes(r)
+
 	r.POST("/user/change-password", func(c echo.Context) error {
 		token := c.Get("user").(*jwt.Token)
 		user := token.Claims.(*models.UserClaims)

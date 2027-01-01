@@ -69,6 +69,8 @@
           </button>
         </div>
       </div>
+
+      <TwoFactorRows v-if="!sharedState.isAuthDisabled" />
     </div>
 
     <!-- Actions & Shell Controls -->
@@ -101,6 +103,7 @@
 
 <script setup>
 import { computed } from "vue";
+import TwoFactorRows from "./TwoFactorRows.vue";
 import {
   sharedState,
   userCanStart,

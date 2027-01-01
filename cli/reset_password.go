@@ -28,16 +28,8 @@ func RunResetPassword(args []string) error {
 		return fmt.Errorf("password must be at least %d characters", minPasswordLength)
 	}
 
-	dbPath := db.DefaultPath()
-	if dbPath == ":memory:" {
-		return fmt.Errorf("cannot reset password on an in-memory database")
-	}
-
-	if err := db.OpenExisting(dbPath); err != nil {
-		if errors.Is(err, db.ErrDBNotFound) {
-			return fmt.Errorf("database not found at %s (set DB_PATH or run from the project directory)", dbPath)
-		}
-		return fmt.Errorf("open database: %w", err)
+	if err := openDatabase(); err != nil {
+		return err
 	}
 
 	h, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
@@ -45,17 +37,9 @@ func RunResetPassword(args []string) error {
 		return fmt.Errorf("hash password: %w", err)
 	}
 
-	var id int
-	var storedUsername string
-	err = db.DB.QueryRow(
-		`SELECT id, username FROM users WHERE lower(username) = lower(?) LIMIT 1`,
-		username,
-	).Scan(&id, &storedUsername)
+	id, storedUsername, err := findUser(username)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return fmt.Errorf("user %q not found", username)
-		}
-		return fmt.Errorf("lookup user: %w", err)
+		return err
 	}
 
 	res, err := db.DB.Exec(
@@ -76,4 +60,49 @@ func RunResetPassword(args []string) error {
 
 	fmt.Printf("Password reset for %q. Existing sessions are invalidated.\n", storedUsername)
 	return nil
+}
+
+// RunResetTwoFactor lets a user in who has lost the phone and the recovery codes.
+func RunResetTwoFactor(args []string) error {
+	if len(args) != 1 || strings.TrimSpace(args[0]) == "" {
+		return fmt.Errorf("usage: docklog reset-2fa <username>")
+	}
+	if err := openDatabase(); err != nil {
+		return err
+	}
+	id, name, err := findUser(strings.TrimSpace(args[0]))
+	if err != nil {
+		return err
+	}
+	if err := db.RemoveTwoFactor(id); err != nil {
+		return err
+	}
+	fmt.Printf("Two-factor sign-in is off for %q. Turn it on again in Settings.\n", name)
+	return nil
+}
+
+func openDatabase() error {
+	dbPath := db.DefaultPath()
+	if dbPath == ":memory:" {
+		return fmt.Errorf("cannot change an in-memory database")
+	}
+
+	if err := db.OpenExisting(dbPath); err != nil {
+		if errors.Is(err, db.ErrDBNotFound) {
+			return fmt.Errorf("database not found at %s (set DB_PATH or run from the project directory)", dbPath)
+		}
+		return fmt.Errorf("open database: %w", err)
+	}
+	return nil
+}
+
+func findUser(username string) (id int, name string, err error) {
+	err = db.DB.QueryRow(`SELECT id, username FROM users WHERE lower(username) = lower(?) LIMIT 1`, username).Scan(&id, &name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, "", fmt.Errorf("user %q not found", username)
+	}
+	if err != nil {
+		return 0, "", fmt.Errorf("lookup user: %w", err)
+	}
+	return id, name, nil
 }

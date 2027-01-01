@@ -36,6 +36,14 @@
           </div>
         </div>
 
+        <div v-if="needsCode" class="input-group">
+          <label for="login-code">Code from your authenticator app</label>
+          <div class="premium-input-wrapper">
+            <input id="login-code" ref="codeField" v-model="code" type="text" class="login-code" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" required />
+          </div>
+          <p class="login-hint">No phone at hand? Enter one of your recovery codes.</p>
+        </div>
+
         <button type="submit" :disabled="loading" class="premium-btn primary full-width login-btn">
           {{ loading ? "Authenticating..." : "Access Dashboard" }}
         </button>
@@ -60,7 +68,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted } from "vue";
+import { ref, reactive, computed, nextTick, onMounted, useTemplateRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { secureStorage } from "../utils/storage";
 import { apiFetch } from "../utils/apiFetch";
@@ -77,12 +85,21 @@ const route = useRoute();
 const sso = reactive({ enabled: false, label: "" });
 const username = ref("");
 const password = ref("");
+const code = ref("");
+const needsCode = ref(false);
+const codeField = useTemplateRef("codeField");
 const loading = ref(false);
 const error = ref("");
 
 const logoSrc = computed(() =>
   sharedState.theme === "light" ? "/logo-icon-light.png" : "/logo-icon-dark.png",
 );
+
+// Another account may not need a code.
+watch(username, () => {
+  needsCode.value = false;
+  code.value = "";
+});
 
 const SSO_ERRORS = {
   provider: "The sign-in service could not be reached or gave an invalid answer. Please try again.",
@@ -114,6 +131,7 @@ const handleLogin = () => {
   const formData = new FormData();
   formData.append("username", username.value.trim());
   formData.append("password", password.value);
+  if (needsCode.value) formData.append("code", code.value.trim());
   return signIn("/api/token", formData);
 };
 
@@ -134,6 +152,13 @@ const signIn = async (url, body) => {
       let message = "Invalid credentials";
       try {
         const data = await res.json();
+        if (data?.code === "TWO_FACTOR_REQUIRED") {
+          const first = !needsCode.value;
+          needsCode.value = true;
+          code.value = "";
+          nextTick(() => codeField.value?.focus());
+          if (first) return;
+        }
         if (data?.error) {
           message = data.error;
         }
@@ -154,6 +179,17 @@ const signIn = async (url, body) => {
 </script>
 
 <style scoped>
+.premium-input-wrapper .login-code {
+  padding-left: 1rem;
+  letter-spacing: 0.08em;
+}
+
+.login-hint {
+  margin: 0.4rem 0 0;
+  font-size: 0.75rem;
+  color: var(--text-dim);
+}
+
 .login-overlay {
   position: fixed;
   inset: 0;

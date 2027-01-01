@@ -32,7 +32,7 @@ func (s *Server) registerAdminRoutes(r *echo.Group) {
 		var total int
 		db.DB.QueryRow("SELECT COUNT(*) FROM users WHERE sso_issuer IS NOT ?", db.RemoteUserIssuer).Scan(&total)
 
-		rows, err := db.DB.Query("SELECT id, username, is_admin, can_start, can_stop, can_restart, can_delete, can_shell, COALESCE(can_view_system, 0), is_restricted_access, allowed_containers, is_active, sso_subject IS NOT NULL, sso_created FROM users WHERE sso_issuer IS NOT ? LIMIT ? OFFSET ?", db.RemoteUserIssuer, limit, offset)
+		rows, err := db.DB.Query("SELECT id, username, is_admin, can_start, can_stop, can_restart, can_delete, can_shell, COALESCE(can_view_system, 0), is_restricted_access, allowed_containers, is_active, sso_subject IS NOT NULL, sso_created, COALESCE(totp_secret, '') <> '' FROM users WHERE sso_issuer IS NOT ? LIMIT ? OFFSET ?", db.RemoteUserIssuer, limit, offset)
 		if err != nil {
 			log.Printf("Failed to query users: %v", err)
 			return c.JSON(http.StatusInternalServerError, map[string]string{"error": "Failed to fetch users: " + err.Error()})
@@ -42,8 +42,8 @@ func (s *Server) registerAdminRoutes(r *echo.Group) {
 		for rows.Next() {
 			var id int
 			var username, allowedContainers string
-			var isAdmin, canStart, canStop, canRestart, canDelete, canShell, canViewSystem, isRestricted, isActive, usesSSO, ssoCreated bool
-			if err := rows.Scan(&id, &username, &isAdmin, &canStart, &canStop, &canRestart, &canDelete, &canShell, &canViewSystem, &isRestricted, &allowedContainers, &isActive, &usesSSO, &ssoCreated); err != nil {
+			var isAdmin, canStart, canStop, canRestart, canDelete, canShell, canViewSystem, isRestricted, isActive, usesSSO, ssoCreated, twoFactor bool
+			if err := rows.Scan(&id, &username, &isAdmin, &canStart, &canStop, &canRestart, &canDelete, &canShell, &canViewSystem, &isRestricted, &allowedContainers, &isActive, &usesSSO, &ssoCreated, &twoFactor); err != nil {
 				log.Printf("Failed to scan user row: %v", err)
 				continue
 			}
@@ -61,6 +61,7 @@ func (s *Server) registerAdminRoutes(r *echo.Group) {
 				"allowed_containers":   allowedContainers,
 				"is_active":            isActive,
 				"sso":                  usesSSO,
+				"two_factor":           twoFactor,
 				// An administrator from the identity provider can be locked out
 				// here, because the provider cannot end an open session.
 				"locked": isAdmin && !ssoCreated,
@@ -180,6 +181,10 @@ func (s *Server) registerAdminRoutes(r *echo.Group) {
 		id := c.Param("id")
 		_, err := db.DB.Exec("DELETE FROM users WHERE id = ? AND (is_admin = 0 OR sso_created = 1)", id)
 		if err != nil {
+			return err
+		}
+		// Another account could get the same id later.
+		if _, err := db.DB.Exec("DELETE FROM recovery_codes WHERE user_id NOT IN (SELECT id FROM users)"); err != nil {
 			return err
 		}
 		return c.NoContent(http.StatusOK)

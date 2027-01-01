@@ -32,8 +32,12 @@ func (s *Server) registerAuthRoutes() {
 			return c.JSON(http.StatusUnauthorized, map[string]string{"error": "Invalid credentials"})
 		}
 
+		method, done, err := s.secondStep(c, id)
+		if !done {
+			return err
+		}
 		middleware.LoginRateLimit.Clear(ip)
-		return s.issueSession(c, id, "password")
+		return s.issueSession(c, id, method)
 	})
 
 	s.echo.POST("/api/token/refresh", func(c echo.Context) error {

@@ -17,6 +17,7 @@ type column struct{ table, name, owner string }
 var columns = []column{
 	{"hosts", "secret", "name"},
 	{"registries", "password", "'registry ' || server"},
+	{"users", "totp_secret", "'totp ' || id"},
 }
 
 // Rekey encrypts every secret in a database again, from the key of another
@@ -33,7 +34,7 @@ func Rekey(database *sql.DB, oldKey []byte) error {
 		return next, err == nil
 	}
 	for _, c := range columns {
-		err := each(database, "SELECT rowid, "+c.name+", "+c.owner+" FROM "+c.table+" WHERE "+c.name+" <> ''", c.table, func(id int64, sealed, owner string) error {
+		err := each(database, "SELECT rowid, "+c.name+", "+c.owner+" FROM "+c.table+" WHERE "+c.name+" <> ''", c.table, c.name, func(id int64, sealed, owner string) error {
 			next, ok := renew(sealed, owner)
 			if !ok {
 				return nil
@@ -45,7 +46,7 @@ func Rekey(database *sql.DB, oldKey []byte) error {
 			return err
 		}
 	}
-	return each(database, "SELECT id, config, '' FROM notification_channels", "notification_channels", func(id int64, config, _ string) error {
+	return each(database, "SELECT id, config, '' FROM notification_channels", "notification_channels", "config", func(id int64, config, _ string) error {
 		values := map[string]any{}
 		if json.Unmarshal([]byte(config), &values) != nil {
 			return nil
@@ -71,10 +72,10 @@ func Rekey(database *sql.DB, oldKey []byte) error {
 func ChannelOwner(key string) string { return "channel " + key }
 
 // each reads all rows first, so that change can write. A backup of an older
-// version may not have the table yet.
-func each(database *sql.DB, query, table string, change func(id int64, value, owner string) error) error {
+// version may not have the column yet.
+func each(database *sql.DB, query, table, name string, change func(id int64, value, owner string) error) error {
 	var exists int
-	if err := database.QueryRow("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?", table).Scan(&exists); err != nil || exists == 0 {
+	if err := database.QueryRow("SELECT COUNT(*) FROM pragma_table_info(?) WHERE name = ?", table, name).Scan(&exists); err != nil || exists == 0 {
 		return err
 	}
 	rows, err := database.Query(query)

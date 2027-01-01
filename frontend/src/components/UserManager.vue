@@ -216,6 +216,7 @@
     <ResetPasswordModal
       :show-reset-modal="showResetModal"
       :reset-target-user="resetTargetUser"
+      @two-factor-off="resetTargetUser.two_factor = false"
       :close-all-modals="closeAllModals"
       v-model:reset-password="resetPassword"
     />

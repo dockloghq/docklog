@@ -102,6 +102,11 @@ func InitDB(dataSourceName string) error {
 		url TEXT NOT NULL,
 		secret TEXT NOT NULL
 	);
+	CREATE TABLE IF NOT EXISTS recovery_codes (
+		user_id INTEGER NOT NULL,
+		hash TEXT NOT NULL,
+		PRIMARY KEY (user_id, hash)
+	);
 	CREATE TABLE IF NOT EXISTS registries (
 		server TEXT PRIMARY KEY,
 		username TEXT NOT NULL,
@@ -139,7 +144,8 @@ func InitDB(dataSourceName string) error {
 	}
 
 	for _, column := range []string{"stats ADD COLUMN cpu_max REAL", "stats ADD COLUMN memory_max INTEGER", "system_stats ADD COLUMN cpu_max REAL", "system_stats ADD COLUMN memory_max INTEGER",
-		"users ADD COLUMN sso_issuer TEXT", "users ADD COLUMN sso_subject TEXT", "users ADD COLUMN sso_created BOOLEAN NOT NULL DEFAULT 0"} {
+		"users ADD COLUMN sso_issuer TEXT", "users ADD COLUMN sso_subject TEXT", "users ADD COLUMN sso_created BOOLEAN NOT NULL DEFAULT 0",
+		"users ADD COLUMN totp_secret TEXT", "users ADD COLUMN totp_last_step INTEGER"} {
 		if _, err := DB.Exec("ALTER TABLE " + column); err != nil && !strings.Contains(err.Error(), "duplicate column") {
 			log.Printf("Migration note (safe to ignore): %v", err)
 		}
