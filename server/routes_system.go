@@ -32,6 +32,7 @@ type LogcConfig struct {
 	CompactMode      bool   `json:"compact_mode" yaml:"compact_mode"`
 	ShowTimestamps   bool   `json:"show_timestamps" yaml:"show_timestamps"`
 	SoftWrap         bool   `json:"soft_wrap" yaml:"soft_wrap"`
+	FormatJSON       bool   `json:"format_json" yaml:"format_json"`
 	HighlightErrors  bool   `json:"highlight_errors" yaml:"highlight_errors"`
 	TimeFormat       string `json:"time_format" yaml:"time_format"`
 	DateFormat       string `json:"date_format" yaml:"date_format"`
@@ -93,6 +94,7 @@ func defaultLogcConfig() LogcConfig {
 		CompactMode:      false,
 		ShowTimestamps:   true,
 		SoftWrap:         true,
+		FormatJSON:       true,
 		HighlightErrors:  true,
 		TimeFormat:       "auto",
 		DateFormat:       "YYYY-MM-DD",
@@ -221,6 +223,9 @@ func (s *Server) registerSystemRoutes(r *echo.Group) {
 		}
 		if v, ok := incoming["soft_wrap"].(bool); ok {
 			current.SoftWrap = v
+		}
+		if v, ok := incoming["format_json"].(bool); ok {
+			current.FormatJSON = v
 		}
 		if v, ok := incoming["highlight_errors"].(bool); ok {
 			current.HighlightErrors = v

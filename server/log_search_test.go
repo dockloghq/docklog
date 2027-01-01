@@ -120,3 +120,19 @@ func TestLogSearchReadsSwarmPrefix(t *testing.T) {
 		t.Fatalf("message=%q", message)
 	}
 }
+
+func TestJSONLogLevel(t *testing.T) {
+	for line, want := range map[string]string{
+		`{"level":"info","error":null}`:        "info",
+		`{"level":50,"msg":"ok"}`:              "error",
+		`{"Severity":"WARNING"}`:               "warn",
+		`{"log":{"level":"debug"},"err":"x"}`:  "debug",
+		`{"level":"custom","msg":"it failed"}`: "error",
+		`{"error" broken}`:                     "error",
+		`{"msg":"fine"}`:                       "info",
+	} {
+		if got := logLevel(line); got != want {
+			t.Errorf("%s: %s, want %s", line, got, want)
+		}
+	}
+}

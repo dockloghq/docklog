@@ -151,6 +151,21 @@
       </div>
 
       <!-- Soft Wrap -->
+        <div class="config-row">
+          <div class="setting-text-col">
+            <span class="setting-name">Make JSON logs readable</span>
+            <span class="setting-caption">Show level, message and fields instead of the raw JSON. Copies and downloads keep the original.</span>
+          </div>
+          <label class="dock-switch">
+            <input
+              type="checkbox"
+              v-model="logPrefs.formatJson"
+              @change="updateLogPref('formatJson', logPrefs.formatJson)"
+            />
+            <span class="dock-switch-slider"></span>
+          </label>
+        </div>
+
       <div class="config-row">
         <div class="setting-text-col">
           <span class="setting-name">Soft wrap</span>

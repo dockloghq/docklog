@@ -451,7 +451,7 @@
             {{ formatLogLineTime(log) }}
           </span>
           <span class="line-dot" :class="getLogLevelDot(log)"></span>
-          <span class="line-text" v-html="formatLog(log)"></span>
+          <LogText class="line-text" :message="parseLogLine(log).message" :pattern="highlightPattern" />
         </div>
         <div v-if="displayLogs.length === 0" class="log-empty">
           <p class="text-mute">{{ emptyMessage }}</p>
@@ -486,10 +486,10 @@ import { sharedState, userCanShell } from "../utils/sharedState";
 import { secureStorage } from "../utils/storage";
 import { createAuthenticatedWebSocket } from "../utils/wsAuth";
 import { apiFetch } from "../utils/apiFetch";
-import { highlightLog } from "../utils/logHighlight";
 import { emptyFilter, filterPattern, hasFilter, lineMatcher, logLevel, searchParams, stripColors } from "../utils/logFilter";
 import { createStreamLabels } from "../utils/logStreams";
 import LogFilterBar from "./LogFilterBar.vue";
+import LogText from "./LogText.vue";
 
 const props = defineProps({
   container: Object,
@@ -841,9 +841,6 @@ const getLogLevelDot = (text) => {
 };
 
 const isErrorLog = (text) => lineLevel(text) === 'error';
-
-const formatLog = (text) =>
-  highlightLog(parseLogLine(text).message, highlightPattern.value);
 
 const MAX_RENDERED_LOGS = 2000;
 

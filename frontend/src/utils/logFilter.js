@@ -1,3 +1,5 @@
+import { readJsonLog } from "./jsonLog";
+
 // The level words match logLevel in server/log_search.go.
 const ERROR = /\b(?:error|err|fatal|panic|critical|crit|emerg|fail|failed|failure)\b|exception\b/i;
 const WARN = /\b(?:warn|warning)\b/i;
@@ -21,6 +23,8 @@ export const hasFilter = (filter) => !!(filter.text || filter.level || filter.ra
 export const stripColors = (text) => String(text ?? "").replace(ANSI, "");
 
 export const logLevel = (message) => {
+  const level = readJsonLog(message)?.level;
+  if (level) return level;
   if (ERROR.test(message)) return "error";
   if (WARN.test(message)) return "warn";
   if (DEBUG.test(message)) return "debug";

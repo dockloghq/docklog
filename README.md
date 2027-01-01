@@ -146,6 +146,7 @@ Most Docker log viewers are built for a single administrator. DockLog is built f
 
 ## 📜 Real-Time Log Streaming
 
+- **Readable JSON logs**: JSON lines show their level, message and fields; click the arrow to see the whole object.
 - WebSocket live streaming with JWT subprotocol auth (no tokens in URLs)
 - Infinite scroll and manual history loading
 - Log search, highlighting, and safe HTML rendering

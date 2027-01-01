@@ -2,10 +2,12 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -38,6 +40,9 @@ var (
 // logLevel guesses the level of a message from its words. Lines without a level
 // word count as "info".
 func logLevel(message string) string {
+	if level := jsonLogLevel(message); level != "" {
+		return level
+	}
 	switch {
 	case logErrorPattern.MatchString(message):
 		return "error"
@@ -48,6 +53,51 @@ func logLevel(message string) string {
 	default:
 		return "info"
 	}
+}
+
+// jsonLogLevel reads the level of a line that is one JSON object, or returns "".
+// It matches levelOf in frontend/src/utils/jsonLog.js.
+func jsonLogLevel(message string) string {
+	message = strings.TrimSpace(message)
+	if !strings.HasPrefix(message, "{") || !strings.HasSuffix(message, "}") {
+		return ""
+	}
+	var fields map[string]any
+	if json.Unmarshal([]byte(message), &fields) != nil {
+		return ""
+	}
+	if nested, ok := fields["log"].(map[string]any); ok && nested["level"] != nil {
+		fields["log.level"] = nested["level"]
+	}
+	for key, value := range fields {
+		if !slices.Contains([]string{"level", "severity", "lvl", "levelname", "loglevel", "log.level"}, strings.ToLower(key)) {
+			continue
+		}
+		switch value := value.(type) {
+		case float64:
+			// The numbers of pino and bunyan.
+			switch {
+			case value >= 50:
+				return "error"
+			case value >= 40:
+				return "warn"
+			case value >= 30:
+				return "info"
+			default:
+				return "debug"
+			}
+		case string:
+			for _, known := range []struct{ start, level string }{
+				{"err", "error"}, {"fatal", "error"}, {"panic", "error"}, {"crit", "error"}, {"emerg", "error"}, {"alert", "error"}, {"fail", "error"},
+				{"warn", "warn"}, {"debug", "debug"}, {"trace", "debug"}, {"verbose", "debug"}, {"info", "info"}, {"notice", "info"},
+			} {
+				if strings.HasPrefix(strings.ToLower(value), known.start) {
+					return known.level
+				}
+			}
+		}
+	}
+	return ""
 }
 
 type logSearchResult struct {

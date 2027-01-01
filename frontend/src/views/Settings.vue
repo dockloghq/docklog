@@ -556,6 +556,7 @@ const logPrefs = reactive({
   compactMode: sharedState.logSettings?.compactMode ?? false,
   showTimestamps: sharedState.logSettings?.showTimestamps ?? true,
   softWrap: sharedState.logSettings?.softWrap ?? true,
+  formatJson: sharedState.logSettings?.formatJson ?? true,
   highlightErrors: sharedState.logSettings?.highlightErrors ?? true,
   timeFormat: sharedState.logSettings?.timeFormat || "auto",
   dateFormat: sharedState.logSettings?.dateFormat || "YYYY-MM-DD",
@@ -573,6 +574,7 @@ watch(
       logPrefs.compactMode = newSettings.compactMode;
       logPrefs.showTimestamps = newSettings.showTimestamps;
       logPrefs.softWrap = newSettings.softWrap;
+      logPrefs.formatJson = newSettings.formatJson;
       logPrefs.highlightErrors = newSettings.highlightErrors;
       logPrefs.timeFormat = newSettings.timeFormat;
       if (newSettings.dateFormat !== undefined) logPrefs.dateFormat = newSettings.dateFormat;
@@ -630,6 +632,7 @@ function resetToDefaults() {
   updateLogPref("compactMode", false);
   updateLogPref("showTimestamps", true);
   updateLogPref("softWrap", true);
+  updateLogPref("formatJson", true);
   updateLogPref("highlightErrors", true);
   updateLogPref("timeFormat", "auto");
   updateLogPref("dateFormat", "YYYY-MM-DD");

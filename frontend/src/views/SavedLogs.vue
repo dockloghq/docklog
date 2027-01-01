@@ -76,8 +76,7 @@
           </p>
           <div v-for="(entry, index) in entries" :key="index" class="line" :class="entry.level">
             <time>{{ entry.time }}</time>
-            <!-- highlightLog escapes the text -->
-            <span v-html="entry.html"></span>
+            <LogText :message="entry.message" :pattern="pattern" />
           </div>
           <p v-if="result && entries.length === 0" class="note">No lines match.</p>
         </div>
@@ -92,7 +91,7 @@ import { useRoute, useRouter } from "vue-router";
 import LogFilterBar from "../components/LogFilterBar.vue";
 import { apiFetch } from "../utils/apiFetch";
 import { emptyFilter, filterPattern, hasFilter, logLevel, searchParams } from "../utils/logFilter";
-import { highlightLog } from "../utils/logHighlight";
+import LogText from "../components/LogText.vue";
 import { formatCompactBytesSpace, showToast } from "../utils/sharedState";
 
 const route = useRoute();
@@ -133,7 +132,7 @@ const entries = computed(() =>
     return {
       time: known ? at.toLocaleString([], { dateStyle: "short", timeStyle: "medium" }) : "",
       level: logLevel(message),
-      html: highlightLog(message, pattern.value),
+      message,
     };
   }),
 );

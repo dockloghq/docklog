@@ -87,6 +87,7 @@ export const sharedState = reactive({
     compactMode: parseStorageBool(secureStorage.getItem('docklog_log_compact'), false),
     showTimestamps: parseStorageBool(secureStorage.getItem('docklog_log_timestamps'), true),
     softWrap: parseStorageBool(secureStorage.getItem('docklog_log_soft_wrap'), true),
+    formatJson: parseStorageBool(secureStorage.getItem('docklog_log_format_json'), true),
     highlightErrors: parseStorageBool(secureStorage.getItem('docklog_log_highlight_errors'), true),
     timeFormat: secureStorage.getItem('docklog_log_time_format') || 'auto', // 'auto' | '12-hour' | '24-hour'
     dateFormat: secureStorage.getItem('docklog_log_date_format') || 'YYYY-MM-DD', // 'YYYY-MM-DD' | 'YYYY/MM/DD' | 'YYYY/DD/MM' | 'DD/MM/YYYY' | 'MM/DD/YYYY'
@@ -112,6 +113,7 @@ const LOG_SETTING_KEYS = {
   compact_mode: ['compactMode', 'docklog_log_compact'],
   show_timestamps: ['showTimestamps', 'docklog_log_timestamps'],
   soft_wrap: ['softWrap', 'docklog_log_soft_wrap'],
+  format_json: ['formatJson', 'docklog_log_format_json'],
   highlight_errors: ['highlightErrors', 'docklog_log_highlight_errors'],
   time_format: ['timeFormat', 'docklog_log_time_format'],
   date_format: ['dateFormat', 'docklog_log_date_format'],
@@ -147,6 +149,7 @@ export async function fetchLogcConfig() {
       if (data.compact_mode !== undefined) sharedState.logSettings.compactMode = data.compact_mode;
       if (data.show_timestamps !== undefined) sharedState.logSettings.showTimestamps = data.show_timestamps;
       if (data.soft_wrap !== undefined) sharedState.logSettings.softWrap = data.soft_wrap;
+      if (data.format_json !== undefined) sharedState.logSettings.formatJson = data.format_json;
       if (data.highlight_errors !== undefined) sharedState.logSettings.highlightErrors = data.highlight_errors;
       if (data.time_format) sharedState.logSettings.timeFormat = data.time_format;
       if (data.date_format) {
@@ -175,6 +178,7 @@ export async function fetchLogcConfig() {
       secureStorage.setItem('docklog_log_compact', String(sharedState.logSettings.compactMode));
       secureStorage.setItem('docklog_log_timestamps', String(sharedState.logSettings.showTimestamps));
       secureStorage.setItem('docklog_log_soft_wrap', String(sharedState.logSettings.softWrap));
+      secureStorage.setItem('docklog_log_format_json', String(sharedState.logSettings.formatJson));
       secureStorage.setItem('docklog_log_highlight_errors', String(sharedState.logSettings.highlightErrors));
       secureStorage.setItem('docklog_log_time_format', sharedState.logSettings.timeFormat);
       return data;
@@ -257,6 +261,7 @@ export async function saveLogSettings(newSettings) {
   secureStorage.setItem('docklog_log_compact', String(sharedState.logSettings.compactMode));
   secureStorage.setItem('docklog_log_timestamps', String(sharedState.logSettings.showTimestamps));
   secureStorage.setItem('docklog_log_soft_wrap', String(sharedState.logSettings.softWrap));
+  secureStorage.setItem('docklog_log_format_json', String(sharedState.logSettings.formatJson));
   secureStorage.setItem('docklog_log_highlight_errors', String(sharedState.logSettings.highlightErrors));
   secureStorage.setItem('docklog_log_time_format', sharedState.logSettings.timeFormat);
   if (newSettings.dateFormat !== undefined) {
@@ -284,6 +289,7 @@ export async function saveLogSettings(newSettings) {
       compact_mode: sharedState.logSettings.compactMode,
       show_timestamps: sharedState.logSettings.showTimestamps,
       soft_wrap: sharedState.logSettings.softWrap,
+      format_json: sharedState.logSettings.formatJson,
       highlight_errors: sharedState.logSettings.highlightErrors,
       time_format: sharedState.logSettings.timeFormat,
       date_format: sharedState.logSettings.dateFormat,
