@@ -239,7 +239,7 @@ On every other host, use the same secret of at least 32 characters (`openssl ran
 ```yaml
 services:
   docklog:
-    image: aimldev/docklog:latest
+    image: aimldev/docklog:latest-agent
     command: ["docklog", "agent-only"]
     environment:
       - DOCKLOG_AGENT_SECRET=<secret>
@@ -264,6 +264,7 @@ On the main DockLog:
 
 - Secrets saved in the settings are encrypted with `SECRET_KEY`. If you change that key, enter them again.
 - Pick a host in the header, or turn on **All hosts** in the container list to see everything at once.
+- The tags that end in `-agent` are about half the download, because they come without Docker Compose. To open Compose files on a host, use the normal tag there.
 - A user's permissions and container patterns count on every host. An action also needs its `ALLOW_*` setting on the host where it happens.
 - Alert rules, notifications and the audit log belong to each host. To use one set of rules everywhere, switch on **On all hosts** in a rule of the main DockLog: every other host applies it too, and the alerts go to the channels of the main DockLog. The other hosts need DockLog 1.3.0 or newer. The main DockLog asks them every 15 seconds.
 - Whoever has the secret has full access to the agent. Use HTTPS, a VPN or a private network between the hosts, and give each host its own secret if you do not trust them equally.

@@ -25,11 +25,10 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
     go build -trimpath -ldflags="-s -w -X 'docklog/cli.Version=${DOCKLOG_VERSION}'" -o docklog .
 
-# Stage 3: Final runtime image
-FROM alpine:3.21
+# Stage 3: Small image for agents (--target agent). It cannot open Compose files.
+FROM alpine:3.21 AS agent
 WORKDIR /app
-# The Docker CLI and Compose deploy the stacks of the Compose page
-RUN apk add --no-cache ca-certificates docker-cli docker-cli-compose
+RUN apk add --no-cache ca-certificates
 COPY --from=backend-builder /app/docklog /usr/local/bin/docklog
 COPY --from=frontend-builder /app/frontend/dist ./frontend/dist
 COPY --from=backend-builder /app/settings ./settings
@@ -42,3 +41,8 @@ EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5m --retries=3 \
     CMD port="${PORT:-8000}"; wget -q -O /dev/null "http://127.0.0.1:${port#:}/healthz" || exit 1
 CMD ["docklog", "server"]
+
+# Stage 4: The full image, and the default
+FROM agent
+# The Docker CLI and Compose deploy the stacks of the Compose page
+RUN apk add --no-cache docker-cli docker-cli-compose

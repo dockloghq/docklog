@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -43,6 +44,9 @@ func composeFilesDenied(c echo.Context) string {
 		return "Compose files can be opened only when sign-in is turned on."
 	case claims == nil || !claims.IsAdmin:
 		return "Only administrators can open Compose files."
+	}
+	if _, err := exec.LookPath("docker"); err != nil {
+		return "This DockLog has no Docker Compose. Use the normal image instead of the one whose tag ends in \"-agent\"."
 	}
 	if actionDenied(claims, "start", "stop", "restart", "remove") != "" {
 		return "Compose files need the start, stop, restart and delete permissions, for your account and on this server."

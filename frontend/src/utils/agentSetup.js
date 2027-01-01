@@ -16,8 +16,9 @@ export function agentPort(address) {
   }
 }
 
-// Beta versions are published only under the beta tag.
-export const agentImage = (version) => `aimldev/docklog:${/beta/i.test(version || "") ? "beta" : "latest"}`;
+// The small image, which has no Docker Compose. Beta versions are published only
+// under the beta tag.
+export const agentImage = (version) => `aimldev/docklog:${/beta/i.test(version || "") ? "beta" : "latest"}-agent`;
 
 // What to run on the other server, as a Compose file and as one command.
 export function agentSetup({ address = "", secret, version = "", allowed = [] }) {

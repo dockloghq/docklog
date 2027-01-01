@@ -4,13 +4,13 @@ import { agentPort, agentSetup, newSecret } from "./agentSetup.js";
 test("the agent setup follows the form", () => {
   const { compose, command } = agentSetup({ address: "http://10.0.0.5:9000", secret: "s3cret", version: "1.2.0", allowed: ["shell", "start"] });
   for (const text of [compose, command]) {
-    expect(text).toContain("aimldev/docklog:latest");
+    expect(text).toContain("aimldev/docklog:latest-agent");
     expect(text).toContain("DOCKLOG_AGENT_SECRET=s3cret");
     expect(text).toContain("9000:8000");
     expect(text).toContain("ALLOW_SHELL=true");
     expect(text).not.toContain("ALLOW_STOP");
   }
-  expect(agentSetup({ secret: "x", version: "beta1.3.0" }).command).toContain("aimldev/docklog:beta docklog agent-only");
+  expect(agentSetup({ secret: "x", version: "beta1.3.0" }).command).toContain("aimldev/docklog:beta-agent docklog agent-only");
 });
 
 test("the port comes from the address", () => {

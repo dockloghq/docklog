@@ -130,3 +130,37 @@ jobs:
             DOCKLOG_VERSION=${{ steps.version.outputs.version }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Extract metadata (tags, labels) for the agent image
+        id: agent-meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.DOCKER_IMAGE }}
+          # 'latest' moves only on a release tag, never on a pre-release or branch
+          flavor: |
+            latest=${{ startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-') }}
+            suffix=-agent,onlatest=true
+          tags: |
+            # Tag 'edge' when pushing to the main branch
+            type=raw,value=edge,enable=${{ github.ref == 'refs/heads/main' }}
+            # Git release tag (e.g., v1.0.1 -> 1.0.1)
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            # Tag 'beta' when pushing to any beta branch
+            type=raw,value=beta,enable=${{ startsWith(github.ref, 'refs/heads/beta') }}
+            # Tag exact version (e.g. 1.1.0 on stable/1.1.0, beta1.1.0 on beta/1.1.0)
+            type=raw,value=${{ steps.version.outputs.tag_name }},enable=${{ steps.version.outputs.tag_name != '' }}
+
+      - name: Build and push the agent image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          target: agent
+          push: true
+          platforms: linux/amd64,linux/arm64
+          tags: ${{ steps.agent-meta.outputs.tags }}
+          labels: ${{ steps.agent-meta.outputs.labels }}
+          build-args: |
+            DOCKLOG_VERSION=${{ steps.version.outputs.version }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
