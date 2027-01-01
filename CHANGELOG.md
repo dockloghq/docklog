@@ -39,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The **About** page shows the current version next to the new one again when an update is available.
 
 ### 🔧 Changed
+- **Dashboard**: The bar with the number of tiles and the link to the full list stays at the bottom of the page when there are few tiles.
 - The level of a JSON log line comes from its level field, so `"error": null` no longer marks a line as an error. This applies to the log level filter too.
 - Before an image is published, DockLog is now started and used in a real browser: first sign-in, two-factor sign-in, containers, logs, alert rules and every page. The Kubernetes code is tested against a pretend cluster. Run the browser tests yourself with `make test-browser`.
 

@@ -270,6 +270,7 @@ onUnmounted(() => clearInterval(refreshTimer));
   display: flex;
   flex-direction: column;
   gap: 1.1rem;
+  min-height: 100%;
   color: var(--text-main);
   --bad-text: #fb8585;
   --warn-text: #fbbf24;
@@ -506,6 +507,8 @@ onUnmounted(() => clearInterval(refreshTimer));
 }
 
 .overview-foot {
+  /* At the bottom of the page, also when there are few tiles. */
+  margin-top: auto;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
