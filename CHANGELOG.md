@@ -40,6 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### 🔧 Changed
 - The level of a JSON log line comes from its level field, so `"error": null` no longer marks a line as an error. This applies to the log level filter too.
+- Before an image is published, DockLog is now started and used in a real browser: first sign-in, two-factor sign-in, containers, logs, alert rules and every page. The Kubernetes code is tested against a pretend cluster. Run the browser tests yourself with `make test-browser`.
 
 ---
 

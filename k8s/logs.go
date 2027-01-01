@@ -23,6 +23,9 @@ type PodLogRequest struct {
 }
 
 func GetPod(ctx context.Context, client kubernetes.Interface, namespace, podName string) (*corev1.Pod, error) {
+	if err := requireNamespace(namespace); err != nil {
+		return nil, err
+	}
 	pod, err := client.CoreV1().Pods(namespace).Get(ctx, podName, metav1.GetOptions{})
 	if err != nil {
 		return nil, fmt.Errorf("get pod %s/%s: %w", namespace, podName, err)

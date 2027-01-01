@@ -50,6 +50,7 @@ LICENSE
 Makefile
 docs
 assets
+e2e
 scripts
 proto
 CHANGELOG.md
