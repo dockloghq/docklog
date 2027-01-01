@@ -13,7 +13,6 @@ import (
 	"strings"
 	"time"
 
-	"docklog/dockerutil"
 	"docklog/k8s"
 
 	"github.com/labstack/echo/v4"
@@ -252,21 +251,12 @@ func runLogSearch(c echo.Context, search *logSearch, format func(string) string,
 	}
 	defer reader.Close()
 
-	lines := &dockerutil.LineSplitter{Emit: func(line string) {
+	err = readLogLines(reader, multiplexed, func(line string) {
 		if format != nil {
 			line = format(line)
 		}
 		search.add(line)
-	}}
-	if multiplexed {
-		err = dockerutil.StreamLogs(reader, false, func(payload []byte) error {
-			_, writeErr := lines.Write(payload)
-			return writeErr
-		})
-	} else {
-		_, err = io.Copy(lines, reader)
-	}
-	lines.Flush()
+	})
 
 	if c.Request().Context().Err() != nil {
 		return nil // the browser stopped waiting

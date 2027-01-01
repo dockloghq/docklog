@@ -146,6 +146,7 @@ Most Docker log viewers are built for a single administrator. DockLog is built f
 
 ## 📜 Real-Time Log Streaming
 
+- **Search several containers** (`Logs → Search several containers`): Find a text or a level in the logs of all or chosen containers, on all hosts, sorted by time.
 - **Readable JSON logs**: JSON lines show their level, message and fields; click the arrow to see the whole object.
 - WebSocket live streaming with JWT subprotocol auth (no tokens in URLs)
 - Infinite scroll and manual history loading

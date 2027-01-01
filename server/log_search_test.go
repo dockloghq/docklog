@@ -136,3 +136,60 @@ func TestJSONLogLevel(t *testing.T) {
 		}
 	}
 }
+
+func TestSearchOverSeveralContainers(t *testing.T) {
+	setActionFlags(t, true)
+	if err := db.InitDB(filepath.Join(t.TempDir(), "docklog.db")); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.DB.Close() })
+	start := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	docker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		parts := strings.Split(r.URL.Path, "/")
+		name := parts[len(parts)-2]
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/containers/json"):
+			fmt.Fprint(w, `[{"Id":"web","Names":["/web"]},{"Id":"api","Names":["/api"]},{"Id":"broken","Names":["/broken"]},{"Id":"secret","Names":["/secret"]}]`)
+		case strings.HasSuffix(r.URL.Path, "/logs") && name == "broken":
+			w.WriteHeader(http.StatusInternalServerError)
+		case strings.HasSuffix(r.URL.Path, "/logs"):
+			offset := map[string]time.Duration{"web": 0, "api": time.Second, "secret": 0}[name]
+			_, _ = w.Write(encodeMultiplexedLines([]mockLogRecord{
+				{ts: start.Add(offset), line: "order 7 in " + name}, {ts: start.Add(offset + 2*time.Second), line: "order 7 done in " + name}, {ts: start, line: "other"},
+			}))
+		default:
+			fmt.Fprintf(w, `{"Id":%q,"Name":%q,"Config":{}}`, name, "/"+name)
+		}
+	}))
+	defer docker.Close()
+	cli, err := client.NewClientWithOpts(client.WithHost("tcp://"+strings.TrimPrefix(docker.URL, "http://")), client.WithVersion("1.44"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := &permissionEnv{t: t, server: New(Deps{Docker: cli})}
+	api := env.server.echo.Group("/api")
+	env.server.setupAPIMiddleware(api)
+	env.server.registerContainerRoutes(api)
+	member := env.addUser("member", false, false, false, "web,api,broken")
+
+	search := func(query string) (int, containersSearchResult) {
+		rec := env.do(member, http.MethodGet, "/api/containers/logs/search?"+query, "", "")
+		var result containersSearchResult
+		_ = json.Unmarshal(rec.Body.Bytes(), &result)
+		return rec.Code, result
+	}
+	code, result := search("q=order+7")
+	var order []string
+	for _, line := range result.Lines {
+		order = append(order, line.Container)
+	}
+	if code != http.StatusOK || strings.Join(order, ",") != "web,api,web,api" || result.Matched != 4 || result.Scanned != 6 || strings.Join(result.Failed, ",") != "broken" {
+		t.Errorf("all containers: %d %+v", code, result)
+	}
+	if _, result := search("q=order+7&container=api&container=secret&limit=1"); len(result.Lines) != 1 || result.Matched != 2 || result.Counts["secret"] != 0 || !strings.Contains(result.Lines[0].Line, "done in api") {
+		t.Errorf("chosen containers: %+v", result)
+	}
+	if code, _ := search(""); code != http.StatusBadRequest {
+		t.Errorf("no filter: %d", code)
+	}
+}

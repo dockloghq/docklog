@@ -205,6 +205,7 @@ import PasswordModal from "./layout/PasswordModal.vue";
 // Pages whose route name is not what the menu calls them.
 const PAGE_HEADINGS = {
   SavedLogs: "Saved logs",
+  LogSearch: "Search logs",
   ContainerDetail: "Container",
   ContainerMetrics: "Container metrics",
   SwarmServiceDetail: "Swarm service",

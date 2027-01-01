@@ -623,6 +623,7 @@ const allNavigationPages = computed(() => {
   );
   if (dockerEnabled()) {
     pages.push(
+      { name: "Search Logs", desc: "Search the logs of several containers at once", path: "/logs/search", iconType: "logs", keywords: "logs search find all containers grep" },
       { name: "Removed Containers", desc: "Saved logs of recreated or removed containers", path: "/logs/removed", iconType: "logs", keywords: "logs saved archive removed deleted recreated old history" }
     );
   }

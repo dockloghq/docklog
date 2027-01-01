@@ -224,6 +224,7 @@ func (s *Server) registerContainerRoutes(r *echo.Group) {
 		return c.JSON(http.StatusOK, logs)
 	})
 
+	r.GET("/containers/logs/search", s.handleContainersLogSearch)
 	r.GET("/containers/:id/logs/search", s.handleContainerLogSearch)
 
 	r.GET("/containers/:id/logs/count", func(c echo.Context) error {

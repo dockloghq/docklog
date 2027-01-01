@@ -112,6 +112,7 @@
         </div>
       </div>
 
+      <router-link v-if="dockerEnabled()" to="/logs/search" class="removed-link">Search several containers</router-link>
       <router-link v-if="dockerEnabled()" to="/logs/removed" class="removed-link">Logs of removed containers</router-link>
 
       <div class="resource-list tree-resource-list">
