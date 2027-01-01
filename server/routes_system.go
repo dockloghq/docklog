@@ -320,76 +320,13 @@ func (s *Server) registerSystemRoutes(r *echo.Group) {
 		return c.JSON(http.StatusOK, data)
 	}, requireSystemView)
 
-	var dockerDFMu sync.Mutex
-	var dockerDFCached map[string]interface{}
-	var dockerDFCachedAt time.Time
+	var diskUsage dockerDiskUsage
 
 	r.GET("/system/docker-df", func(c echo.Context) error {
-		dockerCli := s.deps.Docker
-		if dockerCli == nil {
+		if s.deps.Docker == nil {
 			return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "Docker daemon is not available."})
 		}
-		forceRefresh := c.QueryParam("refresh") == "1" || c.QueryParam("refresh") == "true"
-
-		dockerDFMu.Lock()
-		if !forceRefresh && dockerDFCached != nil && time.Since(dockerDFCachedAt) < 30*time.Second {
-			cached := dockerDFCached
-			dockerDFMu.Unlock()
-			return c.JSON(http.StatusOK, cached)
-		}
-		dockerDFMu.Unlock()
-
-		ctx, cancel := context.WithTimeout(c.Request().Context(), 10*time.Second)
-		defer cancel()
-
-		du, err := dockerCli.DiskUsage(ctx, client.DiskUsageOptions{
-			Containers: true,
-			Images:     true,
-			Volumes:    true,
-			BuildCache: true,
-		})
-		if err != nil {
-			return c.JSON(http.StatusBadGateway, map[string]string{"error": "Failed to query Docker disk usage: " + err.Error()})
-		}
-
-		totalSize := du.Images.TotalSize + du.Containers.TotalSize + du.Volumes.TotalSize + du.BuildCache.TotalSize
-		totalReclaimable := du.Images.Reclaimable + du.Containers.Reclaimable + du.Volumes.Reclaimable + du.BuildCache.Reclaimable
-
-		payload := map[string]interface{}{
-			"total_size":  totalSize,
-			"reclaimable": totalReclaimable,
-			"images": map[string]interface{}{
-				"total":       du.Images.TotalCount,
-				"active":      du.Images.ActiveCount,
-				"size":        du.Images.TotalSize,
-				"reclaimable": du.Images.Reclaimable,
-			},
-			"containers": map[string]interface{}{
-				"total":       du.Containers.TotalCount,
-				"active":      du.Containers.ActiveCount,
-				"size":        du.Containers.TotalSize,
-				"reclaimable": du.Containers.Reclaimable,
-			},
-			"volumes": map[string]interface{}{
-				"total":       du.Volumes.TotalCount,
-				"active":      du.Volumes.ActiveCount,
-				"size":        du.Volumes.TotalSize,
-				"reclaimable": du.Volumes.Reclaimable,
-			},
-			"build_cache": map[string]interface{}{
-				"total":       du.BuildCache.TotalCount,
-				"active":      du.BuildCache.ActiveCount,
-				"size":        du.BuildCache.TotalSize,
-				"reclaimable": du.BuildCache.Reclaimable,
-			},
-		}
-
-		dockerDFMu.Lock()
-		dockerDFCached = payload
-		dockerDFCachedAt = time.Now()
-		dockerDFMu.Unlock()
-
-		return c.JSON(http.StatusOK, payload)
+		return diskUsage.handle(c, s.deps.Docker)
 	}, requireSystemView)
 
 	r.POST("/system/docker-prune", func(c echo.Context) error {
@@ -462,9 +399,7 @@ func (s *Server) registerSystemRoutes(r *echo.Group) {
 				failed = append(failed, "build cache: "+err.Error())
 			}
 			if len(failed) > 0 {
-				dockerDFMu.Lock()
-				dockerDFCached = nil
-				dockerDFMu.Unlock()
+				diskUsage.forget()
 				detail := fmt.Sprintf("Reclaimed %s, but could not prune %s", formatByteSize(reclaimed), strings.Join(failed, "; "))
 				s.auditRequest(c, "docker_prune", "docker:"+target, "Error", detail)
 				return c.JSON(http.StatusBadGateway, map[string]string{"error": detail})
@@ -473,9 +408,7 @@ func (s *Server) registerSystemRoutes(r *echo.Group) {
 			return c.JSON(http.StatusBadRequest, map[string]string{"error": "Invalid prune target."})
 		}
 
-		dockerDFMu.Lock()
-		dockerDFCached = nil
-		dockerDFMu.Unlock()
+		diskUsage.forget()
 
 		s.auditRequest(c, "docker_prune", "docker:"+target, "Success", fmt.Sprintf("Pruned Docker %s and reclaimed %s", target, formatByteSize(reclaimed)))
 

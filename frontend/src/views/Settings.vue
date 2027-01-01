@@ -280,6 +280,7 @@
           :can-manage-storage="canManageStorage"
           :docker-df-loading="dockerDfLoading"
           :docker-df="dockerDf"
+          :docker-df-slow="dockerDfSlow"
           :load-docker-df="loadDockerDf"
           :docker-resources="dockerResources"
           :explorer-loading="explorerLoading"
@@ -304,7 +305,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted, watch, nextTick } from "vue";
+import { ref, reactive, computed, onMounted, onBeforeUnmount, watch, nextTick } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
   sharedState,
@@ -456,6 +457,12 @@ onMounted(() => {
 const dockerDf = ref(null);
 const dockerDfLoading = ref(false);
 const dockerDfError = ref('');
+// Docker needs minutes to measure a large server, and answers 202 until then.
+const dockerDfSlow = ref(false);
+let settingsClosed = false;
+onBeforeUnmount(() => {
+  settingsClosed = true;
+});
 
 const dockerResources = ref({ images: [], volumes: [], networks: [] });
 const explorerLoading = ref(false);
@@ -483,7 +490,13 @@ async function loadDockerDf(force = false) {
   dockerDfLoading.value = true;
   dockerDfError.value = '';
   try {
-    const res = await apiFetch(force ? '/api/system/docker-df?refresh=1' : '/api/system/docker-df');
+    let res = await apiFetch(force ? '/api/system/docker-df?refresh=1' : '/api/system/docker-df');
+    while (res.status === 202) {
+      dockerDfSlow.value = true;
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      if (settingsClosed) return;
+      res = await apiFetch('/api/system/docker-df');
+    }
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
       throw new Error(err.error || `Failed to load Docker storage (${res.status})`);
@@ -494,6 +507,7 @@ async function loadDockerDf(force = false) {
     dockerDfError.value = e?.message || 'Unable to load Docker storage usage.';
   } finally {
     dockerDfLoading.value = false;
+    dockerDfSlow.value = false;
   }
 }
 

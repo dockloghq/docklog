@@ -17,8 +17,9 @@
     </div>
 
     <div v-if="dockerDfLoading && !dockerDf" class="storage-loading">
-      Loading Docker storage usage...
+      {{ dockerDfSlow ? 'Docker is still measuring. This can take a few minutes on a server with many images or volumes...' : 'Loading Docker storage usage...' }}
     </div>
+    <button v-else-if="!dockerDf" type="button" class="btn-secondary-sm" @click="loadDockerDf(true)">Try again</button>
 
     <template v-else-if="dockerDf">
       <div class="storage-summary-grid">
@@ -34,7 +35,7 @@
 
       <div class="storage-header-actions" style="margin-bottom: 0.85rem; justify-content: flex-end;">
         <button type="button" class="btn-secondary-sm" :disabled="dockerDfLoading" @click="loadDockerDf(true)">
-          {{ dockerDfLoading ? 'Refreshing...' : 'Refresh' }}
+          {{ dockerDfSlow ? 'Still measuring...' : dockerDfLoading ? 'Refreshing...' : 'Refresh' }}
         </button>
         <button
           v-if="canManageStorage && selectedPruneTargets.length > 0"
@@ -238,6 +239,7 @@ const { dockerDf, loadDockerDf, dockerResources, loadDockerResources } = defineP
   "canManageStorage",
   "dockerDfLoading",
   "dockerDf",
+  "dockerDfSlow",
   "loadDockerDf",
   "dockerResources",
   "explorerLoading",
