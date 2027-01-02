@@ -33,6 +33,10 @@ func ListDeployments(ctx context.Context, client kubernetes.Interface, namespace
 		return nil, err
 	}
 
+	return shareList(ctx, deploymentLists, client, namespace, listDeployments)
+}
+
+func listDeployments(ctx context.Context, client kubernetes.Interface, namespace string) ([]models.K8sDeployment, error) {
 	res, err := client.AppsV1().Deployments(namespace).List(ctx, metav1.ListOptions{})
 	if err != nil {
 		return nil, fmt.Errorf("list deployments in %s: %w", namespace, err)
@@ -51,6 +55,10 @@ func ListHPAs(ctx context.Context, client kubernetes.Interface, namespace string
 		return nil, err
 	}
 
+	return shareList(ctx, hpaLists, client, namespace, listHPAs)
+}
+
+func listHPAs(ctx context.Context, client kubernetes.Interface, namespace string) ([]models.K8sHPA, error) {
 	res, err := client.AutoscalingV2().HorizontalPodAutoscalers(namespace).List(ctx, metav1.ListOptions{})
 	if err != nil {
 		return nil, fmt.Errorf("list hpas in %s: %w", namespace, err)
@@ -69,6 +77,10 @@ func ListServices(ctx context.Context, client kubernetes.Interface, namespace st
 		return nil, err
 	}
 
+	return shareList(ctx, serviceLists, client, namespace, listServices)
+}
+
+func listServices(ctx context.Context, client kubernetes.Interface, namespace string) ([]models.K8sService, error) {
 	res, err := client.CoreV1().Services(namespace).List(ctx, metav1.ListOptions{})
 	if err != nil {
 		return nil, fmt.Errorf("list services in %s: %w", namespace, err)
@@ -87,6 +99,10 @@ func ListEvents(ctx context.Context, client kubernetes.Interface, namespace stri
 		return nil, err
 	}
 
+	return shareList(ctx, eventLists, client, namespace, listEvents)
+}
+
+func listEvents(ctx context.Context, client kubernetes.Interface, namespace string) ([]models.K8sEvent, error) {
 	res, err := client.CoreV1().Events(namespace).List(ctx, metav1.ListOptions{})
 	if err != nil {
 		return nil, fmt.Errorf("list events in %s: %w", namespace, err)

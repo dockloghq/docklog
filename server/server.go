@@ -32,6 +32,7 @@ type Server struct {
 	logArchive *logarchive.Store
 	// updates is nil without Docker.
 	updates *updateOverview
+	swarm   swarmAnswers
 }
 
 func (s *Server) Echo() *echo.Echo {
@@ -48,8 +49,9 @@ func New(deps Deps) *Server {
 		return containerLiveStatsHub.latestIO(id, 5*time.Second)
 	})
 	return &Server{
-		echo: e,
-		deps: deps,
+		echo:  e,
+		deps:  deps,
+		swarm: newSwarmAnswers(),
 	}
 }
 

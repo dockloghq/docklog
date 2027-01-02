@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"docklog/containers"
-	"docklog/dockerutil"
 
 	"github.com/moby/moby/client"
 )
@@ -32,13 +31,13 @@ func runHealthMonitor(cli *client.Client, onEvent HealthEventLogger, alerts *Ale
 
 	for range ticker.C {
 		ctx := context.Background()
-		res, err := cli.ContainerList(ctx, client.ContainerListOptions{All: false})
+		res, err := containers.Running(ctx, cli)
 		if err != nil {
 			continue
 		}
 
 		seen := map[string]bool{}
-		for _, summary := range dockerutil.ExtractContainers(res) {
+		for _, summary := range res {
 			id := containerID(summary)
 			if id == "" {
 				continue

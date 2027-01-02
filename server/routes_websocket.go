@@ -117,8 +117,8 @@ func (s *Server) registerWebSocketRoutes() {
 			}
 			allowed := make(map[string]bool)
 			if cli != nil {
-				if res, err := cli.ContainerList(wsCtx, client.ContainerListOptions{}); err == nil {
-					for _, ctr := range dockerutil.ExtractContainers(res) {
+				if res, err := containers.Running(wsCtx, cli); err == nil {
+					for _, ctr := range res {
 						name := ""
 						if names, _ := ctr["Names"].([]interface{}); len(names) > 0 {
 							name = strings.TrimPrefix(names[0].(string), "/")

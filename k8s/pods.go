@@ -49,6 +49,10 @@ func ListPods(ctx context.Context, client kubernetes.Interface, namespace string
 		return nil, fmt.Errorf("namespace %q is not allowed", namespace)
 	}
 
+	return shareList(ctx, podLists, client, namespace, listPods)
+}
+
+func listPods(ctx context.Context, client kubernetes.Interface, namespace string) ([]models.K8sPod, error) {
 	res, err := client.CoreV1().Pods(namespace).List(ctx, metav1.ListOptions{})
 	if err != nil {
 		return nil, fmt.Errorf("list pods in %s: %w", namespace, err)

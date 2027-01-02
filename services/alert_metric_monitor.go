@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"docklog/containers"
-	"docklog/dockerutil"
 	"docklog/models"
 	"docklog/stats"
 
@@ -36,13 +35,13 @@ func evaluateMetricRules(cli *client.Client, engine *AlertEngine) {
 	}
 
 	ctx := context.Background()
-	res, err := cli.ContainerList(ctx, client.ContainerListOptions{All: false})
+	res, err := containers.Running(ctx, cli)
 	if err != nil {
 		return
 	}
 
 	now := time.Now()
-	for _, summary := range dockerutil.ExtractContainers(res) {
+	for _, summary := range res {
 		id := containerSummaryID(summary)
 		name := containerSummaryName(summary)
 		image, _ := summary["Image"].(string)
@@ -115,9 +114,8 @@ func latestContainerMetric(cli *client.Client, ctx context.Context, containerID 
 
 	// Without a memory limit, compare with the host, as `docker stats` does.
 	limit := float64(stats.HostMemoryTotal())
-	inspect, err := cli.ContainerInspect(ctx, containerID, client.ContainerInspectOptions{})
-	if err == nil && inspect.Container.HostConfig != nil && inspect.Container.HostConfig.Memory > 0 {
-		limit = float64(inspect.Container.HostConfig.Memory)
+	if own := containers.GetOrInspectSpecs(ctx, cli, containerID).MemLimit; own > 0 {
+		limit = float64(own)
 	}
 	memPct := 0.0
 	if limit > 0 {

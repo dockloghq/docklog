@@ -28,6 +28,7 @@ func (s *Server) setupAPIMiddleware(r *echo.Group) {
 		}))
 	}
 	r.Use(s.passwordChangeMiddleware())
+	r.Use(s.freshAfterChanges)
 }
 
 func authDisabledMiddleware() echo.MiddlewareFunc {

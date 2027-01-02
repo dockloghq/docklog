@@ -26,8 +26,15 @@ type ContainerSpecs struct {
 var (
 	specsCache = make(map[string]ContainerSpecs)
 	specsMu    sync.RWMutex
-	cacheTTL   = 60 * time.Second
 )
+
+// Docker's events drop an entry when the container changes.
+func specsTTL() time.Duration {
+	if watching.Load() {
+		return 5 * time.Minute
+	}
+	return time.Minute
+}
 
 // GetOrInspectSpecs retrieves container specs from memory cache, or inspects Docker if missing/expired
 func GetOrInspectSpecs(ctx context.Context, cli *client.Client, id string) ContainerSpecs {
@@ -35,10 +42,11 @@ func GetOrInspectSpecs(ctx context.Context, cli *client.Client, id string) Conta
 	cached, found := specsCache[id]
 	specsMu.RUnlock()
 
-	if found && time.Since(cached.FetchedAt) < cacheTTL {
+	if found && time.Since(cached.FetchedAt) < specsTTL() {
 		return cached
 	}
 
+	before := changes.Load()
 	inspect, err := cli.ContainerInspect(ctx, id, client.ContainerInspectOptions{})
 	if err != nil {
 		if found {
@@ -83,7 +91,9 @@ func GetOrInspectSpecs(ctx context.Context, cli *client.Client, id string) Conta
 	}
 
 	specsMu.Lock()
-	specsCache[id] = specs
+	if changes.Load() == before { // otherwise it may be out of date already
+		specsCache[id] = specs
+	}
 	specsMu.Unlock()
 
 	return specs
@@ -92,6 +102,14 @@ func GetOrInspectSpecs(ctx context.Context, cli *client.Client, id string) Conta
 // InvalidateSpecsCache clears cached specs for a specific container
 func InvalidateSpecsCache(id string) {
 	specsMu.Lock()
+	changes.Add(1)
 	delete(specsCache, id)
+	specsMu.Unlock()
+}
+
+func forgetAllSpecs() {
+	specsMu.Lock()
+	changes.Add(1)
+	clear(specsCache)
 	specsMu.Unlock()
 }

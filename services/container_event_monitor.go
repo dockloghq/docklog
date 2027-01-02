@@ -45,6 +45,7 @@ func runContainerEventMonitor(cli *client.Client, onEvent ContainerEventLogger, 
 
 		result := cli.Events(ctx, client.EventsListOptions{Filters: eventFilters})
 		streamOpen := true
+		containers.Watching(true)
 
 		for streamOpen {
 			select {
@@ -53,6 +54,7 @@ func runContainerEventMonitor(cli *client.Client, onEvent ContainerEventLogger, 
 					streamOpen = false
 					break
 				}
+				containers.Note(msg)
 				tracker.handle(msg)
 			case err := <-result.Err:
 				if err != nil {
@@ -62,6 +64,7 @@ func runContainerEventMonitor(cli *client.Client, onEvent ContainerEventLogger, 
 			}
 		}
 
+		containers.Watching(false)
 		time.Sleep(2 * time.Second)
 	}
 }

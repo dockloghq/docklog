@@ -59,12 +59,12 @@ func (s *Server) checkSwarmActive(ctx context.Context) (bool, string, bool, stri
 	if cli == nil {
 		return false, "inactive", false, "", fmt.Errorf("docker not initialized")
 	}
-	info, err := cli.Info(ctx, client.InfoOptions{})
+	info, err := s.swarmInfo(ctx)
 	if err != nil {
 		return false, "inactive", false, "", err
 	}
-	active := info.Info.Swarm.LocalNodeState == swarm.LocalNodeStateActive
-	return active, string(info.Info.Swarm.LocalNodeState), info.Info.Swarm.ControlAvailable, info.Info.Swarm.NodeID, nil
+	active := info.LocalNodeState == swarm.LocalNodeStateActive
+	return active, string(info.LocalNodeState), info.ControlAvailable, info.NodeID, nil
 }
 
 func (s *Server) handleSwarmOverview(c echo.Context) error {
@@ -92,12 +92,11 @@ func (s *Server) handleSwarmOverview(c echo.Context) error {
 		return c.JSON(http.StatusOK, overview)
 	}
 
-	cli := s.deps.Docker
 	if viewSystem {
-		nodesRes, err := cli.NodeList(ctx, client.NodeListOptions{})
+		nodes, err := s.swarmNodes(ctx)
 		if err == nil {
-			overview.NodesCount = len(nodesRes.Items)
-			for _, n := range nodesRes.Items {
+			overview.NodesCount = len(nodes)
+			for _, n := range nodes {
 				if n.Spec.Role == swarm.NodeRoleManager {
 					overview.ManagersCount++
 				} else {
@@ -111,9 +110,9 @@ func (s *Server) handleSwarmOverview(c echo.Context) error {
 	inScope := scopeOf(claims)
 	visible := make(map[string]bool)
 
-	servicesRes, err := cli.ServiceList(ctx, client.ServiceListOptions{Status: true})
+	services, err := s.swarmServices(ctx)
 	if err == nil {
-		for _, svc := range servicesRes.Items {
+		for _, svc := range services {
 			if inScope.allows(svc.Spec.Name) {
 				visible[svc.ID] = true
 				overview.ServicesCount++
@@ -121,9 +120,9 @@ func (s *Server) handleSwarmOverview(c echo.Context) error {
 		}
 	}
 
-	tasksRes, err := cli.TaskList(ctx, client.TaskListOptions{})
+	tasks, err := s.swarmTasks(ctx)
 	if err == nil {
-		for _, t := range tasksRes.Items {
+		for _, t := range tasks {
 			if !inScope.all && !visible[t.ServiceID] {
 				continue
 			}
@@ -144,17 +143,15 @@ func (s *Server) handleSwarmListServices(c echo.Context) error {
 		return c.JSON(http.StatusOK, []models.SwarmService{})
 	}
 
-	cli := s.deps.Docker
-
-	res, err := cli.ServiceList(ctx, client.ServiceListOptions{Status: true})
+	res, err := s.swarmServices(ctx)
 	if err != nil {
 		return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
 	}
 
 	visible := scopeOf(requestClaims(c))
 
-	list := make([]models.SwarmService, 0, len(res.Items))
-	for _, svc := range res.Items {
+	list := make([]models.SwarmService, 0, len(res))
+	for _, svc := range res {
 		name := svc.Spec.Name
 		if !visible.allows(name) {
 			continue
@@ -354,15 +351,13 @@ func (s *Server) handleSwarmListNodes(c echo.Context) error {
 		return c.JSON(http.StatusOK, []models.SwarmNode{})
 	}
 
-	cli := s.deps.Docker
-
-	res, err := cli.NodeList(ctx, client.NodeListOptions{})
+	res, err := s.swarmNodes(ctx)
 	if err != nil {
 		return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
 	}
 
-	list := make([]models.SwarmNode, 0, len(res.Items))
-	for _, n := range res.Items {
+	list := make([]models.SwarmNode, 0, len(res))
+	for _, n := range res {
 		isManager := n.Spec.Role == swarm.NodeRoleManager
 		isLeader := false
 		if n.ManagerStatus != nil && n.ManagerStatus.Leader {
@@ -451,32 +446,30 @@ func (s *Server) handleSwarmListTasks(c echo.Context) error {
 		return c.JSON(http.StatusOK, []models.SwarmTask{})
 	}
 
-	cli := s.deps.Docker
-
 	serviceFilter := strings.TrimSpace(c.QueryParam("service"))
 
-	tasksRes, err := cli.TaskList(ctx, client.TaskListOptions{})
+	tasks, err := s.swarmTasks(ctx)
 	if err != nil {
 		return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
 	}
 
 	// Build map of serviceID -> serviceName and nodeID -> hostname
-	servicesRes, _ := cli.ServiceList(ctx, client.ServiceListOptions{})
+	services, _ := s.swarmServices(ctx)
 	svcNameMap := make(map[string]string)
-	for _, s := range servicesRes.Items {
-		svcNameMap[s.ID] = s.Spec.Name
+	for _, svc := range services {
+		svcNameMap[svc.ID] = svc.Spec.Name
 	}
 
-	nodesRes, _ := cli.NodeList(ctx, client.NodeListOptions{})
+	nodes, _ := s.swarmNodes(ctx)
 	nodeNameMap := make(map[string]string)
-	for _, n := range nodesRes.Items {
+	for _, n := range nodes {
 		nodeNameMap[n.ID] = n.Description.Hostname
 	}
 
 	visible := scopeOf(requestClaims(c))
 
-	list := make([]models.SwarmTask, 0, len(tasksRes.Items))
-	for _, t := range tasksRes.Items {
+	list := make([]models.SwarmTask, 0, len(tasks))
+	for _, t := range tasks {
 		svcName := svcNameMap[t.ServiceID]
 		if svcName == "" {
 			svcName = t.ServiceID

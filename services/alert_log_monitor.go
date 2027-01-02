@@ -53,13 +53,13 @@ func runLogAlertMonitor(cli *client.Client, engine *AlertEngine) {
 		}
 
 		ctx := context.Background()
-		res, err := cli.ContainerList(ctx, client.ContainerListOptions{All: false})
+		res, err := containers.Running(ctx, cli)
 		if err != nil {
 			return
 		}
 
 		needed := map[string]struct{}{}
-		for _, summary := range dockerutil.ExtractContainers(res) {
+		for _, summary := range res {
 			id := containerSummaryID(summary)
 			name := containerSummaryName(summary)
 			image, _ := summary["Image"].(string)

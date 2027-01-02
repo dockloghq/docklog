@@ -921,15 +921,13 @@ func readLastContainerLines(ctx context.Context, cli *client.Client, id string, 
 // values.
 func (s *Server) listContainers(ctx context.Context, visible scope) ([]models.Container, error) {
 	cli := s.deps.Docker
-	res, err := cli.ContainerList(ctx, client.ContainerListOptions{All: true})
+	res, err := containers.All(ctx, cli)
 	if err != nil {
 		return nil, err
 	}
 
-	containerList := dockerutil.ExtractContainers(res)
-
 	list := make([]models.Container, 0)
-	for _, ctr := range containerList {
+	for _, ctr := range res {
 		name := "unknown"
 		names, _ := ctr["Names"].([]interface{})
 		if len(names) > 0 {

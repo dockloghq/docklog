@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"docklog/db"
+	"docklog/containers"
 	"docklog/dockerutil"
 
 	"github.com/moby/moby/client"
@@ -299,9 +300,9 @@ func runDBCleanupAndVacuum(cli *client.Client) {
 	}
 
 	if cli != nil {
-		if res, err := cli.ContainerList(context.Background(), client.ContainerListOptions{All: true}); err == nil {
+		if res, err := containers.All(context.Background(), cli); err == nil {
 			existing := make(map[string]bool)
-			for _, ctr := range dockerutil.ExtractContainers(res) {
+			for _, ctr := range res {
 				id, _ := ctr["ID"].(string)
 				if id == "" {
 					id, _ = ctr["Id"].(string)
@@ -497,14 +498,13 @@ func collectStats(cli *client.Client) {
 		return
 	}
 
-	res, err := cli.ContainerList(context.Background(), client.ContainerListOptions{})
+	res, err := containers.Running(context.Background(), cli)
 	if err != nil {
 		return
 	}
-	containers := dockerutil.ExtractContainers(res)
 	runningIDs := make(map[string]bool)
-	idQueue := make([]string, 0, len(containers))
-	for _, ctr := range containers {
+	idQueue := make([]string, 0, len(res))
+	for _, ctr := range res {
 		id, _ := ctr["ID"].(string)
 		if id == "" {
 			id, _ = ctr["Id"].(string)
@@ -700,14 +700,13 @@ func collectLiveFleetStats(cli *client.Client) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	res, err := cli.ContainerList(ctx, client.ContainerListOptions{})
+	res, err := containers.Running(ctx, cli)
 	if err != nil {
 		return
 	}
-	containers := dockerutil.ExtractContainers(res)
-	runningIDs := make([]string, 0, len(containers))
-	runningSet := make(map[string]bool, len(containers))
-	for _, ctr := range containers {
+	runningIDs := make([]string, 0, len(res))
+	runningSet := make(map[string]bool, len(res))
+	for _, ctr := range res {
 		id, _ := ctr["ID"].(string)
 		if id == "" {
 			id, _ = ctr["Id"].(string)
