@@ -35,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### 🐛 Fixes
 - **Docker Storage**: The page no longer fails with error 502 on servers where Docker needs more than 10 seconds to measure its disk usage. DockLog measures in the background, once at a time, and the page waits for the result.
+- **Docker Storage opens at once**: The page shows the last numbers with their time, also after a restart, and measures again in the background when they are older than 10 minutes.
 - **Host name in alerts**: Alerts name the real Docker host, or `DOCKLOG_HOST_NAME`, instead of the container ID of DockLog.
 - The log and the test result no longer contain the full webhook address when a delivery fails.
 - The **About** page shows the current version next to the new one again when an update is available.

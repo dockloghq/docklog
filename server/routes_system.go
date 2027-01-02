@@ -320,7 +320,7 @@ func (s *Server) registerSystemRoutes(r *echo.Group) {
 		return c.JSON(http.StatusOK, data)
 	}, requireSystemView)
 
-	var diskUsage dockerDiskUsage
+	diskUsage := dockerDiskUsage{file: filepath.Join(getSettingsDir(), "docker_df.json")}
 
 	r.GET("/system/docker-df", func(c echo.Context) error {
 		if s.deps.Docker == nil {
@@ -665,6 +665,7 @@ func (s *Server) registerSystemRoutes(r *echo.Group) {
 			return c.JSON(http.StatusBadRequest, map[string]string{"error": "Unsupported resource type."})
 		}
 
+		diskUsage.forget()
 		s.auditRequest(c, "docker_delete", resType+":"+resID, "Success", "Deleted Docker "+strings.TrimSuffix(resType, "s"))
 		return c.JSON(http.StatusOK, map[string]string{"status": "deleted"})
 	}, requireSystemView, s.requireAction("docker_delete", func(c echo.Context) string { return c.Param("type") + ":" + c.Param("id") }, "remove"))

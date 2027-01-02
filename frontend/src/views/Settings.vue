@@ -457,11 +457,12 @@ onMounted(() => {
 const dockerDf = ref(null);
 const dockerDfLoading = ref(false);
 const dockerDfError = ref('');
-// Docker needs minutes to measure a large server, and answers 202 until then.
+// Docker needs minutes to measure a large server.
 const dockerDfSlow = ref(false);
-let settingsClosed = false;
+// Only the newest load goes on; leaving the page ends it.
+let dockerDfTurn = 0;
 onBeforeUnmount(() => {
-  settingsClosed = true;
+  dockerDfTurn++;
 });
 
 const dockerResources = ref({ images: [], volumes: [], networks: [] });
@@ -487,27 +488,37 @@ async function loadDockerResources() {
 }
 
 async function loadDockerDf(force = false) {
+  const turn = ++dockerDfTurn;
   dockerDfLoading.value = true;
   dockerDfError.value = '';
   try {
-    let res = await apiFetch(force ? '/api/system/docker-df?refresh=1' : '/api/system/docker-df');
-    while (res.status === 202) {
+    loadDockerResources();
+    let url = force ? '/api/system/docker-df?refresh=1' : '/api/system/docker-df';
+    for (;;) {
+      const res = await apiFetch(url);
+      const data = await res.json().catch(() => ({}));
+      if (turn !== dockerDfTurn) return;
+      if (!res.ok) {
+        throw new Error(data.error || `Failed to load Docker storage (${res.status})`);
+      }
+      // 202 comes without numbers; otherwise the last ones are there at once.
+      if (res.status !== 202) {
+        dockerDf.value = data;
+        dockerDfError.value = data.error || '';
+      }
+      if (!data.measuring) break;
       dockerDfSlow.value = true;
       await new Promise((resolve) => setTimeout(resolve, 2000));
-      if (settingsClosed) return;
-      res = await apiFetch('/api/system/docker-df');
+      if (turn !== dockerDfTurn) return;
+      url = '/api/system/docker-df';
     }
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.error || `Failed to load Docker storage (${res.status})`);
-    }
-    dockerDf.value = await res.json();
-    loadDockerResources();
   } catch (e) {
-    dockerDfError.value = e?.message || 'Unable to load Docker storage usage.';
+    if (turn === dockerDfTurn) dockerDfError.value = e?.message || 'Unable to load Docker storage usage.';
   } finally {
-    dockerDfLoading.value = false;
-    dockerDfSlow.value = false;
+    if (turn === dockerDfTurn) {
+      dockerDfLoading.value = false;
+      dockerDfSlow.value = false;
+    }
   }
 }
 

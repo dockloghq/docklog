@@ -4,11 +4,14 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/labstack/echo/v4"
 	"github.com/moby/moby/client"
 )
 
@@ -55,9 +58,9 @@ func slowDockerEnv(t *testing.T, status int) (env *permissionEnv, asked *atomic.
 }
 
 func shortDockerDFWait(t *testing.T) {
-	old := dockerDFWait
-	dockerDFWait = 20 * time.Millisecond
-	t.Cleanup(func() { dockerDFWait = old })
+	old, oldCached := dockerDFWait, dockerDFWaitCached
+	dockerDFWait, dockerDFWaitCached = 20*time.Millisecond, 20*time.Millisecond
+	t.Cleanup(func() { dockerDFWait, dockerDFWaitCached = old, oldCached })
 }
 
 const dfPath = "/api/system/docker-df"
@@ -108,5 +111,74 @@ func TestFailedDiskUsageTellsTheReason(t *testing.T) {
 	env.do(admin, http.MethodGet, dfPath, "", "")
 	if n := asked.Load(); n != 1 {
 		t.Fatalf("Docker measured %d times, want 1", n)
+	}
+}
+
+func TestLastDiskUsageIsShownWhileDockerMeasuresAgain(t *testing.T) {
+	setActionFlags(t, true)
+	shortDockerDFWait(t)
+	env, asked, release := slowDockerEnv(t, http.StatusOK)
+	get := func(u *dockerDiskUsage, path string) (int, string) {
+		rec := httptest.NewRecorder()
+		if err := u.handle(echo.New().NewContext(httptest.NewRequest(http.MethodGet, path, nil), rec), env.server.deps.Docker); err != nil {
+			t.Fatal(err)
+		}
+		return rec.Code, rec.Body.String()
+	}
+
+	// As after a restart: the last result is only in the file.
+	file := filepath.Join(t.TempDir(), "new", "docker_df.json")
+	saved := func(age time.Duration) *dockerDiskUsage {
+		(&dockerDiskUsage{file: file}).save(&dockerDFResult{MeasuredAt: time.Now().Add(-age), Usage: map[string]interface{}{"total_size": 77}})
+		return &dockerDiskUsage{file: file}
+	}
+
+	if code, body := get(saved(time.Minute), dfPath); code != 200 || !strings.Contains(body, `"measuring":false`) || !strings.Contains(body, `"total_size":77`) {
+		t.Fatalf("recent result: got %d %s", code, body)
+	}
+	if n := asked.Load(); n != 0 {
+		t.Fatalf("Docker measured %d times for a recent result", n)
+	}
+
+	u := saved(time.Hour)
+	if code, body := get(u, dfPath); code != 200 || !strings.Contains(body, `"measuring":true`) || !strings.Contains(body, `"total_size":77`) {
+		t.Fatalf("old result: got %d %s", code, body)
+	}
+	// A prune makes the running measurement worthless.
+	u.forget()
+	get(u, dfPath)
+	release()
+	dockerDFWaitCached = 5 * time.Second
+	if code, body := get(u, dfPath); code != 200 || !strings.Contains(body, `"measuring":false`) || strings.Contains(body, `"total_size":77`) {
+		t.Fatalf("new result: got %d %s", code, body)
+	}
+	if n := asked.Load(); n != 2 {
+		t.Fatalf("Docker measured %d times, want 2", n)
+	}
+	if code, body := get(&dockerDiskUsage{file: file}, dfPath); code != 200 || strings.Contains(body, `"total_size":77`) {
+		t.Fatalf("new result after a restart: got %d %s", code, body)
+	}
+
+	if err := os.WriteFile(file, []byte("{broken"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, body := get(&dockerDiskUsage{file: file}, dfPath); code != 200 || !strings.Contains(body, `"total_size"`) {
+		t.Fatalf("broken file: got %d %s", code, body)
+	}
+}
+
+func TestLastDiskUsageStaysWhenDockerFails(t *testing.T) {
+	shortDockerDFWait(t)
+	dockerDFWaitCached = 5 * time.Second
+	env, _, release := slowDockerEnv(t, http.StatusInternalServerError)
+	release()
+	u := &dockerDiskUsage{file: filepath.Join(t.TempDir(), "df.json")}
+	u.save(&dockerDFResult{MeasuredAt: time.Now().Add(-time.Hour), Usage: map[string]interface{}{"total_size": 77}})
+	rec := httptest.NewRecorder()
+	if err := u.handle(echo.New().NewContext(httptest.NewRequest(http.MethodGet, dfPath, nil), rec), env.server.deps.Docker); err != nil {
+		t.Fatal(err)
+	}
+	if body := rec.Body.String(); rec.Code != 200 || !strings.Contains(body, "disk is broken") || !strings.Contains(body, `"total_size":77`) {
+		t.Fatalf("got %d %s", rec.Code, body)
 	}
 }

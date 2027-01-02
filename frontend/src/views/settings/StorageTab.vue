@@ -34,8 +34,11 @@
       </div>
 
       <div class="storage-header-actions" style="margin-bottom: 0.85rem; justify-content: flex-end;">
+        <span v-if="dockerDf.measured_at" class="storage-measured">
+          Measured {{ new Date(dockerDf.measured_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) }}
+        </span>
         <button type="button" class="btn-secondary-sm" :disabled="dockerDfLoading" @click="loadDockerDf(true)">
-          {{ dockerDfSlow ? 'Still measuring...' : dockerDfLoading ? 'Refreshing...' : 'Refresh' }}
+          {{ dockerDfSlow ? 'Measuring again...' : dockerDfLoading ? 'Refreshing...' : 'Refresh' }}
         </button>
         <button
           v-if="canManageStorage && selectedPruneTargets.length > 0"
@@ -371,7 +374,7 @@ async function confirmPrune() {
       }
       dockerPruneResult.value = `Reclaimed ${formatStorageBytes(totalReclaimed)}.`;
       recordPruneHistory(target === 'safe' ? 'Safe Cleanup' : targets.join(', '), totalReclaimed);
-      await loadDockerDf(true);
+      loadDockerDf(true); // may take minutes, so the buttons do not wait for it
     } catch (e) {
       dockerDfError.value = e?.message || 'Failed to prune selected Docker storage.';
     } finally {
@@ -474,7 +477,7 @@ async function deleteDockerResource(type, id) {
       const err = await res.json().catch(() => ({}));
       throw new Error(err.error || `Failed to delete ${type}`);
     }
-    await Promise.all([loadDockerDf(true), loadDockerResources()]);
+    loadDockerDf(true); // may take minutes, so the buttons do not wait for it
   } catch (e) {
     dockerDfError.value = e?.message || `Failed to delete ${type}.`;
   } finally {
@@ -499,7 +502,7 @@ async function pruneDockerStorage(target) {
     const data = await res.json();
     dockerPruneResult.value = `Reclaimed ${formatStorageBytes(data.reclaimed_bytes || 0)}.`;
     recordPruneHistory(target, data.reclaimed_bytes || 0);
-    await loadDockerDf(true);
+    loadDockerDf(true); // may take minutes, so the buttons do not wait for it
   } catch (e) {
     dockerDfError.value = e?.message || 'Failed to prune Docker storage.';
   } finally {
@@ -511,6 +514,12 @@ async function pruneDockerStorage(target) {
 <style scoped src="./settings.css"></style>
 
 <style scoped>
+.storage-measured {
+  margin-right: auto;
+  color: var(--text-mute);
+  font-size: 0.8rem;
+}
+
 .storage-header-actions {
   display: flex;
   align-items: center;

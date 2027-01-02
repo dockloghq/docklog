@@ -2,9 +2,13 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log"
+	"maps"
 	"net/http"
+	"os"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -15,20 +19,29 @@ import (
 // Docker walks through every image, volume and container to measure its disk
 // usage, which takes minutes on some servers.
 const (
-	dockerDFLimit    = 5 * time.Minute
-	dockerDFKeep     = 30 * time.Second
+	dockerDFLimit = 5 * time.Minute
+	// An older result is still shown, while a new one is measured.
+	dockerDFKeep     = 10 * time.Minute
 	dockerDFKeepFail = 10 * time.Second
 )
 
-// dockerDFWait is how long a request waits before it answers "still measuring".
-// It stays well below the time limits of reverse proxies.
-var dockerDFWait = 8 * time.Second
+// How long a request waits before it answers that Docker is still measuring.
+// It stays well below the time limits of reverse proxies, and is short when
+// there is an earlier result to show.
+var (
+	dockerDFWait       = 8 * time.Second
+	dockerDFWaitCached = time.Second
+)
+
+type dockerDFResult struct {
+	MeasuredAt time.Time              `json:"measured_at"`
+	Usage      map[string]interface{} `json:"usage"`
+}
 
 type dockerDFRun struct {
-	done     chan struct{}
-	finished time.Time
-	payload  map[string]interface{}
-	err      error
+	done   chan struct{}
+	failed time.Time
+	err    error
 }
 
 func (r *dockerDFRun) running() bool {
@@ -40,72 +53,147 @@ func (r *dockerDFRun) running() bool {
 	}
 }
 
-func (r *dockerDFRun) fresh() bool {
-	if r.err != nil {
-		return time.Since(r.finished) < dockerDFKeepFail
-	}
-	return time.Since(r.finished) < dockerDFKeep
-}
-
 // dockerDiskUsage measures at most once at a time, and apart from the requests:
-// a page that is closed or gives up does not throw the work away.
+// a page that is closed or gives up does not throw the work away. It measures
+// only when somebody looks, because it costs the server a lot. The last result
+// is kept in a file, so that it is there at once after a restart.
 type dockerDiskUsage struct {
-	mu  sync.Mutex
-	run *dockerDFRun
+	file string
+
+	mu      sync.Mutex
+	loaded  bool
+	run     *dockerDFRun
+	last    *dockerDFResult
+	changed bool
 }
 
 // forget makes the next request measure again, also when a measurement that
-// started before the change is still running.
+// started before the change is still running. The last result stays visible.
 func (d *dockerDiskUsage) forget() {
 	d.mu.Lock()
 	d.run = nil
+	d.changed = true
 	d.mu.Unlock()
 }
 
-func (d *dockerDiskUsage) get(cli *client.Client, refresh bool) *dockerDFRun {
+// load reads the result of an earlier start. Without one, Docker is asked.
+func (d *dockerDiskUsage) load() {
+	if d.loaded {
+		return
+	}
+	d.loaded = true
+	data, err := os.ReadFile(d.file)
+	if err != nil {
+		return
+	}
+	var saved dockerDFResult
+	if json.Unmarshal(data, &saved) == nil && saved.Usage != nil && !saved.MeasuredAt.After(time.Now()) {
+		d.last = &saved
+	}
+}
+
+func (d *dockerDiskUsage) save(result *dockerDFResult) {
+	data, err := json.Marshal(result)
+	if err == nil {
+		err = os.MkdirAll(filepath.Dir(d.file), 0o755)
+	}
+	if err == nil {
+		err = os.WriteFile(d.file+".new", data, 0o600)
+	}
+	if err == nil {
+		err = os.Rename(d.file+".new", d.file)
+	}
+	if err != nil {
+		log.Printf("Docker disk usage: the result was not saved: %v", err)
+	}
+}
+
+// get starts a measurement when one is needed. It returns the newest one, if
+// there was any since the start, and the last result.
+func (d *dockerDiskUsage) get(cli *client.Client, refresh bool) (*dockerDFRun, *dockerDFResult) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.run != nil && (d.run.running() || (!refresh && d.run.fresh())) {
-		return d.run
+	d.load()
+	if d.run != nil && d.run.running() {
+		return d.run, d.last
+	}
+	if !refresh && !d.changed {
+		failed := d.run != nil && d.run.err != nil
+		if failed && time.Since(d.run.failed) < dockerDFKeepFail {
+			return d.run, d.last
+		}
+		if !failed && d.last != nil && time.Since(d.last.MeasuredAt) < dockerDFKeep {
+			return nil, d.last
+		}
 	}
 	run := &dockerDFRun{done: make(chan struct{})}
-	d.run = run
+	d.run, d.changed = run, false
 	go func() {
-		defer close(run.done)
 		ctx, cancel := context.WithTimeout(context.Background(), dockerDFLimit)
 		defer cancel()
-		run.payload, run.err = measureDockerDF(ctx, cli)
-		if run.err != nil {
-			log.Printf("Docker disk usage: %v", run.err)
+		usage, err := measureDockerDF(ctx, cli)
+
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		defer close(run.done)
+		if err != nil {
+			log.Printf("Docker disk usage: %v", err)
+			run.err, run.failed = err, time.Now()
+			return
 		}
-		run.finished = time.Now()
+		if d.run == run {
+			d.last = &dockerDFResult{MeasuredAt: time.Now(), Usage: usage}
+			d.save(d.last)
+		}
 	}()
-	return run
+	return run, d.last
 }
 
 func (d *dockerDiskUsage) handle(c echo.Context, cli *client.Client) error {
 	refresh := c.QueryParam("refresh") == "1" || c.QueryParam("refresh") == "true"
-	run := d.get(cli, refresh)
+	run, last := d.get(cli, refresh)
 
-	timer := time.NewTimer(dockerDFWait)
-	defer timer.Stop()
-	select {
-	case <-run.done:
-	case <-c.Request().Context().Done():
-		return nil
-	case <-timer.C:
+	measuring := false
+	var failure string
+	if run != nil {
+		wait := dockerDFWait
+		if last != nil {
+			wait = dockerDFWaitCached
+		}
+		timer := time.NewTimer(wait)
+		defer timer.Stop()
+		select {
+		case <-run.done:
+			if run.err != nil {
+				failure = "Failed to query Docker disk usage: " + run.err.Error()
+				if errors.Is(run.err, context.DeadlineExceeded) {
+					failure = "Docker did not finish measuring its disk usage within 5 minutes."
+				}
+			}
+			d.mu.Lock()
+			last = d.last
+			d.mu.Unlock()
+		case <-c.Request().Context().Done():
+			return nil
+		case <-timer.C:
+			measuring = true
+		}
+	}
+
+	if last == nil {
+		if failure != "" {
+			// Not 502 or 504: Cloudflare and some proxies replace the text of those.
+			return c.JSON(http.StatusInternalServerError, map[string]string{"error": failure})
+		}
 		return c.JSON(http.StatusAccepted, map[string]bool{"measuring": true})
 	}
-
-	if run.err != nil {
-		message := "Failed to query Docker disk usage: " + run.err.Error()
-		if errors.Is(run.err, context.DeadlineExceeded) {
-			message = "Docker did not finish measuring its disk usage within 5 minutes."
-		}
-		// Not 502 or 504: Cloudflare and some proxies replace the text of those.
-		return c.JSON(http.StatusInternalServerError, map[string]string{"error": message})
+	answer := maps.Clone(last.Usage)
+	answer["measured_at"] = last.MeasuredAt
+	answer["measuring"] = measuring
+	if failure != "" {
+		answer["error"] = failure
 	}
-	return c.JSON(http.StatusOK, run.payload)
+	return c.JSON(http.StatusOK, answer)
 }
 
 func measureDockerDF(ctx context.Context, cli *client.Client) (map[string]interface{}, error) {
