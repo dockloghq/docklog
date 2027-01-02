@@ -37,6 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### 🐛 Fixes
 - **Docker Storage**: The page no longer fails with error 502 on servers where Docker needs more than 10 seconds to measure its disk usage. DockLog measures in the background, once at a time, and the page waits for the result.
 - **Docker Storage opens at once**: The page shows the last numbers with their time, also after a restart, and measures again in the background when they are older than 10 minutes.
+- **Lighter on CPU and memory**: Pages with live container figures stop asking for them while their browser tab is in the background. With more than 20 containers, live figures refresh every 5 to 15 seconds, depending on how many there are. Searching logs by level and log alerts need much less CPU, and the 24-hour history about 40% less memory.
 - **Fewer questions to Docker and Kubernetes**: Users and background checks share one container list and the container details, which DockLog drops as soon as Docker reports a change. Swarm and Kubernetes lists are shared for 4 seconds. Permissions are still checked on every request, and actions always look at the real container.
 - **Host name in alerts**: Alerts name the real Docker host, or `DOCKLOG_HOST_NAME`, instead of the container ID of DockLog.
 - The log and the test result no longer contain the full webhook address when a delivery fails.

@@ -138,13 +138,18 @@ function openStream(path, host, onMessage) {
   connect();
 }
 
+// The events that change the container list. Health checks send others all the time.
 const LIFECYCLE_ACTIONS = new Set([
   'create', 'start', 'restart', 'stop', 'kill', 'die', 'destroy', 'rename', 'pause', 'unpause', 'oom',
 ]);
 
-function onContainerEvent(msg) {
+export function changesContainerList(msg) {
   const action = String(msg.Action || msg.status || '').toLowerCase();
-  if (msg.Type === 'container' && LIFECYCLE_ACTIONS.has(action)) scheduleRefresh(300);
+  return msg.Type === 'container' && LIFECYCLE_ACTIONS.has(action);
+}
+
+function onContainerEvent(msg) {
+  if (changesContainerList(msg)) scheduleRefresh(300);
 }
 
 function applyFleetStatsMap(statsMap) {
@@ -198,8 +203,20 @@ function applyFleetStatsMap(statsMap) {
 
 let liveStatsWanted = false;
 
+// Live readings cost Docker work for every container, so a tab that nobody
+// looks at does not ask for them.
+function onVisibilityChange() {
+  if (document.hidden) {
+    stopRealtimeSync();
+  } else {
+    startRealtimeSync(false);
+    fetchContainers();
+  }
+}
+
 function startRealtimeSync(liveStats) {
   if (liveStats) liveStatsWanted = true;
+  if (document.hidden) return;
   for (const host of shownHosts()) {
     openStream('/ws/events', host, onContainerEvent);
     if (liveStatsWanted) openStream('/ws/containers-stats', host, applyFleetStatsMap);
@@ -382,7 +399,10 @@ export function useContainers(options = {}) {
       allHostsWanted = true;
       if (showsAllHosts()) changeHosts();
     }
-    if (subscriberCount === 1) fetchContainers();
+    if (subscriberCount === 1) {
+      document.addEventListener('visibilitychange', onVisibilityChange);
+      fetchContainers();
+    }
     startRealtimeSync(!!options.liveStats);
   });
 
@@ -395,6 +415,7 @@ export function useContainers(options = {}) {
       if (shown && subscriberCount > 0) changeHosts();
     }
     if (subscriberCount === 0) {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       stopRealtimeSync();
       stopLiveStats();
       liveStatsWanted = false;

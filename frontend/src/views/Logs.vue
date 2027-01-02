@@ -235,6 +235,7 @@ import {
 } from "../utils/sharedState";
 import { parsePodKey } from "../utils/logRoutes";
 import { usePods } from "../composables/usePods";
+import { changesContainerList } from "../composables/useContainers";
 import { useSwarm } from "../composables/useSwarm";
 import { secureStorage } from "../utils/storage";
 import { apiFetch } from "../utils/apiFetch";
@@ -938,7 +939,8 @@ const connectLogsEventsWebSocket = () => {
     logsEventsWs.onmessage = (event) => {
       try {
         const msg = JSON.parse(event.data);
-        if (msg.Type === 'container' || msg.status || msg.Action) {
+        // Health checks send container events all the time that change no list.
+        if (msg.Type !== 'container' || changesContainerList(msg)) {
           scheduleLogsResourceRefresh(300);
         }
       } catch (e) {

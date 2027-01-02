@@ -50,6 +50,7 @@ var (
 	liveFleetStats        = make(map[string]FleetContainerStat)
 	fleetStatsSubscribers atomic.Int32
 	fleetStatsSeq         atomic.Uint64
+	fleetStatsRunning     atomic.Int32 // containers in the last reading
 	fleetStatsWakeCh      = make(chan struct{}, 1)
 	fleetPrevStatsMu      sync.Mutex
 	fleetPrevStats        = make(map[string]struct {
@@ -679,6 +680,13 @@ func recordContainerStat(id string, cpuPercent float64, memUsed uint64, now time
 	hourlyContainerAgg.Unlock()
 }
 
+// fleetStatsPause is the time between two live readings of all containers. Each
+// reading costs Docker some work per container, so with many containers they
+// come less often. It stays well under the 30 seconds that a reading is shown.
+func fleetStatsPause(running int) time.Duration {
+	return min(max(5*time.Second, time.Duration(running)*250*time.Millisecond), 15*time.Second)
+}
+
 func fleetStatsBroadcaster(cli *client.Client) {
 	for {
 		if fleetStatsSubscribers.Load() <= 0 {
@@ -688,8 +696,7 @@ func fleetStatsBroadcaster(cli *client.Client) {
 
 		collectLiveFleetStats(cli)
 
-		timer := time.NewTimer(5 * time.Second)
-		<-timer.C
+		time.Sleep(fleetStatsPause(int(fleetStatsRunning.Load())))
 	}
 }
 
@@ -721,6 +728,8 @@ func collectLiveFleetStats(cli *client.Client) {
 			runningSet[id[:12]] = true
 		}
 	}
+
+	fleetStatsRunning.Store(int32(len(runningIDs)))
 
 	nextMap := make(map[string]FleetContainerStat, len(runningIDs)*2)
 	if len(runningIDs) > 0 {

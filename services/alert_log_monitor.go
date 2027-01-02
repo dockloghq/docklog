@@ -153,27 +153,62 @@ func tailLogsForAlerts(ctx context.Context, cli *client.Client, engine *AlertEng
 	defer reader.Close()
 
 	isTty := inspect.Container.Config != nil && inspect.Container.Config.Tty
+	rules := &logRuleReader{name: name, image: image, labels: labels}
 	_ = dockerutil.StreamLogs(reader, isTty, func(payload []byte) error {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
 		default:
 		}
-		processLogLine(engine, tracker, containerID, name, image, labels, string(payload))
+		processLogLine(engine, tracker, containerID, rules, string(payload))
 		return nil
 	})
 }
 
-func processLogLine(engine *AlertEngine, tracker *occurrenceTracker, containerID, name, image string, labels map[string]string, line string) {
+// logRuleReader keeps the rules read for one container, so that they are not
+// read again for every log line. An edited rule has another text, so it is read
+// anew. It is for one goroutine.
+type logRuleReader struct {
+	name, image string
+	labels      map[string]string
+	known       map[[2]string]logRule
+}
+
+type logRule struct {
+	config  models.LogAlertConfig
+	applies bool // to this container
+}
+
+// maxKnownLogRules limits what edited rules leave behind.
+const maxKnownLogRules = 200
+
+func (r *logRuleReader) read(rule models.AlertRule) logRule {
+	key := [2]string{rule.ScopeJSON, rule.ConfigJSON}
+	if known, ok := r.known[key]; ok {
+		return known
+	}
+	var read logRule
+	scope, err := parseAlertScope(rule.ScopeJSON)
+	if err == nil && containerMatchesScope(r.name, r.image, r.labels, scope) {
+		if read.config, err = parseLogAlertConfig(rule.ConfigJSON); err == nil {
+			read.applies = true
+		}
+	}
+	if r.known == nil || len(r.known) >= maxKnownLogRules {
+		r.known = map[[2]string]logRule{}
+	}
+	r.known[key] = read
+	return read
+}
+
+func processLogLine(engine *AlertEngine, tracker *occurrenceTracker, containerID string, reader *logRuleReader, line string) {
 	rules := engine.rulesBySource(models.AlertSourceLogs)
 	now := time.Now()
+	name := reader.name
 	for _, rule := range rules {
-		scope, err := parseAlertScope(rule.ScopeJSON)
-		if err != nil || !containerMatchesScope(name, image, labels, scope) {
-			continue
-		}
-		cfg, err := parseLogAlertConfig(rule.ConfigJSON)
-		if err != nil || !logLineMatches(cfg, line) {
+		read := reader.read(rule)
+		cfg := read.config
+		if !read.applies || !logLineMatches(cfg, line) {
 			continue
 		}
 		count := tracker.add(rule.RuleKey, name, time.Duration(cfg.WindowSeconds)*time.Second, now)

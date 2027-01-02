@@ -29,12 +29,7 @@ const (
 // logSearchSlots limits how many full log reads run at the same time.
 var logSearchSlots = make(chan struct{}, 3)
 
-var (
-	ansiSequence    = regexp.MustCompile(`\x1b\[[0-9;?]*[A-Za-z]`)
-	logErrorPattern = regexp.MustCompile(`(?i)\b(?:error|err|fatal|panic|critical|crit|emerg|fail|failed|failure)\b|exception\b`)
-	logWarnPattern  = regexp.MustCompile(`(?i)\b(?:warn|warning)\b`)
-	logDebugPattern = regexp.MustCompile(`(?i)\b(?:debug|trace)\b`)
-)
+var ansiSequence = regexp.MustCompile(`\x1b\[[0-9;?]*[A-Za-z]`)
 
 // logLevel guesses the level of a message from its words. Lines without a level
 // word count as "info".
@@ -42,16 +37,74 @@ func logLevel(message string) string {
 	if level := jsonLogLevel(message); level != "" {
 		return level
 	}
-	switch {
-	case logErrorPattern.MatchString(message):
-		return "error"
-	case logWarnPattern.MatchString(message):
-		return "warn"
-	case logDebugPattern.MatchString(message):
-		return "debug"
-	default:
-		return "info"
+	return wordLogLevel(message)
+}
+
+// wordLogLevel looks at each word once. A search reads millions of lines, and
+// regular expressions took most of its CPU time.
+func wordLogLevel(message string) string {
+	level := "info"
+	for i := 0; i < len(message); i++ {
+		if !isWordByte(message[i]) {
+			continue
+		}
+		start := i
+		for i < len(message) && isWordByte(message[i]) {
+			i++
+		}
+		switch levelOfWord(message[start:i]) {
+		case "error":
+			return "error"
+		case "warn":
+			level = "warn"
+		case "debug":
+			if level == "info" {
+				level = "debug"
+			}
+		}
 	}
+	return level
+}
+
+func isWordByte(b byte) bool {
+	return 'a' <= b && b <= 'z' || 'A' <= b && b <= 'Z' || '0' <= b && b <= '9' || b == '_'
+}
+
+func levelOfWord(word string) string {
+	const exception = "exception" // also at the end, as in NullPointerException
+	if len(word) >= len(exception) {
+		if strings.EqualFold(word[len(word)-len(exception):], exception) {
+			return "error"
+		}
+		return ""
+	}
+	if len(word) < 3 {
+		return ""
+	}
+	var known []string
+	level := "error"
+	switch word[0] | 0x20 { // lower case
+	case 'e':
+		known = []string{"error", "err", "emerg"}
+	case 'f':
+		known = []string{"fatal", "fail", "failed", "failure"}
+	case 'p':
+		known = []string{"panic"}
+	case 'c':
+		known = []string{"critical", "crit"}
+	case 'w':
+		known, level = []string{"warn", "warning"}, "warn"
+	case 'd':
+		known, level = []string{"debug"}, "debug"
+	case 't':
+		known, level = []string{"trace"}, "debug"
+	}
+	for _, candidate := range known {
+		if strings.EqualFold(word, candidate) {
+			return level
+		}
+	}
+	return ""
 }
 
 // jsonLogLevel reads the level of a line that is one JSON object, or returns "".
@@ -202,7 +255,9 @@ func (l *logSearch) add(line string) {
 	if !ts.IsZero() && ((!l.since.IsZero() && ts.Before(l.since)) || (!l.until.IsZero() && ts.After(l.until))) {
 		return
 	}
-	message = ansiSequence.ReplaceAllString(message, "")
+	if strings.IndexByte(message, 0x1b) >= 0 {
+		message = ansiSequence.ReplaceAllString(message, "")
+	}
 	if l.pattern != nil && !l.pattern.MatchString(message) {
 		return
 	}

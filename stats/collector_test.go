@@ -8,6 +8,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/moby/moby/client"
 )
@@ -163,3 +164,11 @@ func TestCollectLiveFleetStats_PreCPUAndLiveProvider(t *testing.T) {
 	}
 }
 
+
+func TestManyContainersAreReadLessOften(t *testing.T) {
+	for running, want := range map[int]time.Duration{0: 5 * time.Second, 20: 5 * time.Second, 40: 10 * time.Second, 500: 15 * time.Second} {
+		if got := fleetStatsPause(running); got != want {
+			t.Errorf("%d containers: %s, want %s", running, got, want)
+		}
+	}
+}

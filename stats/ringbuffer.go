@@ -12,6 +12,18 @@ type MetricPoint struct {
 	Memory    int64     `json:"memory"`
 }
 
+// storedPoint is a MetricPoint in little more than half the memory. The time is
+// in Unix seconds.
+type storedPoint struct {
+	at     int64
+	cpu    float64
+	memory int64
+}
+
+func (p storedPoint) metric() MetricPoint {
+	return MetricPoint{Timestamp: time.Unix(p.at, 0), CPU: p.cpu, Memory: p.memory}
+}
+
 // historyPoints is 24 hours of one-minute samples.
 const historyPoints = 24 * 60
 
@@ -19,7 +31,7 @@ const historyPoints = 24 * 60
 // memory. It grows as points arrive, so a short-lived container stays small.
 type RingBuffer struct {
 	capacity int
-	points   []MetricPoint
+	points   []storedPoint
 	oldest   int // index of the oldest point once the buffer is full
 	mu       sync.RWMutex
 }
@@ -33,7 +45,8 @@ func NewRingBuffer(capacity int) *RingBuffer {
 }
 
 // add stores a point and drops the oldest one when full. The caller holds mu.
-func (rb *RingBuffer) add(p MetricPoint) {
+func (rb *RingBuffer) add(m MetricPoint) {
+	p := storedPoint{at: m.Timestamp.Unix(), cpu: m.CPU, memory: m.Memory}
 	if len(rb.points) < rb.capacity {
 		rb.points = append(rb.points, p)
 		return
@@ -46,7 +59,7 @@ func (rb *RingBuffer) add(p MetricPoint) {
 func (rb *RingBuffer) Push(cpu float64, memory int64, ts time.Time) {
 	rb.mu.Lock()
 	defer rb.mu.Unlock()
-	rb.add(MetricPoint{Timestamp: ts.Truncate(time.Second), CPU: cpu, Memory: memory})
+	rb.add(MetricPoint{Timestamp: ts, CPU: cpu, Memory: memory})
 }
 
 // Last returns the most recent data point
@@ -58,7 +71,7 @@ func (rb *RingBuffer) Last() (MetricPoint, bool) {
 	if n == 0 {
 		return MetricPoint{}, false
 	}
-	return rb.points[(rb.oldest+n-1)%n], true
+	return rb.points[(rb.oldest+n-1)%n].metric(), true
 }
 
 // filter returns the points that keep accepts, in chronological order.
@@ -68,7 +81,7 @@ func (rb *RingBuffer) filter(keep func(MetricPoint) bool) []MetricPoint {
 
 	var result []MetricPoint
 	for i := range rb.points {
-		if p := rb.points[(rb.oldest+i)%len(rb.points)]; keep(p) {
+		if p := rb.points[(rb.oldest+i)%len(rb.points)].metric(); keep(p) {
 			result = append(result, p)
 		}
 	}

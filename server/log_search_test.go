@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -192,4 +193,31 @@ func TestSearchOverSeveralContainers(t *testing.T) {
 	if code, _ := search(""); code != http.StatusBadRequest {
 		t.Errorf("no filter: %d", code)
 	}
+}
+
+// The words used to be found with these expressions. The answers must be the same.
+func FuzzWordLogLevel(f *testing.F) {
+	isError := regexp.MustCompile(`(?i)\b(?:error|err|fatal|panic|critical|crit|emerg|fail|failed|failure)\b|exception\b`)
+	isWarn := regexp.MustCompile(`(?i)\b(?:warn|warning)\b`)
+	isDebug := regexp.MustCompile(`(?i)\b(?:debug|trace)\b`)
+	for _, line := range []string{
+		"", "all fine", "ERROR: no", "an err", "errors", "java.lang.NullPointerException: x", "exceptional", "my_error", "error_1", "[WARN] debug",
+		"debug then warning", "trace", "Failure", "it failed", "ünerror", "errorü", "crit", "critical.", "emerg!", "fatal", "panic(", "warned", "x\x80err\xff",
+	} {
+		f.Add(line)
+	}
+	f.Fuzz(func(t *testing.T, line string) {
+		want := "info"
+		switch {
+		case isError.MatchString(line):
+			want = "error"
+		case isWarn.MatchString(line):
+			want = "warn"
+		case isDebug.MatchString(line):
+			want = "debug"
+		}
+		if got := wordLogLevel(line); got != want {
+			t.Errorf("%q: %s, want %s", line, got, want)
+		}
+	})
 }
